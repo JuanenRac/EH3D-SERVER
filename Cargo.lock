@@ -606,7 +606,7 @@ dependencies = [
 
 [[package]]
 name = "eh3d-routepro"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "eh3d-bungard-formats",
  "eh3d-drillpro",

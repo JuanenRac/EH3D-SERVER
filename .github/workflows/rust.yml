@@ -60,7 +60,7 @@ jobs:
         with:
           persist-credentials: false
           repository: JuanenRac/EH3D-ROUTEPRO
-          ref: 4b1bc656930811bdba2de7ae7de42cf2907613e5
+          ref: e057ee4718d9276c5054c1c534dca80224230bde
           path: EH3D-ROUTEPRO
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

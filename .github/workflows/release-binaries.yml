@@ -102,7 +102,7 @@ jobs:
         run: |
           git init -q ../EH3D-COMMON && git -C ../EH3D-COMMON fetch -q --depth 1 https://github.com/JuanenRac/EH3D-COMMON.git d4e374efb20961f8e8933001d56deeab07b7f4a2 && git -C ../EH3D-COMMON checkout -q FETCH_HEAD
           git init -q ../EH3D-DRILLPRO && git -C ../EH3D-DRILLPRO fetch -q --depth 1 https://github.com/JuanenRac/EH3D-DRILLPRO.git 9995f6793cd8e8718d6694babb584fb13cbdd432 && git -C ../EH3D-DRILLPRO checkout -q FETCH_HEAD
-          git init -q ../EH3D-ROUTEPRO && git -C ../EH3D-ROUTEPRO fetch -q --depth 1 https://github.com/JuanenRac/EH3D-ROUTEPRO.git 4b1bc656930811bdba2de7ae7de42cf2907613e5 && git -C ../EH3D-ROUTEPRO checkout -q FETCH_HEAD
+          git init -q ../EH3D-ROUTEPRO && git -C ../EH3D-ROUTEPRO fetch -q --depth 1 https://github.com/JuanenRac/EH3D-ROUTEPRO.git e057ee4718d9276c5054c1c534dca80224230bde && git -C ../EH3D-ROUTEPRO checkout -q FETCH_HEAD
           git init -q ../EH3D-CORE-LIBS && git -C ../EH3D-CORE-LIBS fetch -q --depth 1 https://github.com/JuanenRac/EH3D-CORE-LIBS.git adc2390f4c48f46e663d757968d1a5fb58c4707f && git -C ../EH3D-CORE-LIBS checkout -q FETCH_HEAD
       - name: Rust toolchain
         shell: bash
