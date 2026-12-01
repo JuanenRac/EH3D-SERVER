@@ -48,19 +48,19 @@ jobs:
         with:
           persist-credentials: false
           repository: JuanenRac/EH3D-COMMON
-          ref: 6e3c7b0d71f9c93c6fe77ed3c1fc0e02c7c6f7dd
+          ref: d4e374efb20961f8e8933001d56deeab07b7f4a2
           path: EH3D-COMMON
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: JuanenRac/EH3D-DRILLPRO
-          ref: 4e2f2863e6bb98622fa7a38f8d0f8bfb88b2a13c
+          ref: 9995f6793cd8e8718d6694babb584fb13cbdd432
           path: EH3D-DRILLPRO
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: JuanenRac/EH3D-ROUTEPRO
-          ref: ee675bde8c41dd56937c9027196c3bf360238794
+          ref: 4b1bc656930811bdba2de7ae7de42cf2907613e5
           path: EH3D-ROUTEPRO
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

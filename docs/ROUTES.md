@@ -60,9 +60,9 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/jobs/:id` | DELETE | operator + `jobs:cancel` | Remove a job that is not running |
 | `/api/v1/jobs/:id/cancel` | POST | operator + `jobs:cancel` | Stop a running job or cancel a ready one |
 | `/api/v1/jobs/:id/confirm` | POST | operator + `jobs:confirm` | Answer the dialog the job waits at |
-| `/api/v1/jobs/:id/pause` | POST | operator + `jobs:start` | Hold a running G-code job |
+| `/api/v1/jobs/:id/pause` | POST | operator + `jobs:start` | Hold a running job |
 | `/api/v1/jobs/:id/request` | GET | operator + `machines:view` | Read what was asked of the job, as it came |
-| `/api/v1/jobs/:id/resume` | POST | operator + `jobs:start` | Let a held G-code job go on |
+| `/api/v1/jobs/:id/resume` | POST | operator + `jobs:start` | Let a held job go on |
 | `/api/v1/jobs/:id/resume-from` | POST | operator + `jobs:prepare` | Make a new ready job from a cancelled or failed one |
 | `/api/v1/jobs/:id/start` | POST | operator + `jobs:start` | Plan again and run the job |
 | `/api/v1/login` | POST | none | Log in |

@@ -44,8 +44,8 @@ impl JobState {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct PauseView {
-    /// `tool_change` or `spindle_start` (a drilling or routing job); `hold` (a G-code job the operator paused) or `resume` (a G-code job that goes on
-    /// after a stop and waits for the operator before the first move).
+    /// `tool_change` or `spindle_start` (a dialog of a drilling or routing job); `hold` (a job the operator paused) or `resume` (an answer that
+    /// switches the spindle or the laser on or takes the tool down: a G-code job that goes on after a stop, or the end of a pause).
     pub kind: String,
     pub tool: Option<u8>,
     /// Identifies this question: a new one every time the job stops to ask. An answer (`confirm`, `resume`) that names it is refused when the job

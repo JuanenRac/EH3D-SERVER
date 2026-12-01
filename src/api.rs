@@ -1786,10 +1786,10 @@ async fn cancel_job(
 fn pause_error(e: PauseError) -> ApiError {
     match e {
         PauseError::UnknownJob => ApiError::new(StatusCode::NOT_FOUND, "unknown_job", ""),
-        PauseError::NotGcode => ApiError::new(
+        PauseError::NotPausable => ApiError::new(
             StatusCode::CONFLICT,
             "not_pausable",
-            "only a G-code job can be held; a drilling or routing job is stopped with cancel",
+            "this job cannot be held; stop it with cancel",
         ),
         PauseError::NotInState => ApiError::new(
             StatusCode::CONFLICT,
@@ -1799,7 +1799,8 @@ fn pause_error(e: PauseError) -> ApiError {
     }
 }
 
-/// Holds a running G-code job where it is: the controller is told to hold its movement and no line goes out until `resume`.
+/// Holds a running job: the controller of a G-code job is told to hold its movement and no line goes out until `resume`; a drilling or
+/// routing job holds at the end of the hole or path it is on.
 async fn pause_job(
     State(s): State<Shared>,
     Authed(who, _): Authed,
@@ -1812,7 +1813,7 @@ async fn pause_job(
     Ok(Json(json!({ "ok": true })))
 }
 
-/// Lets a held G-code job go on (also the wait of a job that goes on after a stop, before its first move).
+/// Lets a held job go on (also the wait of a G-code job that goes on after a stop, before its first move).
 async fn resume_job(
     State(s): State<Shared>,
     Authed(who, _): Authed,

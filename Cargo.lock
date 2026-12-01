@@ -520,7 +520,7 @@ dependencies = [
 
 [[package]]
 name = "eh3d-drillpro"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "eh3d-archive",
  "eh3d-bungard-formats",
@@ -606,7 +606,7 @@ dependencies = [
 
 [[package]]
 name = "eh3d-routepro"
-version = "0.2.2"
+version = "0.2.4"
 dependencies = [
  "eh3d-bungard-formats",
  "eh3d-drillpro",

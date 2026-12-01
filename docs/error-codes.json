@@ -466,7 +466,7 @@
   },
   {
     "code": "not_pausable",
-    "description": "Only a G-code job can be held.",
+    "description": "This job cannot be held.",
     "status": 409
   },
   {
