@@ -8,6 +8,10 @@ listen = 127.0.0.1:18200
 # Open the server to the network: when listen is an address of this computer only, listen on every address of the computer (same port). Off by default; a switch of the
 # security page of Studio (PUT /api/v1/auth/policy) that is read when the server starts. An address written in listen on purpose is never narrowed.
 network_open = false
+# Let an administrator change from a client (PUT /api/v1/settings/values) the few settings that cannot weaken any protection: keep_jobs, keep_tasks, work_keep,
+# notifications_keep, events_ping_s, printer_poll_s and tasks_enabled. This file is rewritten line by line, so the account of the server needs to write in its folder
+# (docs/DEPLOY.md). On by default; only this file turns it off.
+settings_write = true
 # Where users, tokens, machines and jobs are kept. Back this folder up.
 data_dir = data
 # How long a login lasts, in hours.

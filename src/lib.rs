@@ -74,6 +74,7 @@ pub mod pstore;
 pub mod push;
 pub mod secrets;
 pub mod settings;
+pub mod settings_write;
 pub mod simclock;
 pub mod simjobs;
 pub mod slicer;

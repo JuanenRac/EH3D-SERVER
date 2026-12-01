@@ -76,6 +76,9 @@ pub struct ServerConfig {
     pub slice_max_layers: u64,
     /// The biggest G-code a slice may give, in megabytes (1 to 200).
     pub slice_max_gcode_mb: u64,
+    /// Whether an administrator may change from a client the few settings of `settings_write::WRITABLE` (`PUT /api/v1/settings/values`). On by default; it stays in
+    /// the file.
+    pub settings_write: bool,
     /// Where users, tokens, machines and jobs are kept.
     pub data_dir: PathBuf,
     /// How long a login lasts, in hours.
@@ -318,6 +321,7 @@ impl Default for ServerConfig {
             slice_max_mb: 20,
             slice_max_layers: 2_000,
             slice_max_gcode_mb: 32,
+            settings_write: true,
             data_dir: PathBuf::from("data"),
             session_hours: 12,
             max_body_mb: 8,
@@ -528,6 +532,7 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
             }
             "answer_needs_question" => c.answer_needs_question = flag(&key, value).map_err(at)?,
             "push_enabled" => c.push_enabled = flag(&key, value).map_err(at)?,
+            "settings_write" => c.settings_write = flag(&key, value).map_err(at)?,
             "push_service_account_file" => c.push_service_account_file = PathBuf::from(value),
             "exit_on_panic" => c.exit_on_panic = flag(&key, value).map_err(at)?,
             "trust_forwarded_for" => c.trust_forwarded_for = flag(&key, value).map_err(at)?,

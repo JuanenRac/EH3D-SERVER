@@ -54,6 +54,8 @@ async fn main() {
         }
     };
     eh3d_server::panic::install(state.clone());
+    // the file the settings route writes: the one that was read
+    state.set_settings_file(path.clone().unwrap_or_else(|| PathBuf::from("server.cfg")));
     if let Some(code) = state.auth.locked().setup_code() {
         println!("SETUP: this server has no user yet. Make the administrator with POST /api/v1/setup and the set-up code {code}");
     }

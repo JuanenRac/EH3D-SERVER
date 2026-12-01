@@ -18200,7 +18200,7 @@
           "admin"
         ],
         "summary": "The contract of the settings and their values",
-        "description": "Every key of `server.cfg` with its type, range, default, group, label, short help and warning in eight languages, whether a change is read at once or when the server starts, and the route that writes it (`PUT /auth/policy` for the keys in `editable`; the others are set in `server.cfg`). `values` has the value in force of each key; a key marked `secret` has none. The same document is `docs/settings-contract.json`, which the clients copy and check against the server. Role admin. Scope `admin:policy` if the token is limited by scopes.",
+        "description": "Every key of `server.cfg` with its type, range, default, group, label, short help and warning in eight languages, whether a change is read at once or when the server starts, and the route that writes it (`PUT /auth/policy` for the keys in `editable`, `PUT /settings/values` for those whose `write.via` is `api`; the others are set in `server.cfg`). `values` has the value in force of each key; a key marked `secret` has none. The same document is `docs/settings-contract.json`, which the clients copy and check against the server. Role admin. Scope `admin:policy` if the token is limited by scopes.",
         "x-role": "admin",
         "x-scope": "admin:policy",
         "x-error-codes": [
@@ -18324,6 +18324,132 @@
           },
           "304": {
             "description": "The answer is the one the `If-None-Match` header names; no body."
+          }
+        }
+      },
+      "put": {
+        "operationId": "put_settings_values",
+        "tags": [
+          "admin"
+        ],
+        "summary": "Write a setting of server.cfg",
+        "description": "One setting at a time, only those whose `write.via` is `api` in `GET /settings/contract` (a list of what is allowed: nothing that can loosen a protection is in it). The line of `server.cfg` is changed with its comments kept, the new file is read as at the start before it replaces the old one all at once, and the change is in the audit. The server takes it when it starts again. The switch `settings_write` of `server.cfg` (on by default) turns the route off. Role admin. Scope `admin:policy` if the token is limited by scopes.",
+        "x-role": "admin",
+        "x-scope": "admin:policy",
+        "x-error-codes": [
+          "bad_request",
+          "bad_setting",
+          "forbidden",
+          "forbidden_scope",
+          "setting_not_writable",
+          "settings_file",
+          "settings_write_off",
+          "unauthorized"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingWritten"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused with `bad_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `settings_file`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "settings_file",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused with `bad_setting`, `setting_not_writable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_setting",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Refused with `settings_write_off`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "settings_write_off",
+                  "detail": ""
+                }
+              }
+            }
           }
         }
       }
@@ -23501,7 +23627,12 @@
           "write": {
             "type": "object",
             "additionalProperties": true,
-            "description": "The routes that write: `policy` (`PUT /auth/policy`) and `file` (`server.cfg`, no route)."
+            "description": "The ways to write: `policy` (`PUT /auth/policy`), `api` (`PUT /settings/values`, writes `server.cfg`) and `file` (`server.cfg`, no route)."
+          },
+          "pending_restart": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Only in the answer of the server: the settings of `PUT /settings/values` whose value in `server.cfg` is not the one it runs with."
           },
           "groups": {
             "type": "array",
@@ -23732,6 +23863,59 @@
         ],
         "additionalProperties": false,
         "description": "The light, read-only view of the settings: a few kilobytes, no texts, no secret and no path."
+      },
+      "SettingChange": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "A setting whose `write.via` is `api` in `GET /settings/contract`."
+          },
+          "value": {
+            "description": "A boolean or a whole number, as the key takes."
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "additionalProperties": false,
+        "description": "Writes one setting in `server.cfg`; the server reads it when it starts again."
+      },
+      "SettingWritten": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "from": {
+            "description": "The value the file gave before."
+          },
+          "to": {
+            "description": "The value the file gives now."
+          },
+          "changed": {
+            "type": "boolean",
+            "description": "False when the file already said so."
+          },
+          "apply": {
+            "type": "string",
+            "description": "`restart`."
+          },
+          "restart_required": {
+            "type": "boolean",
+            "description": "True while the running server has another value than the file."
+          }
+        },
+        "required": [
+          "key",
+          "from",
+          "to",
+          "changed",
+          "apply",
+          "restart_required"
+        ],
+        "additionalProperties": false
       },
       "PolicyChange": {
         "type": "object",

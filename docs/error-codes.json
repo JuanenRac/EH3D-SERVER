@@ -210,6 +210,11 @@
     "status": 422
   },
   {
+    "code": "bad_setting",
+    "description": "The key is not a setting of the server, or the value does not fit its type or range.",
+    "status": 422
+  },
+  {
     "code": "bad_setup",
     "description": "The set-up code is wrong, or the server already has a user.",
     "status": 403
@@ -623,6 +628,21 @@
     "code": "sensor_fault",
     "description": "A heater reads below min_temp_c, which is a broken sensor: the printer was stopped and the machine is latched until an administrator releases it.",
     "status": 409
+  },
+  {
+    "code": "setting_not_writable",
+    "description": "This setting is changed only in server.cfg or on the security page, not by the settings route.",
+    "status": 422
+  },
+  {
+    "code": "settings_file",
+    "description": "The file of the settings cannot be read, does not read as it stands, or cannot be written.",
+    "status": 409
+  },
+  {
+    "code": "settings_write_off",
+    "description": "Changing settings from a client is off: the switch settings_write of server.cfg, or a server not started from a file.",
+    "status": 501
   },
   {
     "code": "shares_off",
