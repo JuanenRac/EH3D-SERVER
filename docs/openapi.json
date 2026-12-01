@@ -3680,8 +3680,8 @@
         "tags": [
           "jobs"
         ],
-        "summary": "Hold a running G-code job",
-        "description": "Role operator or higher. Scope `jobs:start` if the token is limited by scopes.",
+        "summary": "Hold a running job",
+        "description": "A G-code job holds where it is. A drilling or routing job stays `running` until the end of the hole or path it is on and then waits with `pause.kind` `hold`, or `resume` with `pause.power_on` when the machine's `pause_spindle = stop` stopped the spindle. Role operator or higher. Scope `jobs:start` if the token is limited by scopes.",
         "x-role": "operator",
         "x-scope": "jobs:start",
         "x-error-codes": [
@@ -3782,8 +3782,8 @@
         "tags": [
           "jobs"
         ],
-        "summary": "Let a held G-code job go on",
-        "description": "On a machine with `tool_head: laser` and `grbl_laser_pause_confirm` on, the first answer to a pause sends nothing to the machine: the job waits again with `pause.power_on` and a new question, and only an answer that names it switches the beam on again. Role operator or higher. Scope `jobs:start` if the token is limited by scopes.",
+        "summary": "Let a held job go on",
+        "description": "On a machine with `tool_head: laser` and `grbl_laser_pause_confirm` on, the first answer to a pause sends nothing to the machine: the job waits again with `pause.power_on` and a new question, and only an answer that names it switches the beam on again. A drilling or routing job whose pause stopped the spindle takes two answers that name their questions: one starts the spindle (`pause.power_on`), the next lets the head go on (`pause.plunge`). Role operator or higher. Scope `jobs:start` if the token is limited by scopes.",
         "x-role": "operator",
         "x-scope": "jobs:start",
         "x-error-codes": [
@@ -14093,7 +14093,7 @@
           "work"
         ],
         "summary": "Hold a running job",
-        "description": "A `bungard` machine holds only free G-code jobs (`not_supported` otherwise). Role operator or higher. Scope `jobs:start` if the token is limited by scopes.",
+        "description": "A drilling or routing job of a `bungard` machine holds at the end of the hole or path it is on: the answer still says `running`, and the job is `paused` once the machine holds. Role operator or higher. Scope `jobs:start` if the token is limited by scopes.",
         "x-role": "operator",
         "x-scope": "jobs:start",
         "x-error-codes": [

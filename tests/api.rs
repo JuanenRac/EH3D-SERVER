@@ -2327,13 +2327,13 @@ async fn a_gcode_job_is_planned_runs_on_the_simulator_and_reports_its_progress()
     // the fleet counts it like any other job
     let (_, fleet) = get(&s, &token, "/api/v1/fleet").await;
     assert_eq!(fleet["machines"][0]["state"], "idle");
-    // a job that is not G-code cannot be held, and a job that does not run cannot be held either
+    // a job that does not run cannot be held, whatever its kind
     let (_, drill) = post(&s, &token, "/api/v1/machines/m1/jobs", Some(drill_job())).await;
     let did = drill["id"].as_str().unwrap();
     let (status, body) = post(&s, &token, &format!("/api/v1/jobs/{did}/pause"), None).await;
     assert_eq!(
         (status, body["error"].as_str()),
-        (StatusCode::CONFLICT, Some("not_pausable"))
+        (StatusCode::CONFLICT, Some("not_in_state"))
     );
     let (status, body) = post(&s, &token, &format!("/api/v1/jobs/{id}/pause"), None).await;
     assert_eq!(

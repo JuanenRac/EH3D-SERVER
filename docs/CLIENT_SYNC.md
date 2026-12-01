@@ -19,6 +19,18 @@ answers it by itself.
 
 The pause of a G-code job of a laser ends the same way (`grbl_laser_pause_confirm`, on by default): the answer to `pause.kind = "hold"` only asks, and the job then shows `pause.kind = "resume"` with `pause.power_on` and a new `pause.question`. A client shows that question like the one above and sends it only when the person answers it again; it never chains the two answers.
 
+## The pause of a drilling or routing job
+
+`POST /jobs/:id/pause` (and the pause of the work queue) also takes a drilling or routing job. It stays `running` until the end of the hole or path it is on, then waits (`state = "waiting_operator"`) and is answered with `resume` or `confirm`:
+
+| What it waits for | `pause` | The answer |
+| --- | --- | --- |
+| Held, head clear, spindle turning | `kind: "hold"` | lets the job go on |
+| Held, spindle stopped (`pause_spindle = stop`) | `kind: "resume"`, `power_on: true` | starts the spindle; names its question |
+| The spindle turns again, head waiting | `kind: "resume"`, `plunge: true` | moves the head and goes down into the work; names its question |
+
+A client never chains the last two answers and never sends either by itself. `cancel` and the stop of the machine work at every one of these waits.
+
 A client that edits machines offers the member `tool_head` (`laser`, `spindle` or empty) and, not sending it, leaves it as it was.
 
 ## The contract of the settings

@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **A drilling or routing job can be held (safety, changes what a client may see; tried on the simulator only, not on a machine):** `pause` used to answer `409 not_pausable` for these jobs. The job now stays `running` until the end of the hole or path it is on and then waits with the head clear of the work: `pause.kind = "hold"`, or, when the machine's connection settings say `pause_spindle = stop`, `resume` with `pause.power_on` (the answer starts the spindle) and then `resume` with `pause.plunge` (the answer lets the head go on). Those two are taken only when the answer names their question, whatever `answer_needs_question` says; nothing confirms them by itself, and cancel and the stop of the machine work at every wait. The work queue shows `paused` only once the machine holds. The text of `not_pausable` is now "This job cannot be held."
+- Built with EH3D-DRILLPRO 0.2.7, EH3D-ROUTEPRO 0.2.4 and EH3D-COMMON 0.4.0.
 - **The end of a pause on a laser asks apart (safety, changes what a client has to answer; not tried on a machine):** one `resume` sent `~` and the controller switched the beam on again. On a machine with `tool_head: "laser"` the first answer to a pause now sends nothing: the job waits with `pause.power_on` and a new question, and only an answer that names it goes on. A repeated or late request is not taken for it, and the route of the work queue cannot give it. New setting `grbl_laser_pause_confirm`, on by default, in `server.cfg` and in the settings contract with its help in eight languages. Machines with a spindle and printers are not changed. 6 new tests, simulator only.
 
 ## [0.3.0] - Notices on a phone, off by default (not tried with Firebase or a phone)

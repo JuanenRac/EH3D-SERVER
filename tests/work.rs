@@ -638,7 +638,7 @@ async fn the_bungard_plugin_works_on_the_same_machines_and_the_same_jobs_as_the_
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(r["error"], "bad_plugin_request");
-    // a drilling job waits at the dialog of the tool; it cannot be held, only stopped
+    // a drilling job waits at the dialog of the tool; a pause asked there holds it at the end of the first hole
     let (status, made) = call(
         &s,
         Method::POST,
@@ -671,9 +671,43 @@ async fn the_bungard_plugin_works_on_the_same_machines_and_the_same_jobs_as_the_
         assert!(Instant::now() < limit, "{now}");
         tokio::time::sleep(Duration::from_millis(30)).await;
     }
-    let (status, r) = act(&s, &boss, &id, "pause").await;
-    assert_eq!(status, StatusCode::NOT_IMPLEMENTED, "{r}");
-    assert_eq!(r["error"], "not_supported");
+    let (status, asked) = act(&s, &boss, &id, "pause").await;
+    assert_eq!(status, StatusCode::OK, "{asked}");
+    // it still moves: the queue does not call it held before the machine holds
+    assert_eq!(asked["state"], "running", "{asked}");
+    let native = made["native"].as_str().unwrap().to_string();
+    // the dialogs before the first hole are answered, and then the pause holds
+    let limit = Instant::now() + Duration::from_secs(60);
+    loop {
+        let (_, old) = call(
+            &s,
+            Method::GET,
+            &format!("/api/v1/jobs/{native}"),
+            Some(&boss),
+            None,
+        )
+        .await;
+        if old["pause"]["kind"] == "hold" {
+            break;
+        }
+        if old["state"] == "waiting_operator" {
+            let _ = call(
+                &s,
+                Method::POST,
+                &format!("/api/v1/jobs/{native}/confirm"),
+                Some(&boss),
+                Some(json!({"question": old["pause"]["question"]})),
+            )
+            .await;
+        }
+        assert!(Instant::now() < limit, "{old}");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    wait_for(&s, &boss, &id, "paused").await;
+    let (status, went_on) = act(&s, &boss, &id, "resume").await;
+    assert_eq!(status, StatusCode::OK, "{went_on}");
+    assert_eq!(went_on["state"], "running");
+    // a held job and a running one can always be stopped
     let (status, stopped) = act(&s, &boss, &id, "cancel").await;
     assert_eq!(status, StatusCode::OK, "{stopped}");
     assert_eq!(stopped["state"], "cancelled");

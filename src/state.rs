@@ -122,8 +122,8 @@ pub enum StartError {
 #[derive(Debug, PartialEq)]
 pub enum PauseError {
     UnknownJob,
-    /// Only a G-code job can be held and resumed.
-    NotGcode,
+    /// The job has no end of a hole or path to hold after.
+    NotPausable,
     /// The job is not in the state this needs (running to hold it, held to resume it).
     NotInState,
 }
@@ -161,6 +161,43 @@ fn wait_until_left(left: impl Fn() -> bool) {
     while !left() && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(2));
     }
+}
+
+/// What a drilling or routing run waits for, as the clients are told; `None` while it does not wait.
+fn run_pause(state: &RunState) -> Option<PauseView> {
+    let (kind, tool, power_on, plunge) = match state {
+        RunState::WaitPause(Pause::ToolChange { tool }) => {
+            ("tool_change", Some(*tool), false, false)
+        }
+        RunState::WaitPause(Pause::SpindleStart) => ("spindle_start", None, false, false),
+        // held by the operator with the spindle turning: the same wait as a held G-code job
+        RunState::Paused {
+            spindle_stopped: false,
+        } => ("hold", None, false, false),
+        // held with the spindle stopped: the answer switches it on again
+        RunState::Paused {
+            spindle_stopped: true,
+        } => ("resume", None, true, false),
+        // the spindle turns again and the head waits: the answer lets it move and go down into the work
+        RunState::SpindleRestarted => ("resume", None, false, true),
+        RunState::Connecting
+        | RunState::Running
+        | RunState::Done
+        | RunState::Cancelled
+        | RunState::Failed(_) => return None,
+    };
+    Some(PauseView {
+        kind: kind.into(),
+        tool,
+        question: String::new(),
+        power_on,
+        plunge,
+    })
+}
+
+/// Whether the wait switches the spindle on or lets the head go down: only an answer that names its question is taken then.
+fn needs_named_answer(state: &RunState) -> bool {
+    run_pause(state).is_some_and(|p| p.power_on || p.plunge)
 }
 
 /// Lets a held G-code run go on and waits until it has left the wait.
@@ -347,7 +384,13 @@ impl AppState {
             jobs.changed();
         }
         self.job_log.append(&started_line);
-        let run = Arc::new(RealRun::start(config, planned.items));
+        // the ends of the holes or paths are where a pause may hold the job, with the head clear of the work
+        let run = Arc::new(RealRun::start_job(
+            config,
+            planned.items,
+            hole_ends.clone(),
+            None,
+        ));
         self.runs.locked().insert(id.to_string(), run.clone());
         if self.stop_was_asked(id) {
             run.cancel();
@@ -528,16 +571,60 @@ impl AppState {
         self.jobs.locked().changed();
     }
 
-    /// Holds a running G-code job where it is.
+    /// Holds a job: a G-code job where it is; a drilling or routing job at the end of the hole or path it is on (it stays `running` until then).
     pub fn pause_job(&self, id: &str) -> Result<(), PauseError> {
-        self.gcode_in(id, JobState::Running)?.pause();
+        if self.is_gcode(id)? {
+            self.gcode_in(id, JobState::Running)?.pause();
+            return Ok(());
+        }
+        let ends = self
+            .jobs
+            .locked()
+            .get(id)
+            .map(|j| j.view.hole_ends.clone())
+            .ok_or(PauseError::UnknownJob)?;
+        let run = self
+            .runs
+            .locked()
+            .get(id)
+            .cloned()
+            .ok_or(PauseError::NotInState)?;
+        // asked while it moves or at a dialog of the job; never for a job that is already held
+        if !matches!(run.state(), RunState::Running | RunState::WaitPause(_)) {
+            return Err(PauseError::NotInState);
+        }
+        if ends.is_empty() {
+            return Err(PauseError::NotPausable);
+        }
+        // a pause that no end of a hole or path is left to honour is refused, not accepted and forgotten
+        let (next, total) = run.progress();
+        if !ends.iter().any(|&end| end >= next && end + 1 < total) {
+            return Err(PauseError::NotInState);
+        }
+        run.pause();
         Ok(())
     }
 
     /// Lets a job that the operator held go on: for the routes of the work queue and of the programs, which carry no question. It never answers
-    /// the question of a job that goes on after a stop. On a laser with `grbl_laser_pause_confirm` it only asks: the job then waits with
-    /// `pause.power_on`, which takes a named answer.
+    /// the question of a job that goes on after a stop, nor one that switches the spindle on. On a laser with `grbl_laser_pause_confirm` it
+    /// only asks: the job then waits with `pause.power_on`, which takes a named answer.
     pub fn resume_job(&self, id: &str) -> Result<(), PauseError> {
+        if !self.is_gcode(id)? {
+            let run = self.run_waiting(id)?;
+            let mut open = self.questions.locked();
+            let asked = run.state();
+            if asked
+                != (RunState::Paused {
+                    spindle_stopped: false,
+                })
+            {
+                return Err(PauseError::NotInState);
+            }
+            open.remove(id);
+            run.resume();
+            wait_until_left(|| run.state() != asked);
+            return Ok(());
+        }
         let run = self.gcode_in(id, JobState::WaitingOperator)?;
         let mut open = self.questions.locked();
         if run.state() != GState::Held(Hold::Operator) {
@@ -548,8 +635,21 @@ impl AppState {
         Ok(())
     }
 
-    /// A person lets a waiting G-code job go on, naming (or not) the question they answer.
+    /// A person lets a waiting job go on, naming (or not) the question they answer. Of a drilling or routing job it ends a pause only; its
+    /// other dialogs are answered with `confirm_job`.
     pub fn answer_resume(&self, id: &str, question: Option<&str>) -> Result<(), AnswerError> {
+        if !self.is_gcode(id).map_err(AnswerError::Pause)? {
+            let run = self.run_waiting(id).map_err(AnswerError::Pause)?;
+            let mut open = self.questions.locked();
+            if !matches!(
+                run.state(),
+                RunState::Paused { .. } | RunState::SpindleRestarted
+            ) || !self.answer_run(&mut open, id, &run, question)?
+            {
+                return Err(AnswerError::Pause(PauseError::NotInState));
+            }
+            return Ok(());
+        }
         let run = self
             .gcode_in(id, JobState::WaitingOperator)
             .map_err(AnswerError::Pause)?;
@@ -565,13 +665,56 @@ impl AppState {
         Ok(())
     }
 
+    /// Gives a drilling or routing run the answer to what it waits for. `Ok(false)` when there is no question to answer. The caller holds `open`.
+    fn answer_run(
+        &self,
+        open: &mut HashMap<String, String>,
+        id: &str,
+        run: &RealRun,
+        question: Option<&str>,
+    ) -> Result<bool, AnswerError> {
+        let asked = run.state();
+        // a confirmation sent twice, or late, by a program that names no question must not switch the spindle on, nor take the tool down
+        if question.is_none() && needs_named_answer(&asked) {
+            return Err(AnswerError::QuestionRequired);
+        }
+        if !self.take_question(open, id, question)? {
+            return Ok(false);
+        }
+        run.confirm();
+        wait_until_left(|| run.state() != asked);
+        Ok(true)
+    }
+
+    /// Whether the job of the book is a G-code one (else it is a drilling or routing job).
+    fn is_gcode(&self, id: &str) -> Result<bool, PauseError> {
+        self.jobs
+            .locked()
+            .get(id)
+            .map(|j| j.kind == "gcode")
+            .ok_or(PauseError::UnknownJob)
+    }
+
+    /// The run of a drilling or routing job that the book has waiting for the operator.
+    fn run_waiting(&self, id: &str) -> Result<Arc<RealRun>, PauseError> {
+        let state = self.jobs.locked().get(id).map(|j| j.state);
+        if state != Some(JobState::WaitingOperator) {
+            return Err(PauseError::NotInState);
+        }
+        self.runs
+            .locked()
+            .get(id)
+            .cloned()
+            .ok_or(PauseError::NotInState)
+    }
+
     /// The run of a G-code job that the book has in the state asked for.
     fn gcode_in(&self, id: &str, wanted: JobState) -> Result<Arc<GcodeRun>, PauseError> {
         let state = {
             let jobs = self.jobs.locked();
             let job = jobs.get(id).ok_or(PauseError::UnknownJob)?;
             if job.kind != "gcode" {
-                return Err(PauseError::NotGcode);
+                return Err(PauseError::NotInState);
             }
             job.state
         };
@@ -607,32 +750,17 @@ impl AppState {
         let mut last: Option<(JobState, usize, usize, Option<PauseView>, String)> = None;
         loop {
             let mut open = self.questions.locked();
-            let (state, message, mut pause) = match run.state() {
-                RunState::Connecting => (JobState::Connecting, String::new(), None),
-                RunState::Running => (JobState::Running, String::new(), None),
-                RunState::WaitPause(p) => (
-                    JobState::WaitingOperator,
-                    String::new(),
-                    Some(match p {
-                        Pause::ToolChange { tool } => PauseView {
-                            kind: "tool_change".into(),
-                            tool: Some(tool),
-                            question: String::new(),
-                            power_on: false,
-                            plunge: false,
-                        },
-                        Pause::SpindleStart => PauseView {
-                            kind: "spindle_start".into(),
-                            tool: None,
-                            question: String::new(),
-                            power_on: false,
-                            plunge: false,
-                        },
-                    }),
-                ),
-                RunState::Done => (JobState::Done, String::new(), None),
-                RunState::Cancelled => (JobState::Cancelled, String::new(), None),
-                RunState::Failed(why) => (JobState::Failed, why, None),
+            let seen = run.state();
+            let mut pause = run_pause(&seen);
+            let (state, message) = match seen {
+                RunState::Connecting => (JobState::Connecting, String::new()),
+                RunState::Running => (JobState::Running, String::new()),
+                RunState::WaitPause(_) | RunState::Paused { .. } | RunState::SpindleRestarted => {
+                    (JobState::WaitingOperator, String::new())
+                }
+                RunState::Done => (JobState::Done, String::new()),
+                RunState::Cancelled => (JobState::Cancelled, String::new()),
+                RunState::Failed(why) => (JobState::Failed, why),
             };
             name_question(&mut open, id, &mut pause);
             drop(open);
@@ -712,11 +840,7 @@ impl AppState {
             .ok_or(AnswerError::Pause(PauseError::NotInState))?;
         let mut open = self.questions.locked();
         // an answer to a question that nobody has been shown does nothing: it must not answer the one that comes next
-        if self.take_question(&mut open, id, question)? {
-            let asked = run.state();
-            run.confirm();
-            wait_until_left(|| run.state() != asked);
-        }
+        self.answer_run(&mut open, id, &run, question)?;
         Ok(())
     }
 
@@ -1031,6 +1155,133 @@ mod tests {
                 assert!(p.is_none_or(|p| !p.power_on), "{name}");
                 s == JobState::Done
             });
+            state.stop_all();
+        }
+    }
+
+    /// A drilling job of a demo machine that waits at its first change of tool with a pause already asked for.
+    fn drilling_job_with_a_pause_asked(name: &str, cfg: &str) -> (Arc<AppState>, PauseView) {
+        let dir = std::env::temp_dir().join(format!("eh3d-state-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let state = AppState::open(ServerConfig {
+            data_dir: dir,
+            // an answer that names no question is taken here, so that it is the pause's own rule that refuses it
+            answer_needs_question: false,
+            ..ServerConfig::default()
+        })
+        .unwrap();
+        let machine = serde_json::from_value(serde_json::json!({
+            "id": "m1", "name": "M1", "model": "ccd-mtc", "connection": {"kind": "demo"}, "cfg": cfg
+        }))
+        .unwrap();
+        state.machines.locked().add(machine).unwrap();
+        let mut job = JobRecord::sample("g1", JobState::Ready);
+        job.machine = "m1".into();
+        job.kind = "drill".into();
+        job.request = serde_json::json!({
+            "kind": "drill", "drill_format": "mils", "name": "board",
+            "tools": [{"number": 1, "feed_mm_min": 1000, "spindle_rpm": 24000}],
+            "holes": [{"tool": 1, "x_mm": 10, "y_mm": 10}, {"tool": 1, "x_mm": 20, "y_mm": 10}, {"tool": 1, "x_mm": 30, "y_mm": 10}]
+        });
+        state.jobs.locked().add(job);
+        state.start_job("g1", "juan").unwrap();
+        let mut first = shown(&state, |s, p| s == JobState::WaitingOperator && p.is_some());
+        // a pause asked at a dialog holds at the end of the first hole after it
+        state.pause_job("g1").unwrap();
+        // the dialogs before the first hole are answered one by one until the pause holds
+        for _ in 0..5 {
+            if first.kind != "tool_change" && first.kind != "spindle_start" {
+                break;
+            }
+            let asked = first.question.clone();
+            state.confirm_job("g1", Some(&asked)).unwrap();
+            first = shown(&state, |s, p| {
+                s == JobState::WaitingOperator && p.is_some_and(|p| p.question != asked)
+            });
+        }
+        (state, first)
+    }
+
+    fn run_state(state: &AppState) -> RunState {
+        state.runs.locked().get("g1").unwrap().state()
+    }
+
+    #[test]
+    fn a_drilling_job_holds_at_the_end_of_a_hole_and_one_resume_goes_on() {
+        let (state, hold) = drilling_job_with_a_pause_asked("drill-hold", "");
+        assert_eq!(
+            (hold.kind.as_str(), hold.power_on, hold.plunge),
+            ("hold", false, false)
+        );
+        assert_eq!(
+            run_state(&state),
+            RunState::Paused {
+                spindle_stopped: false
+            }
+        );
+        assert_eq!(state.pause_job("g1"), Err(PauseError::NotInState));
+        state.resume_job("g1").unwrap();
+        shown(&state, |s, _| s == JobState::Done);
+        state.stop_all();
+    }
+
+    #[test]
+    fn nothing_but_a_named_answer_starts_the_spindle_or_moves_the_head_after_a_pause() {
+        let (state, stopped) =
+            drilling_job_with_a_pause_asked("drill-spindle", "pause_spindle = stop");
+        assert_eq!(
+            (stopped.kind.as_str(), stopped.power_on, stopped.plunge),
+            ("resume", true, false)
+        );
+        assert_eq!(state.resume_job("g1"), Err(PauseError::NotInState));
+        assert_eq!(
+            state.confirm_job("g1", None),
+            Err(AnswerError::QuestionRequired)
+        );
+        assert_eq!(
+            state.answer_resume("g1", None),
+            Err(AnswerError::QuestionRequired)
+        );
+        state.answer_resume("g1", Some(&stopped.question)).unwrap();
+        // the same answer again, or a late one, is not the next confirmation
+        assert!(state.confirm_job("g1", Some(&stopped.question)).is_err());
+        let restarted = shown(&state, |_, p| p.is_some_and(|p| p.plunge));
+        assert_eq!(
+            (restarted.kind.as_str(), restarted.power_on),
+            ("resume", false)
+        );
+        assert_ne!(restarted.question, stopped.question);
+        assert_eq!(state.resume_job("g1"), Err(PauseError::NotInState));
+        assert_eq!(
+            state.confirm_job("g1", None),
+            Err(AnswerError::QuestionRequired)
+        );
+        assert_eq!(
+            state.answer_resume("g1", None),
+            Err(AnswerError::QuestionRequired)
+        );
+        assert_eq!(
+            state.confirm_job("g1", Some(&stopped.question)),
+            Err(AnswerError::QuestionChanged)
+        );
+        // it waits for as long as nobody answers
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(run_state(&state), RunState::SpindleRestarted);
+        state.confirm_job("g1", Some(&restarted.question)).unwrap();
+        shown(&state, |s, _| s == JobState::Done);
+        state.stop_all();
+    }
+
+    #[test]
+    fn a_cancel_ends_a_drilling_job_at_either_wait_of_its_pause() {
+        for (name, restart) in [("drill-cancel-held", false), ("drill-cancel-spindle", true)] {
+            let (state, stopped) = drilling_job_with_a_pause_asked(name, "pause_spindle = stop");
+            if restart {
+                state.confirm_job("g1", Some(&stopped.question)).unwrap();
+                shown(&state, |_, p| p.is_some_and(|p| p.plunge));
+            }
+            assert!(state.cancel_job("g1", "juan"));
+            shown(&state, |s, p| s == JobState::Cancelled && p.is_none());
             state.stop_all();
         }
     }

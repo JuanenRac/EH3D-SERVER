@@ -383,10 +383,11 @@ op("POST", "/jobs/{id}/start", "jobs", "operator", "Plan again and run the job",
 op("POST", "/jobs/{id}/confirm", "jobs", "operator", "Answer the dialog the job waits at", scope="jobs:confirm", body="Answer", body_required=False,
    errors=JOB_ERR + ["not_running", "question_changed", "question_required"])
 op("POST", "/jobs/{id}/cancel", "jobs", "operator", "Stop a running job or cancel a ready one", scope="jobs:cancel", errors=JOB_ERR + ["not_cancellable"])
-op("POST", "/jobs/{id}/pause", "jobs", "operator", "Hold a running G-code job", scope="jobs:start", errors=JOB_ERR + ["not_pausable", "not_in_state"])
-op("POST", "/jobs/{id}/resume", "jobs", "operator", "Let a held G-code job go on", scope="jobs:start", body="Answer", body_required=False,
+op("POST", "/jobs/{id}/pause", "jobs", "operator", "Hold a running job", scope="jobs:start", errors=JOB_ERR + ["not_pausable", "not_in_state"],
+   desc="A G-code job holds where it is. A drilling or routing job stays `running` until the end of the hole or path it is on and then waits with `pause.kind` `hold`, or `resume` with `pause.power_on` when the machine's `pause_spindle = stop` stopped the spindle.")
+op("POST", "/jobs/{id}/resume", "jobs", "operator", "Let a held job go on", scope="jobs:start", body="Answer", body_required=False,
    errors=JOB_ERR + ["not_in_state", "question_changed", "question_required"],
-   desc="On a machine with `tool_head: laser` and `grbl_laser_pause_confirm` on, the first answer to a pause sends nothing to the machine: the job waits again with `pause.power_on` and a new question, and only an answer that names it switches the beam on again.")
+   desc="On a machine with `tool_head: laser` and `grbl_laser_pause_confirm` on, the first answer to a pause sends nothing to the machine: the job waits again with `pause.power_on` and a new question, and only an answer that names it switches the beam on again. A drilling or routing job whose pause stopped the spindle takes two answers that name their questions: one starts the spindle (`pause.power_on`), the next lets the head go on (`pause.plunge`).")
 op("GET", "/jobs/{id}/request", "jobs", "operator", "Read what was asked of the job, as it came", scope="machines:view", ok=(200, "JobRequestRecord", "application/json"), errors=JOB_ERR)
 op("POST", "/jobs/{id}/resume-from", "jobs", "operator", "Make a new ready job from a cancelled or failed one", scope="jobs:prepare", body="ResumeFrom", body_required=False,
    ok=(200, "Job", "application/json"), errors=JOB_ERR + ["not_stopped", "no_work"],
@@ -823,7 +824,7 @@ op("POST", "/work/jobs/{id}/start", "work", "operator", "Start a queued job", sc
                                                     "printer_disconnected", "printer_untrusted", "bambu_lan_off", "enclosure_open", "air_assist_off", "focus_not_checked"],
    desc="One job at a time on a machine. A queue does not start by itself unless the machine is set to (`auto_start_queue` of a `printer3d` machine, off by default).")
 op("POST", "/work/jobs/{id}/pause", "work", "operator", "Hold a running job", scope="jobs:start", ok=(200, "WorkJob", "application/json"),
-   errors=WJOB_ERR + ["not_in_state", "not_supported"], desc="A `bungard` machine holds only free G-code jobs (`not_supported` otherwise).")
+   errors=WJOB_ERR + ["not_in_state", "not_supported"], desc="A drilling or routing job of a `bungard` machine holds at the end of the hole or path it is on: the answer still says `running`, and the job is `paused` once the machine holds.")
 op("POST", "/work/jobs/{id}/resume", "work", "operator", "Let a held job go on", scope="jobs:start", ok=(200, "WorkJob", "application/json"),
    errors=WJOB_ERR + ["not_in_state", "not_supported"], desc="For a G-code job of a laser this only asks: the job of the machine then waits with `pause.power_on`, answered by name with `/jobs/{id}/resume` or `/confirm`.")
 op("POST", "/work/jobs/{id}/cancel", "work", "operator", "Cancel a queued job or stop a running one", scope="jobs:cancel", ok=(200, "WorkJob", "application/json"),

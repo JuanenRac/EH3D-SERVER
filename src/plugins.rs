@@ -240,6 +240,11 @@ pub trait MachinePlugin: Send + Sync {
 
     fn pause(&self, st: &Arc<AppState>, machine: &str, native_id: &str) -> PluginResult<()>;
 
+    /// Whether a pause this job accepted holds it only later: the queue then does not say `paused` until the machine's status does.
+    fn holds_later(&self, _st: &Arc<AppState>, _native_id: &str) -> bool {
+        false
+    }
+
     fn resume(&self, st: &Arc<AppState>, machine: &str, native_id: &str) -> PluginResult<()>;
 
     /// Stops a running or held job at once.
@@ -354,9 +359,9 @@ fn start_error(e: StartError) -> PluginError {
 fn pause_error(e: PauseError) -> PluginError {
     match e {
         PauseError::UnknownJob => PluginError::Bad("the job is not there".into()),
-        PauseError::NotGcode => PluginError::NotSupported(
-            "only a G-code job can be held; a drilling or routing job is stopped",
-        ),
+        PauseError::NotPausable => {
+            PluginError::NotSupported("this job cannot be held; stop it with cancel")
+        }
         PauseError::NotInState => PluginError::NotInState,
     }
 }
@@ -373,7 +378,8 @@ impl MachinePlugin for BungardPlugin {
     fn capabilities(&self) -> Value {
         json!({
             "requests": ["drill", "route", "gcode"],
-            "pause": "gcode",
+            // G-code where it is; a drilling or routing job at the end of a hole or path
+            "pause": "all",
             "confirm": true,
             "stop": true,
             "progress": "items",
@@ -474,6 +480,13 @@ impl MachinePlugin for BungardPlugin {
 
     fn pause(&self, st: &Arc<AppState>, _machine: &str, native_id: &str) -> PluginResult<()> {
         st.pause_job(native_id).map_err(pause_error)
+    }
+
+    fn holds_later(&self, st: &Arc<AppState>, native_id: &str) -> bool {
+        st.jobs
+            .locked()
+            .get(native_id)
+            .is_some_and(|job| job.kind != "gcode")
     }
 
     fn resume(&self, st: &Arc<AppState>, _machine: &str, native_id: &str) -> PluginResult<()> {

@@ -100,7 +100,7 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("not_cancellable", 409, "The job is neither ready nor running."),
     ("not_in_state", 409, "A job is held while it runs and resumed while it is held."),
     ("not_locked", 409, "The project has no lock to release."),
-    ("not_pausable", 409, "Only a G-code job can be held."),
+    ("not_pausable", 409, "This job cannot be held."),
     ("not_ready", 409, "The job already ran or is running."),
     ("not_running", 409, "The job is not running."),
     ("not_stopped", 409, "Only a cancelled or failed job can be gone on from."),
