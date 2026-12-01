@@ -105,6 +105,9 @@ pub struct ServerConfig {
     /// A pause of a GRBL machine also stops the spindle and the coolant (the safety door of the firmware, `0x84`), which start again when the
     /// job goes on. Off by default. Not tried on a real machine.
     pub grbl_spindle_stop_on_pause: bool,
+    /// A G-code job of a machine said to carry a laser (`tool_head` = `laser`) that the operator paused asks apart before it goes on, because the
+    /// resume switches the beam on again. On by default.
+    pub grbl_laser_pause_confirm: bool,
     /// The height, in mm of the work coordinates, a resumed G-code job goes up to before the spindle starts and before it crosses.
     pub resume_safe_z_mm: u64,
     /// How long, in seconds, a resumed G-code job gives the spindle to reach its speed.
@@ -328,6 +331,7 @@ impl Default for ServerConfig {
             resume_margin_lines: 16,
             grbl_stop_wait_s: 3,
             grbl_spindle_stop_on_pause: false,
+            grbl_laser_pause_confirm: true,
             resume_safe_z_mm: 5,
             resume_spindle_wait_s: 3,
             resume_plunge_feed_mm_min: 100,
@@ -505,6 +509,9 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
             "grbl_stop_wait_s" => c.grbl_stop_wait_s = number(&key, value, 1, 60).map_err(at)?,
             "grbl_spindle_stop_on_pause" => {
                 c.grbl_spindle_stop_on_pause = flag(&key, value).map_err(at)?
+            }
+            "grbl_laser_pause_confirm" => {
+                c.grbl_laser_pause_confirm = flag(&key, value).map_err(at)?
             }
             "resume_safe_z_mm" => c.resume_safe_z_mm = number(&key, value, 0, 500).map_err(at)?,
             "resume_spindle_wait_s" => {
@@ -928,6 +935,13 @@ mod tests {
                 .answer_needs_question
         );
         // the pause that stops the spindle is off unless the file asks for it
+        assert!(parse("").unwrap().grbl_laser_pause_confirm);
+        assert!(
+            !parse("grbl_laser_pause_confirm = false\n")
+                .unwrap()
+                .grbl_laser_pause_confirm
+        );
+        assert!(parse("grbl_laser_pause_confirm = perhaps\n").is_err());
         assert!(!parse("").unwrap().grbl_spindle_stop_on_pause);
         assert!(
             parse("grbl_spindle_stop_on_pause = on\n")

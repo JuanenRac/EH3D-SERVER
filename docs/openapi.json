@@ -3783,7 +3783,7 @@
           "jobs"
         ],
         "summary": "Let a held G-code job go on",
-        "description": "Role operator or higher. Scope `jobs:start` if the token is limited by scopes.",
+        "description": "On a machine with `tool_head: laser` and `grbl_laser_pause_confirm` on, the first answer to a pause sends nothing to the machine: the job waits again with `pause.power_on` and a new question, and only an answer that names it switches the beam on again. Role operator or higher. Scope `jobs:start` if the token is limited by scopes.",
         "x-role": "operator",
         "x-scope": "jobs:start",
         "x-error-codes": [
@@ -14221,7 +14221,7 @@
           "work"
         ],
         "summary": "Let a held job go on",
-        "description": "Role operator or higher. Scope `jobs:start` if the token is limited by scopes.",
+        "description": "For a G-code job of a laser this only asks: the job of the machine then waits with `pause.power_on`, answered by name with `/jobs/{id}/resume` or `/confirm`. Role operator or higher. Scope `jobs:start` if the token is limited by scopes.",
         "x-role": "operator",
         "x-scope": "jobs:start",
         "x-error-codes": [
@@ -19703,7 +19703,7 @@
           },
           "power_on": {
             "type": "boolean",
-            "description": "Confirming switches the spindle or the laser on again."
+            "description": "Confirming switches the spindle or the laser on again (a job that goes on after a stop, or the pause of a laser job whose resume was asked for)."
           },
           "plunge": {
             "type": "boolean",

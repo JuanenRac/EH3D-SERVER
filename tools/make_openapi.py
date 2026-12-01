@@ -150,7 +150,7 @@ SCHEMAS: dict[str, dict] = {
     "JobRequest": {"oneOf": [ref("DrillRequest"), ref("RouteRequest"), ref("GcodeRequest")], "discriminator": {"propertyName": "kind"}},
     "Pause": obj({"kind": {"type": "string", "enum": ["tool_change", "spindle_start", "hold", "resume"]}, "tool": I,
                   "question": s("Identifies this question: a new one every time the job stops to ask. Send it back with `confirm` or `resume`."),
-                  "power_on": {"type": "boolean", "description": "Confirming switches the spindle or the laser on again."},
+                  "power_on": {"type": "boolean", "description": "Confirming switches the spindle or the laser on again (a job that goes on after a stop, or the pause of a laser job whose resume was asked for)."},
                   "plunge": {"type": "boolean", "description": "Confirming takes the tool down into the work."}}, ["kind"]),
     "JobView": obj({
         "kind": s(), "name": s(), "tools": arr({"type": "object"}), "holes": arr({"type": "object"}), "paths": arr({"type": "object"}),
@@ -385,7 +385,8 @@ op("POST", "/jobs/{id}/confirm", "jobs", "operator", "Answer the dialog the job 
 op("POST", "/jobs/{id}/cancel", "jobs", "operator", "Stop a running job or cancel a ready one", scope="jobs:cancel", errors=JOB_ERR + ["not_cancellable"])
 op("POST", "/jobs/{id}/pause", "jobs", "operator", "Hold a running G-code job", scope="jobs:start", errors=JOB_ERR + ["not_pausable", "not_in_state"])
 op("POST", "/jobs/{id}/resume", "jobs", "operator", "Let a held G-code job go on", scope="jobs:start", body="Answer", body_required=False,
-   errors=JOB_ERR + ["not_in_state", "question_changed", "question_required"])
+   errors=JOB_ERR + ["not_in_state", "question_changed", "question_required"],
+   desc="On a machine with `tool_head: laser` and `grbl_laser_pause_confirm` on, the first answer to a pause sends nothing to the machine: the job waits again with `pause.power_on` and a new question, and only an answer that names it switches the beam on again.")
 op("GET", "/jobs/{id}/request", "jobs", "operator", "Read what was asked of the job, as it came", scope="machines:view", ok=(200, "JobRequestRecord", "application/json"), errors=JOB_ERR)
 op("POST", "/jobs/{id}/resume-from", "jobs", "operator", "Make a new ready job from a cancelled or failed one", scope="jobs:prepare", body="ResumeFrom", body_required=False,
    ok=(200, "Job", "application/json"), errors=JOB_ERR + ["not_stopped", "no_work"],
@@ -824,7 +825,7 @@ op("POST", "/work/jobs/{id}/start", "work", "operator", "Start a queued job", sc
 op("POST", "/work/jobs/{id}/pause", "work", "operator", "Hold a running job", scope="jobs:start", ok=(200, "WorkJob", "application/json"),
    errors=WJOB_ERR + ["not_in_state", "not_supported"], desc="A `bungard` machine holds only free G-code jobs (`not_supported` otherwise).")
 op("POST", "/work/jobs/{id}/resume", "work", "operator", "Let a held job go on", scope="jobs:start", ok=(200, "WorkJob", "application/json"),
-   errors=WJOB_ERR + ["not_in_state", "not_supported"])
+   errors=WJOB_ERR + ["not_in_state", "not_supported"], desc="For a G-code job of a laser this only asks: the job of the machine then waits with `pause.power_on`, answered by name with `/jobs/{id}/resume` or `/confirm`.")
 op("POST", "/work/jobs/{id}/cancel", "work", "operator", "Cancel a queued job or stop a running one", scope="jobs:cancel", ok=(200, "WorkJob", "application/json"),
    errors=WJOB_ERR + ["not_cancellable", "not_in_state"],
    desc="For a `laser` machine the stop of a job that runs or is held is the emergency stop: the job ends at once and, unless the machine's `latch_on_stop` is off, the machine is latched until an administrator releases it (`POST /work/machines/{id}/laser/release`).")

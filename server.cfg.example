@@ -93,6 +93,9 @@ grbl_stop_wait_s = 3
 # A pause of a job on a GRBL machine is the feed hold, which leaves the spindle turning. With this on, the pause also sends the safety door byte (0x84): the firmware stops the spindle and the coolant and starts them
 # again when the job goes on. A job whose pause is not confirmed with the door state is stopped. Off by default; not tried on a real machine.
 grbl_spindle_stop_on_pause = false
+# The resume of a paused GRBL job switches the laser on again. On a machine with tool_head = laser the first resume of an operator's pause only asks, and the job goes on when a person confirms that question apart
+# (pause.power_on, named answer). Turn it off to let one resume switch the beam on. Machines with a spindle and printers are not touched. Tried on the simulator only.
+grbl_laser_pause_confirm = true
 # A G-code job that goes on after a stop waits for a person and then goes up to this height of the work (mm, 0 to 500), starts the spindle the program had on, gives it its time (seconds, 0 to 120),
 # crosses to the point where it was and goes down at no more than this feed (mm/min).
 resume_safe_z_mm = 5

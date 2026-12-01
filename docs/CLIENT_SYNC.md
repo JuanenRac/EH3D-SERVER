@@ -15,11 +15,15 @@ the server; it does not keep a list of its own.
 A G-code job that goes on may wait up to three times, each time with `pause.kind = "resume"`. When `pause.power_on` is `true`, confirming switches the spindle or the laser on again; when
 `pause.plunge` is `true`, the head is over the point and confirming takes the tool down into the work. A
 client says so on the screen for each of the two, sends back the `pause.question` it shows (an answer without it is refused with `409 question_required`, whatever `answer_needs_question` says) and never
-answers it by itself. A client that edits machines offers the member `tool_head` (`laser`, `spindle` or empty) and, not sending it, leaves it as it was.
+answers it by itself.
+
+The pause of a G-code job of a laser ends the same way (`grbl_laser_pause_confirm`, on by default): the answer to `pause.kind = "hold"` only asks, and the job then shows `pause.kind = "resume"` with `pause.power_on` and a new `pause.question`. A client shows that question like the one above and sends it only when the person answers it again; it never chains the two answers.
+
+A client that edits machines offers the member `tool_head` (`laser`, `spindle` or empty) and, not sending it, leaves it as it was.
 
 ## The contract of the settings
 
-`docs/settings-contract.json` lists every key of `server.cfg` (106 today): its group, type (`boolean`, `integer`, `string`, `list`), range, default and unit, whether a change is in
+`docs/settings-contract.json` lists every key of `server.cfg` (110 today): its group, type (`boolean`, `integer`, `string`, `list`), range, default and unit, whether a change is in
 force at once (`apply: "now"`) or read when the server starts (`apply: "restart"`), the route that writes it, the role and scope it needs, whether it is a secret, the kind of
 risk (`none`, `security`, `exposure`, `capacity`, `machine`, `data`) and three texts in each of the eight languages (en, es, de, fr, it, ja, zh and pt of Portugal): the `label`,
 a short `help` and the `warning` (how a change is applied and what it risks). The same document, with the value in force of every key that is not a secret in `values` and the

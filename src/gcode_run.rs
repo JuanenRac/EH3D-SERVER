@@ -6,6 +6,9 @@
 //!
 //! A program that ends with the spindle or the coolant on and does not say `M5`, `M9`, `M2` or `M30` is given them after its last line.
 //!
+//! The resume of a held controller switches its laser on again. With [`RunOptions::confirm_pause_resume`] the first resume of an operator's pause only
+//! asks (the job shows [`Hold::PowerOn`] and nothing is written to the port); the resume goes out with the second one.
+//!
 //! A stop holds the movement, waits until the controller says that the machine stands still and only then resets it; when the controller does not
 //! say so in time the reset goes all the same and the job is left with a position that is not known. A job that goes on after a stop first looks at
 //! the controller (idle, and where the stopped job left the machine), then waits for a person, looks again, and only then runs the sequence that
@@ -35,7 +38,8 @@ pub enum Hold {
     Operator,
     /// The job goes on after a stop: the operator looks at the machine (the tool, the spindle) before the first move.
     Resume,
-    /// The sequence of a job that goes on is about to switch the spindle or the laser on again: a person confirms that apart.
+    /// The sequence of a job that goes on is about to switch the spindle or the laser on again, or a resume was asked for the pause of a job whose
+    /// resume switches the laser on again: a person confirms that apart.
     PowerOn,
     /// The tool is over the point and the sequence of a job that goes on is about to take it down into the work: a person confirms that apart.
     Plunge,
@@ -89,6 +93,8 @@ pub struct RunOptions {
     pub stop_wait: Duration,
     /// A pause also stops the spindle and the coolant of a GRBL machine (the safety door); off by default.
     pub stop_spindle_on_pause: bool,
+    /// The resume of an operator's pause switches the laser on again, so a person confirms it apart (a second resume); off by default.
+    pub confirm_pause_resume: bool,
     /// A job that goes on by itself: where the machine has to be, in mm, and how far from it each axis may be.
     pub expected_mm: Option<[f64; 3]>,
     pub tolerance_mm: f64,
@@ -103,6 +109,7 @@ impl Default for RunOptions {
             plunge_hold: None,
             stop_wait: Duration::from_secs(3),
             stop_spindle_on_pause: false,
+            confirm_pause_resume: false,
             expected_mm: None,
             tolerance_mm: 0.05,
         }
@@ -129,6 +136,8 @@ struct Shared {
     /// The machine is held by the real-time byte and the thread of the job has not taken over: it may be waiting for the answer to a line,
     /// which a held controller does not give. The job counts as held meanwhile and a resume goes to the port at once.
     held_outside: AtomicBool,
+    /// A resume was asked for the operator's pause and the confirmation of [`RunOptions::confirm_pause_resume`] is awaited.
+    power_asked: AtomicBool,
     options: RunOptions,
     /// A line of the job went out to the controller.
     sent: AtomicBool,
@@ -158,6 +167,7 @@ impl Shared {
             hold_sent: AtomicBool::new(false),
             resume_now: Mutex::new(None),
             held_outside: AtomicBool::new(false),
+            power_asked: AtomicBool::new(false),
         }
     }
 
@@ -303,8 +313,22 @@ impl GcodeRun {
     }
 
     pub fn state(&self) -> GState {
+        // the flag is read first: the thread of the job says that it is held before it lowers it, so a held job is never read as running between the two
+        let outside = self.shared.held_outside.load(Ordering::SeqCst);
         let state = self.shared.state.locked().clone();
-        if state == GState::Running && self.shared.held_outside.load(Ordering::SeqCst) {
+        let outside = outside && state == GState::Running;
+        if self.shared.options.confirm_pause_resume
+            && (outside || state == GState::Held(Hold::Operator))
+        {
+            // the pause was confirmed and the thread of the job has not seen it yet
+            if !self.shared.hold.load(Ordering::SeqCst) {
+                return GState::Running;
+            }
+            if self.shared.power_asked.load(Ordering::SeqCst) {
+                return GState::Held(Hold::PowerOn);
+            }
+        }
+        if outside {
             return GState::Held(Hold::Operator);
         }
         state
@@ -332,6 +356,8 @@ impl GcodeRun {
     /// this thread, so that the machine stops moving even while the thread of the job waits for the end of a line or for the last moves (with
     /// `stop_spindle_on_pause`, the safety door byte follows it, so the spindle and the coolant stop too).
     pub fn pause(&self) {
+        // a new pause takes back a resume that was asked and not confirmed
+        self.shared.power_asked.store(false, Ordering::SeqCst);
         self.shared.hold.store(true, Ordering::SeqCst);
         let sent = self
             .shared
@@ -345,8 +371,21 @@ impl GcodeRun {
         }
     }
 
-    /// Lets a held job go on.
+    /// Lets a held job go on. With [`RunOptions::confirm_pause_resume`] the first call for an operator's pause only asks for the confirmation:
+    /// the job stays held and nothing is written to the port.
     pub fn resume(&self) {
+        // a question of the sequence of a job that goes on is answered as it is: it is not the pause of the operator
+        let sequence = matches!(
+            *self.shared.state.locked(),
+            GState::Held(Hold::Resume | Hold::PowerOn | Hold::Plunge)
+        );
+        if self.shared.options.confirm_pause_resume
+            && !sequence
+            && self.shared.hold.load(Ordering::SeqCst)
+            && !self.shared.power_asked.swap(true, Ordering::SeqCst)
+        {
+            return;
+        }
         self.shared.hold.store(false, Ordering::SeqCst);
         // a hold the thread of the job has not taken over: it cannot end it (it may be waiting for a line the held machine does not
         // answer), so the resume goes to the port from here
@@ -1144,6 +1183,137 @@ mod tests {
         assert_eq!(written.lock().unwrap().len(), 2);
     }
 
+    /// The options of a laser whose pause ends only with a second confirmation.
+    fn confirming() -> RunOptions {
+        RunOptions {
+            confirm_pause_resume: true,
+            ..RunOptions::default()
+        }
+    }
+
+    /// A run with no thread of a job, which stands for one that waits for the answer to a line, and what its port was told.
+    fn waiting_for_a_line(shared: &Arc<Shared>) -> (GcodeRun, Arc<Mutex<Vec<&'static str>>>) {
+        shared.set(GState::Running);
+        let written = Arc::new(Mutex::new(Vec::new()));
+        let holds = written.clone();
+        *shared.hold_now.locked() = Some(Box::new(move || {
+            holds.lock().unwrap().push("hold");
+            Ok(())
+        }));
+        let resumes = written.clone();
+        *shared.resume_now.locked() = Some(Box::new(move || {
+            resumes.lock().unwrap().push("resume");
+            Ok(())
+        }));
+        let run = GcodeRun {
+            shared: shared.clone(),
+            handle: Mutex::new(None),
+            preamble: 0,
+            raws: vec![0],
+            raw_total: 1,
+        };
+        (run, written)
+    }
+
+    #[test]
+    fn on_a_laser_the_first_resume_writes_nothing_to_the_port_and_the_second_one_does() {
+        let shared = Arc::new(Shared::with(confirming()));
+        let (run, written) = waiting_for_a_line(&shared);
+        run.pause();
+        assert_eq!(run.state(), GState::Held(Hold::Operator));
+        run.resume();
+        assert_eq!(run.state(), GState::Held(Hold::PowerOn));
+        assert_eq!(written.lock().unwrap().as_slice(), ["hold"]);
+        // a new pause takes the question back: one resume is not enough again
+        run.pause();
+        assert_eq!(run.state(), GState::Held(Hold::Operator));
+        run.resume();
+        assert_eq!(written.lock().unwrap().as_slice(), ["hold", "hold"]);
+        run.resume();
+        assert_eq!(run.state(), GState::Running);
+        assert_eq!(
+            written.lock().unwrap().as_slice(),
+            ["hold", "hold", "resume"]
+        );
+        // a resume with nothing held writes nothing
+        run.resume();
+        assert_eq!(written.lock().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn on_a_laser_the_thread_of_the_job_resumes_the_controller_only_after_the_second_resume() {
+        for cancel in [false, true] {
+            let shared = Arc::new(Shared::with(confirming()));
+            let moving = Arc::new(AtomicUsize::new(200));
+            let told = Arc::new(Mutex::new(Vec::new()));
+            let busy = Busy {
+                inner: SimController::new(),
+                moving_polls: moving.clone(),
+                told: told.clone(),
+                held: false,
+            };
+            let p = gcode::parse("G21\nG0 X1\nG0 X2\n", 0, false).unwrap();
+            let worker = shared.clone();
+            let handle = thread::spawn(move || {
+                drive(
+                    Box::new(busy),
+                    &p.entries,
+                    p.preamble,
+                    p.resume,
+                    Duration::from_secs(30),
+                    &worker,
+                )
+            });
+            let run = GcodeRun {
+                shared: shared.clone(),
+                handle: Mutex::new(None),
+                preamble: 0,
+                raws: vec![0, 1, 2],
+                raw_total: 3,
+            };
+            until("the lines did not go out", || {
+                shared.next.load(Ordering::SeqCst) >= 3
+            });
+            run.pause();
+            until("the pause was not attended", || {
+                *shared.state.locked() == GState::Held(Hold::Operator)
+            });
+            run.resume();
+            thread::sleep(Duration::from_millis(300));
+            assert_eq!(run.state(), GState::Held(Hold::PowerOn));
+            assert_eq!(told.lock().unwrap().as_slice(), ["pause"]);
+            assert!(!handle.is_finished());
+            moving.store(0, Ordering::SeqCst);
+            if cancel {
+                run.cancel();
+                assert_eq!(handle.join().unwrap(), Ok(GState::Cancelled));
+                assert_eq!(told.lock().unwrap().as_slice(), ["pause", "stop"]);
+            } else {
+                run.resume();
+                assert_eq!(handle.join().unwrap(), Ok(GState::Done));
+                assert_eq!(told.lock().unwrap().as_slice(), ["pause", "resume"]);
+            }
+        }
+    }
+
+    #[test]
+    fn the_confirmation_of_a_laser_pause_does_not_take_an_answer_away_from_a_job_that_goes_on() {
+        let p = gcode::parse("G21\nG90\nG0 X1\nG0 X2\n", 2, false).unwrap();
+        let run = GcodeRun::start_with(
+            Connection::Demo,
+            p.entries,
+            p.preamble,
+            p.raw_total,
+            p.resume,
+            Duration::from_secs(5),
+            Timeouts::default(),
+            confirming(),
+        );
+        wait(&run, |s| matches!(s, GState::Held(Hold::Resume)));
+        run.resume();
+        assert_eq!(wait(&run, GState::finished), GState::Done);
+    }
+
     #[test]
     fn a_pause_on_the_simulator_holds_the_job_and_needs_no_port() {
         let text: String = (0..400).map(|i| format!("G0 X{}\n", i % 100)).collect();
@@ -1296,6 +1466,7 @@ mod tests {
             plunge_hold: None,
             stop_wait: Duration::from_millis(300),
             stop_spindle_on_pause: false,
+            confirm_pause_resume: false,
             expected_mm: Some(WAS_AT),
             tolerance_mm: 0.05,
         }));
@@ -1455,6 +1626,7 @@ mod tests {
             plunge_hold: None,
             stop_wait: Duration::from_millis(300),
             stop_spindle_on_pause: false,
+            confirm_pause_resume: false,
             expected_mm: Some(WAS_AT),
             tolerance_mm: 0.05,
         }));
