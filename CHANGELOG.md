@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **The end of a pause on a laser asks apart (safety, changes what a client has to answer; not tried on a machine):** one `resume` sent `~` and the controller switched the beam on again. On a machine with `tool_head: "laser"` the first answer to a pause now sends nothing: the job waits with `pause.power_on` and a new question, and only an answer that names it goes on. A repeated or late request is not taken for it, and the route of the work queue cannot give it. New setting `grbl_laser_pause_confirm`, on by default, in `server.cfg` and in the settings contract with its help in eight languages. Machines with a spindle and printers are not changed. 6 new tests, simulator only.
+
 ## [0.3.0] - Notices on a phone, off by default (not tried with Firebase or a phone)
 
 - **Notices on a phone (off by default):** with `push_enabled`, a person who may run jobs registers a phone (`POST /api/v1/push/devices`) and the server sends it, through Firebase Cloud Messaging, which of three things happened to a job: it waits for the operator, it failed or it ended. No name or text goes through Google. New settings `push_enabled` (it can be changed while the server runs) and `push_service_account_file`. Tested against a stand-in on the same computer; not tried with Firebase or a phone.

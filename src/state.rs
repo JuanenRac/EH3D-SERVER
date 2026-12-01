@@ -413,6 +413,7 @@ impl AppState {
             plunge_hold: program.plunge_at,
             stop_wait: Duration::from_secs(self.cfg.grbl_stop_wait_s),
             stop_spindle_on_pause: self.cfg.grbl_spindle_stop_on_pause,
+            confirm_pause_resume: self.cfg.grbl_laser_pause_confirm && machine.is_laser(),
             expected_mm: resume_at_mm.filter(|_| program.resume),
             tolerance_mm: self.cfg.resume_position_tolerance_um as f64 / 1000.0,
         };
@@ -534,7 +535,8 @@ impl AppState {
     }
 
     /// Lets a job that the operator held go on: for the routes of the work queue and of the programs, which carry no question. It never answers
-    /// the question of a job that goes on after a stop.
+    /// the question of a job that goes on after a stop. On a laser with `grbl_laser_pause_confirm` it only asks: the job then waits with
+    /// `pause.power_on`, which takes a named answer.
     pub fn resume_job(&self, id: &str) -> Result<(), PauseError> {
         let run = self.gcode_in(id, JobState::WaitingOperator)?;
         let mut open = self.questions.locked();
@@ -918,5 +920,118 @@ mod tests {
         assert!(end.starts_with("2000-02-29T00:01:00Z end job=ab12 result=failed"));
         assert!(end.contains("items_done=7") && end.contains("duration_s=60"));
         assert!(end.contains("message=\"the node stopped answering\""));
+    }
+
+    /// Waits until the book shows the job of the test in a state that `ok` takes, and gives its pause.
+    fn shown(state: &AppState, ok: impl Fn(JobState, Option<&PauseView>) -> bool) -> PauseView {
+        let end = Instant::now() + Duration::from_secs(60);
+        loop {
+            {
+                let jobs = state.jobs.locked();
+                let job = jobs.get("g1").unwrap();
+                if ok(job.state, job.pause.as_ref()) {
+                    return job.pause.clone().unwrap_or(PauseView {
+                        kind: String::new(),
+                        tool: None,
+                        question: String::new(),
+                        power_on: false,
+                        plunge: false,
+                    });
+                }
+                assert!(Instant::now() < end, "{:?} {:?}", job.state, job.pause);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// A long G-code job of a demo machine with the given tool head, paused as soon as it has started.
+    fn paused_job(name: &str, tool_head: &str, confirm: bool) -> (Arc<AppState>, PauseView) {
+        let dir = std::env::temp_dir().join(format!("eh3d-state-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let state = AppState::open(ServerConfig {
+            data_dir: dir,
+            grbl_laser_pause_confirm: confirm,
+            // an answer that names no question is taken here, so that it is the laser's own rule that refuses it
+            answer_needs_question: false,
+            ..ServerConfig::default()
+        })
+        .unwrap();
+        let machine = serde_json::from_value(serde_json::json!({
+            "id": "m1", "name": "M1", "connection": {"kind": "demo"}, "tool_head": tool_head
+        }))
+        .unwrap();
+        state.machines.locked().add(machine).unwrap();
+        let mut job = JobRecord::sample("g1", JobState::Ready);
+        job.machine = "m1".into();
+        job.kind = "gcode".into();
+        job.request =
+            serde_json::json!({"kind": "gcode", "name": "g", "gcode": "G0 X1\n".repeat(100_000)});
+        state.jobs.locked().add(job);
+        state.start_job("g1", "juan").unwrap();
+        // before the thread of the job has had the time to send the whole program
+        state.gcode_runs.locked().get("g1").unwrap().pause();
+        let pause = shown(&state, |s, p| s == JobState::WaitingOperator && p.is_some());
+        assert_eq!((pause.kind.as_str(), pause.power_on), ("hold", false));
+        (state, pause)
+    }
+
+    #[test]
+    fn the_pause_of_a_laser_job_takes_a_second_confirmation_that_names_its_own_question() {
+        let (state, hold) = paused_job("laser-named", "laser", true);
+        let asked = Some(hold.question.as_str());
+        state.answer_resume("g1", asked).unwrap();
+        // the same request again, or a late one, is not the confirmation
+        assert_eq!(
+            state.answer_resume("g1", asked),
+            Err(AnswerError::QuestionChanged)
+        );
+        assert_eq!(
+            state.answer_resume("g1", None),
+            Err(AnswerError::QuestionRequired)
+        );
+        assert_eq!(state.resume_job("g1"), Err(PauseError::NotInState));
+        assert_eq!(
+            state.confirm_job("g1", None),
+            Err(AnswerError::QuestionRequired)
+        );
+        let power = shown(&state, |_, p| p.is_some_and(|p| p.power_on));
+        assert_eq!(power.kind, "resume");
+        assert_ne!(power.question, hold.question);
+        assert_eq!(
+            state.gcode_runs.locked().get("g1").unwrap().state(),
+            GState::Held(Hold::PowerOn)
+        );
+        state.confirm_job("g1", Some(&power.question)).unwrap();
+        shown(&state, |s, _| s == JobState::Done);
+        state.stop_all();
+    }
+
+    #[test]
+    fn a_resume_that_names_no_question_only_asks_on_a_laser_and_a_cancel_ends_the_wait() {
+        let (state, _) = paused_job("laser-programs", "laser", true);
+        // the route of the work queue and of the programs
+        state.resume_job("g1").unwrap();
+        assert_eq!(state.resume_job("g1"), Err(PauseError::NotInState));
+        shown(&state, |_, p| p.is_some_and(|p| p.power_on));
+        assert!(state.cancel_job("g1", "juan"));
+        shown(&state, |s, _| s == JobState::Cancelled);
+        state.stop_all();
+    }
+
+    #[test]
+    fn one_resume_ends_the_pause_of_a_spindle_and_of_a_laser_with_the_confirmation_off() {
+        for (name, tool_head, confirm) in [
+            ("spindle", "spindle", true),
+            ("unsaid", "", true),
+            ("laser-off", "laser", false),
+        ] {
+            let (state, hold) = paused_job(name, tool_head, confirm);
+            state.answer_resume("g1", Some(&hold.question)).unwrap();
+            shown(&state, |s, p| {
+                assert!(p.is_none_or(|p| !p.power_on), "{name}");
+                s == JobState::Done
+            });
+            state.stop_all();
+        }
     }
 }
