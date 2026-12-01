@@ -339,6 +339,24 @@ impl AppState {
             .map_err(|e| StartError::Plan("bad_request", e.to_string()))?;
         let planned =
             plan::plan(&machine, &request).map_err(|e| StartError::Plan(e.code, e.detail))?;
+        // what a person was shown is what is cut: when the way of the head is another one now (the cutter of the machine's tuning changed since the job
+        // was made), the job shows the new one and does not start until it is asked again
+        if planned.view.kind == "route" {
+            let mut jobs = self.jobs.locked();
+            let job = jobs.get_mut(id).ok_or(StartError::UnknownJob)?;
+            if job.state == JobState::Ready && !job.view.same_paths(&planned.view) {
+                let changed = plan::PlanError {
+                    code: "paths_changed",
+                    detail: "the paths of this job are not the ones it showed (the tuning of the machine changed since it was made): look at the job again, then start it".into(),
+                };
+                job.items_total = planned.view.items;
+                job.holes_total = planned.view.paths.len();
+                job.view = planned.view;
+                self.publish_job(job);
+                jobs.changed();
+                return Err(StartError::Plan(changed.code, changed.detail));
+            }
+        }
         if let Some(program) = planned.gcode {
             // where the program was, for the sequence of a job that goes on (`plan` has already refused one that is not certain)
             let back = match &request {

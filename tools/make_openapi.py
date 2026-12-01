@@ -140,6 +140,7 @@ SCHEMAS: dict[str, dict] = {
         "kind": {"type": "string", "const": "route"}, "name": s(), "tools": arr(ref("RouteTool")),
         "paths": arr(obj({"pen": I, "points_mm": arr(NUMBER_PAIR)}, ["pen", "points_mm"])),
         "files": obj({"plt": s(), "rtd": s()}), "skip": I, "skip_tools": arr(I),
+        "compensate_paths": {"type": "boolean", "description": "The `paths` are the lines drawn, so a machine that declares its cutter (`cutter_mm`) moves them by its radius as it does with a plot file. Off by default: `paths` are the way of the centre of the cutter."},
         "request_version": {"type": "integer", "minimum": 1, "description": "`2` when `rack` is present; absent in the requests of the first version."},
         "rack": ref("JobRackV2"),
     }, ["kind"], description="The paths or the files, not both (`both_sources`)."),
@@ -157,6 +158,7 @@ SCHEMAS: dict[str, dict] = {
         "bounds_mm": arr(N), "items": I, "hole_ends": arr(I), "estimate_s": N, "travel_mm": N, "skipped_tools": arr(I), "skipped": I,
         "dry_run": {"type": "object"}, "warnings": arr({"type": "object"}), "spindle_warnings": arr({"type": "object"}),
         "rack_applied": {"type": "boolean", "description": "Only when the request had a `rack`: `true` when the plan used it, `false` when it was left out (a `rack_*` warning says why)."},
+        "cutter_applied": {"type": "boolean", "description": "Only for a routing job on a machine that declares its cutter: `true` when `paths` is the way of the centre of the cutter worked out by the server, `false` when the paths of the request were taken as sent (warning `cutter_paths_as_sent`)."},
     }, extra=True, description="What a client draws and follows; see `The view` in docs/API.md."),
     "JobSummary": obj({
         "id": s(), "machine": s(), "name": s(), "kind": s(),
@@ -165,7 +167,8 @@ SCHEMAS: dict[str, dict] = {
         "items_total": I, "items_done": I, "holes_total": I, "holes_done": I, "line": I, "resumed_from": s(), "message": s(),
         "pause": nullable(ref("Pause")), "estimate_s": N,
     }, ["id", "machine", "state"], extra=True),
-    "Job": {"allOf": [ref("JobSummary"), obj({"view": ref("JobView"), "rack_applied": {"type": "boolean", "description": "As in the view: present only when the request had a `rack`."}}, extra=True)]},
+    "Job": {"allOf": [ref("JobSummary"), obj({"view": ref("JobView"), "rack_applied": {"type": "boolean", "description": "As in the view: present only when the request had a `rack`."},
+                                              "cutter_applied": {"type": "boolean", "description": "As in the view: present only for a routing job on a machine that declares its cutter."}}, extra=True)]},
     "JobResponse": {"allOf": [ref("Job")], "description": "The answer to a request for a job. With a `rack` in the request, `rack_applied` is `true` when the server planned with it, and `view.warnings` lists what was left out (`rack_needs_v2`, `rack_no_changer`, `rack_unknown_field`, `request_version_newer`)."},
     "JobRequestRecord": obj({
         "id": s(), "machine": s(), "kind": s(), "name": s(), "state": s(), "resumed_from": s(), "next_skip": nullable(I), "request": ref("JobRequest"),
@@ -366,7 +369,7 @@ op("GET", "/fleet", "machines", "viewer", "Every machine at once, grouped by sta
 
 # -- jobs
 PLAN_ERR = ["bad_request", "no_work", "both_sources", "spindle_limit", "unknown_tool", "bad_tool", "bad_board", "out_of_table", "outside_course", "bad_ncd", "bad_dcf",
-            "bad_gcode", "bad_hole", "bad_path", "bad_rack", "bad_sorting", "too_big", "wrong_machine"]
+            "bad_gcode", "bad_hole", "bad_path", "bad_rack", "bad_sorting", "cutter_does_not_fit", "too_big", "wrong_machine"]
 op("POST", "/machines/{id}/preview", "jobs", "operator", "Plan a job and show its view, creating nothing", scope="jobs:prepare", body="JobRequest",
    ok=(200, "JobView", "application/json"), errors=MACHINE_ERR + PLAN_ERR,
    example={"kind": "drill", "name": "board 1", "board_mm": 1.6, "tools": [{"number": 1, "feed_mm_min": 1000, "spindle_rpm": 24000}],
@@ -378,8 +381,8 @@ op("GET", "/jobs", "jobs", "viewer", "List the jobs, newest first", scope="machi
 op("GET", "/jobs/{id}", "jobs", "viewer", "Read a job with its view", scope="machines:view", ok=(200, "Job", "application/json"), errors=JOB_ERR)
 op("DELETE", "/jobs/{id}", "jobs", "operator", "Remove a job that is not running", scope="jobs:cancel", errors=JOB_ERR + ["job_active"])
 op("POST", "/jobs/{id}/start", "jobs", "operator", "Plan again and run the job", scope="jobs:start", ok=(200, "Job", "application/json"),
-   errors=JOB_ERR + ["not_ready", "machine_busy"] + PLAN_ERR[1:],
-   desc="One job at a time on a machine. A person starts it; the machine's constants of this moment are used.")
+   errors=JOB_ERR + ["not_ready", "machine_busy", "paths_changed"] + PLAN_ERR[1:],
+   desc="One job at a time on a machine. A person starts it; the machine's constants of this moment are used. A routing job whose paths would now be other ones than it shows is not started (`paths_changed`): it shows the new ones.")
 op("POST", "/jobs/{id}/confirm", "jobs", "operator", "Answer the dialog the job waits at", scope="jobs:confirm", body="Answer", body_required=False,
    errors=JOB_ERR + ["not_running", "question_changed", "question_required"])
 op("POST", "/jobs/{id}/cancel", "jobs", "operator", "Stop a running job or cancel a ready one", scope="jobs:cancel", errors=JOB_ERR + ["not_cancellable"])

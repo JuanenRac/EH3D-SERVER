@@ -172,6 +172,10 @@ impl JobRecord {
         if let Some(applied) = self.view.rack_applied {
             value["rack_applied"] = serde_json::Value::Bool(applied);
         }
+        // and a routing job on a machine that declares its cutter says whether its paths were moved by the radius
+        if let Some(applied) = self.view.cutter_applied {
+            value["cutter_applied"] = serde_json::Value::Bool(applied);
+        }
         value
     }
 }
@@ -457,6 +461,7 @@ impl JobRecord {
                 dry_run: None,
                 warnings: vec![],
                 rack_applied: None,
+                cutter_applied: None,
             },
         }
     }

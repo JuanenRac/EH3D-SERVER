@@ -20,6 +20,7 @@ use eh3d_drillpro::summary;
 use eh3d_drillpro::tools as drill_tools;
 use eh3d_routepro::hpgl::{self, Polyline, UNIT_MM};
 use eh3d_routepro::job::plan_route_job_atc_marked;
+use eh3d_routepro::offset::offset_paths;
 use eh3d_routepro::tools as route_tools;
 use eh3d_summary::dryrun::Course;
 use eh3d_summary::summary::{course_warnings, Warning};
@@ -31,6 +32,10 @@ use crate::machines::MachineRecord;
 
 /// The most holes or points one job may carry.
 pub const MAX_POINTS: usize = 200_000;
+
+/// The most work the compensation of the cutter of one job may take, counted in tests of a point against a side: ROUTEPRO checks every point of the way it
+/// makes against the whole path, which grows with the square of the size of a path. A board with thousands of points takes a small part of this.
+const CUTTER_MAX_WORK: f64 = 3.0e9;
 
 /// The version of the job request that carries the chaining of the tool changer (`rack`); a request without a `request_version` is the first one.
 pub const RACK_REQUEST_VERSION: u32 = 2;
@@ -160,6 +165,10 @@ pub struct RouteRequest {
     pub tools: Option<Vec<RouteToolIn>>,
     pub paths: Option<Vec<PathIn>>,
     pub files: Option<RouteFiles>,
+    /// The `paths` are the lines drawn, so a machine that declares its cutter moves them by its radius as it does with a plot file. Without it (the
+    /// default) `paths` are taken as the way of the centre of the cutter, which is what ROUTEPRO sends after compensating them itself.
+    #[serde(default)]
+    pub compensate_paths: bool,
     /// Pens (tools) that are switched off: their paths are left out of the job.
     #[serde(default)]
     pub skip_tools: Vec<u8>,
@@ -246,6 +255,25 @@ pub struct JobView {
     /// Whether the plan used the `rack` of the request: `true` when it did, `false` when it was left out (see the `rack_*` warnings); absent when the request had none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rack_applied: Option<bool>,
+    /// For a routing job on a machine that declares the diameter of the cutter (`cutter_mm`): `true` when `paths` is the way of the centre of the cutter
+    /// worked out by this server, `false` when the paths of the request were taken as sent. Absent when the machine declares none for the pens of the job.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cutter_applied: Option<bool>,
+}
+
+impl JobView {
+    /// Whether the paths of both views are the same way of the head (a thousandth of a millimetre apart at the most, which a stored view may lose).
+    pub fn same_paths(&self, other: &JobView) -> bool {
+        self.paths.len() == other.paths.len()
+            && self.paths.iter().zip(&other.paths).all(|(a, b)| {
+                a.pen == b.pen
+                    && a.points_mm.len() == b.points_mm.len()
+                    && a.points_mm
+                        .iter()
+                        .zip(&b.points_mm)
+                        .all(|(p, q)| (p[0] - q[0]).abs() <= 1e-3 && (p[1] - q[1]).abs() <= 1e-3)
+            })
+    }
 }
 
 /// The dry run of a plan, from the switches of the machine, in mm.
@@ -260,7 +288,8 @@ pub struct DryRunView {
 }
 
 /// One thing that looks wrong in the work: `tiny` (`values`: width, height), `too_big` (width, height, table x, table y), `far` (distance from the
-/// corner), `scale` (x, y) or `out_of_course` (`axis` is `X`, `Y` or `Z`; `values`: how far past the course).
+/// corner), `scale` (x, y), `out_of_course` (`axis` is `X`, `Y` or `Z`; `values`: how far past the course) or `cutter_paths_as_sent` (the machine declares
+/// a cutter and the paths of the request were not moved by its radius).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct WorkWarning {
     pub code: String,
@@ -720,6 +749,7 @@ fn plan_gcode(machine: &MachineRecord, req: &GcodeRequest) -> Result<Planned, Pl
         dry_run: None,
         warnings: Vec::new(),
         rack_applied: None,
+        cutter_applied: None,
     };
     Ok(Planned {
         items: Vec::new(),
@@ -991,11 +1021,90 @@ fn plan_drill(machine: &MachineRecord, req: &DrillRequest) -> Result<Planned, Pl
         dry_run: Some(dry_run),
         warnings,
         rack_applied: decision.applied,
+        cutter_applied: None,
     };
     Ok(Planned {
         items,
         view,
         gcode: None,
+    })
+}
+
+/// About how much work `offset_paths` does for these paths, in tests of a point against a side: finding which path is inside which, and checking every
+/// point of each new way against the line it comes from.
+fn cutter_work(paths: &[Polyline], diameter_of: impl Fn(u8) -> f64) -> f64 {
+    let rings: Vec<(&Polyline, [i32; 4])> = paths
+        .iter()
+        .filter(|p| p.points.len() >= 4 && p.points.first() == p.points.last())
+        .map(|p| {
+            let b = p
+                .points
+                .iter()
+                .fold([i32::MAX, i32::MAX, i32::MIN, i32::MIN], |b, &(x, y)| {
+                    [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)]
+                });
+            (p, b)
+        })
+        .collect();
+    let corners: f64 = rings.iter().map(|(p, _)| p.points.len() as f64).sum();
+    // every ring is measured against every other one
+    let mut work = rings.len() as f64 * corners;
+    if work > CUTTER_MAX_WORK {
+        return work;
+    }
+    for (i, (path, b)) in rings.iter().enumerate() {
+        let diameter = diameter_of(path.pen);
+        if diameter <= 0.0 {
+            continue;
+        }
+        let n = path.points.len() as f64;
+        // the rings that may hold this one are walked point by point
+        for (j, (other, o)) in rings.iter().enumerate() {
+            if i != j && o[0] <= b[0] && o[1] <= b[1] && o[2] >= b[2] && o[3] >= b[3] {
+                work += n * other.points.len() as f64;
+            }
+        }
+        let radius = diameter / 2.0;
+        let length: f64 = path
+            .points
+            .windows(2)
+            .map(|w| {
+                (f64::from(w[1].0) - f64::from(w[0].0)).hypot(f64::from(w[1].1) - f64::from(w[0].1))
+                    * UNIT_MM
+            })
+            .sum();
+        let samples = (length + std::f64::consts::TAU * radius) / (radius / 4.0).clamp(0.02, 0.2);
+        work += (samples + 2.0 * n) * 2.0 * n;
+        if work > CUTTER_MAX_WORK {
+            break;
+        }
+    }
+    work
+}
+
+/// The compensation of the radius of the cutter, the one of ROUTEPRO (`eh3d_routepro::offset`) with the diameters of the machine's tuning (`cutter_mm`,
+/// `cutter_mm_tN`): a closed outline goes outwards, a cut-out inside it inwards, an open path stays as drawn, and a cutter that does not fit in one of
+/// them refuses the whole job.
+fn compensate(
+    mut paths: Vec<Polyline>,
+    diameter_of: impl Fn(u8) -> f64,
+) -> Result<Vec<Polyline>, PlanError> {
+    // a point written twice in a row (also the one that closes a path) would be a side with no direction
+    for p in &mut paths {
+        p.points.dedup();
+    }
+    if cutter_work(&paths, &diameter_of) > CUTTER_MAX_WORK {
+        return fail(
+            "too_big",
+            "the paths are too long or too many to work out the way of the cutter (cutter_mm)",
+        );
+    }
+    offset_paths(&paths, diameter_of).map_err(|e| PlanError {
+        code: "cutter_does_not_fit",
+        detail: format!(
+            "the cutter of pen {} ({:.3} mm) does not fit in one of its paths",
+            e.pen, e.diameter_mm
+        ),
     })
 }
 
@@ -1063,6 +1172,22 @@ fn plan_route(machine: &MachineRecord, req: &RouteRequest) -> Result<Planned, Pl
             .collect();
     }
     paths.retain(|p| !p.points.is_empty());
+    // A machine that declares its cutter: the drawing (a plot file, or paths the request calls drawn) is moved by its radius, all of it before anything is
+    // left out, because what is inside what decides the side. Paths sent without saying so are already the way of the centre (ROUTEPRO sends those).
+    let tuning = &connection.tuning;
+    let cutter_applied = paths
+        .iter()
+        .any(|p| tuning.cutter_of(p.pen) > 0.0)
+        .then_some(req.files.is_some() || req.compensate_paths);
+    if cutter_applied == Some(true) {
+        if paths.iter().map(|p| p.points.len()).sum::<usize>() > MAX_POINTS {
+            return fail(
+                "too_big",
+                format!("a job may have up to {MAX_POINTS} points"),
+            );
+        }
+        paths = compensate(paths, |pen| tuning.cutter_of(pen))?;
+    }
     let before = paths.len();
     paths.retain(|p| !req.skip_tools.contains(&p.pen));
     paths.drain(..req.skip.min(paths.len()));
@@ -1091,9 +1216,14 @@ fn plan_route(machine: &MachineRecord, req: &RouteRequest) -> Result<Planned, Pl
         for &(x, y) in &p.points {
             let (mx, my) = (f64::from(x) * UNIT_MM, f64::from(y) * UNIT_MM);
             if !on_table(settings.as_ref(), mx, my) {
+                let what = if cutter_applied == Some(true) {
+                    "the point of the way of the centre of the cutter"
+                } else {
+                    "the point"
+                };
                 return fail(
                     "out_of_table",
-                    format!("the point at {mx:.2}, {my:.2} mm is outside the table"),
+                    format!("{what} at {mx:.2}, {my:.2} mm is outside the table"),
                 );
             }
         }
@@ -1191,6 +1321,9 @@ fn plan_route(machine: &MachineRecord, req: &RouteRequest) -> Result<Planned, Pl
         paths.len(),
     )?;
     warnings.extend(decision.warnings);
+    if cutter_applied == Some(false) {
+        warnings.push(rack_warning("cutter_paths_as_sent", "", Vec::new()));
+    }
     let tools = pens
         .iter()
         .filter_map(|&pen| tool_rows.iter().find(|t| t.number == pen))
@@ -1220,6 +1353,7 @@ fn plan_route(machine: &MachineRecord, req: &RouteRequest) -> Result<Planned, Pl
         dry_run: Some(dry_run),
         warnings,
         rack_applied: decision.applied,
+        cutter_applied,
     };
     Ok(Planned {
         items,

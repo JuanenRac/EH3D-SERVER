@@ -285,6 +285,11 @@
     "status": 404
   },
   {
+    "code": "cutter_does_not_fit",
+    "description": "The cutter the machine declares (cutter_mm) does not fit in one of the paths of a routing job, so the whole job is refused.",
+    "status": 422
+  },
+  {
     "code": "design_run_unavailable",
     "description": "The server is not set up to run the design program: design_run is off or design_program is not set.",
     "status": 501
@@ -502,6 +507,11 @@
   {
     "code": "outside_course",
     "description": "The work goes past the course of an axis (the machine's switch is on reject).",
+    "status": 422
+  },
+  {
+    "code": "paths_changed",
+    "description": "The paths of a ready routing job are not the ones it showed (the tuning of the machine changed since it was made): the job now shows the new ones and starts when asked again.",
     "status": 422
   },
   {
