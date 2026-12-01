@@ -79,7 +79,7 @@ read only, any login or token (viewer, operator or administrator; no scope), a f
   names what was wrong. A parameter it does not know is ignored.
 * A refusal (no login, a token that is not valid) is in the audit as `denied`, like every other route; a read that is allowed writes no line, like the other reads. The server has no
   limit of requests of its own for the reads; the limit of wrong passwords of the login is the only one, and it applies as it does everywhere.
-* It opens no write: `PUT /api/v1/auth/policy` is as it was, administrator with `admin:policy`.
+* The view opens no write. The `PUT` of the same address is another operation, for an administrator with `admin:policy` only (below, `write.via = "api"`).
 
 What a client regenerates: it copies the new `docs/settings-contract.json` (it has `read_light`; no key was changed or moved) and its parity guard passes as before. A client that has
 no copy of the contract in its tree (the screens of the nodes keep the embedded one) may read `contract_hash` to know whether its copy is the one of the server. No new error code

@@ -69,10 +69,15 @@ async fn every_role_reads_the_light_view_and_nobody_who_is_not_logged_in_does() 
     assert_eq!(r.error(), "unauthorized");
     let r = get(&s, VALUES, Some("not-a-token")).await;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED);
-    // only a read: nothing here writes
-    for method in [Method::PUT, Method::POST, Method::DELETE, Method::PATCH] {
+    // the view is only a read: the one write of this address is the PUT of an administrator with admin:policy (tests/settings_write.rs)
+    for method in [Method::POST, Method::DELETE, Method::PATCH] {
         let r = send(&s, method, VALUES, Some(&boss), &[], None, None).await;
         assert_eq!(r.status, StatusCode::METHOD_NOT_ALLOWED);
+    }
+    for token in [&operator, &viewer, &hmi, &limited, &admin_limited] {
+        let body = serde_json::json!({"key": "keep_jobs", "value": 50});
+        let (status, answer) = call(&s, Method::PUT, VALUES, Some(token), Some(body)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
     }
 }
 

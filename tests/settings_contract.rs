@@ -88,9 +88,10 @@ async fn an_administrator_reads_the_contract_with_the_values_and_nobody_else_doe
     assert_eq!(status, StatusCode::OK, "{doc}");
     assert_eq!(doc["schema"], "eh3d.settings.contract/1");
     assert_eq!(doc["server_version"], env!("CARGO_PKG_VERSION"));
-    // the answer is the document of the repository plus the values
+    // the answer is the document of the repository plus the values and what waits for a restart
     let mut without = doc.clone();
     let object = without.as_object_mut().unwrap();
+    assert_eq!(object.remove("pending_restart"), Some(json!({})));
     object.remove("values");
     object.remove("server_version");
     assert_eq!(
