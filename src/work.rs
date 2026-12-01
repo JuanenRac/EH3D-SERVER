@@ -1133,7 +1133,7 @@ impl AppState {
         plugin.pause(self, &job.machine, &job.native)?;
         // the machine still moves: the job is `paused` once its status says it holds, never before
         if plugin.holds_later(self, &job.native) {
-            return self.work_job(id);
+            return Ok(self.work_job(id)?);
         }
         self.work_moved(id, WorkState::Running, WorkState::Paused, &who.name, "held")
     }
