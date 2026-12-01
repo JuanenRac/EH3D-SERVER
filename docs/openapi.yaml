@@ -1845,6 +1845,7 @@ paths:
         - bad_sorting
         - bad_tool
         - both_sources
+        - cutter_does_not_fit
         - forbidden
         - forbidden_scope
         - no_work
@@ -1925,7 +1926,7 @@ paths:
                 error: unknown_machine
                 detail: ""
         "422":
-          description: "Refused with `bad_board`, `bad_dcf`, `bad_gcode`, `bad_hole`, `bad_ncd`, `bad_path`, `bad_rack`, `bad_sorting`, `bad_tool`, `both_sources`, `no_work`, `out_of_table`, `outside_course`, `spindle_limit`, `too_big`, `unknown_tool`, `wrong_machine`."
+          description: "Refused with `bad_board`, `bad_dcf`, `bad_gcode`, `bad_hole`, `bad_ncd`, `bad_path`, `bad_rack`, `bad_sorting`, `bad_tool`, `both_sources`, `cutter_does_not_fit`, `no_work`, `out_of_table`, `outside_course`, `spindle_limit`, `too_big`, `unknown_tool`, `wrong_machine`."
           content:
             application/json:
               schema:
@@ -1954,6 +1955,7 @@ paths:
         - bad_sorting
         - bad_tool
         - both_sources
+        - cutter_does_not_fit
         - forbidden
         - forbidden_scope
         - no_work
@@ -2022,7 +2024,7 @@ paths:
                 error: unknown_machine
                 detail: ""
         "422":
-          description: "Refused with `bad_board`, `bad_dcf`, `bad_gcode`, `bad_hole`, `bad_ncd`, `bad_path`, `bad_rack`, `bad_sorting`, `bad_tool`, `both_sources`, `no_work`, `out_of_table`, `outside_course`, `spindle_limit`, `too_big`, `unknown_tool`, `wrong_machine`."
+          description: "Refused with `bad_board`, `bad_dcf`, `bad_gcode`, `bad_hole`, `bad_ncd`, `bad_path`, `bad_rack`, `bad_sorting`, `bad_tool`, `both_sources`, `cutter_does_not_fit`, `no_work`, `out_of_table`, `outside_course`, `spindle_limit`, `too_big`, `unknown_tool`, `wrong_machine`."
           content:
             application/json:
               schema:
@@ -2208,7 +2210,7 @@ paths:
       tags:
         - jobs
       summary: Plan again and run the job
-      description: "One job at a time on a machine. A person starts it; the machine's constants of this moment are used. Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
+      description: "One job at a time on a machine. A person starts it; the machine's constants of this moment are used. A routing job whose paths would now be other ones than it shows is not started (`paths_changed`): it shows the new ones. Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
       x-role: operator
       x-scope: "jobs:start"
       x-error-codes:
@@ -2222,6 +2224,7 @@ paths:
         - bad_sorting
         - bad_tool
         - both_sources
+        - cutter_does_not_fit
         - forbidden
         - forbidden_scope
         - machine_busy
@@ -2229,6 +2232,7 @@ paths:
         - not_ready
         - out_of_table
         - outside_course
+        - paths_changed
         - spindle_limit
         - too_big
         - unauthorized
@@ -2286,7 +2290,7 @@ paths:
                 error: machine_busy
                 detail: ""
         "422":
-          description: "Refused with `bad_board`, `bad_dcf`, `bad_gcode`, `bad_hole`, `bad_ncd`, `bad_path`, `bad_rack`, `bad_sorting`, `bad_tool`, `both_sources`, `no_work`, `out_of_table`, `outside_course`, `spindle_limit`, `too_big`, `unknown_tool`, `wrong_machine`."
+          description: "Refused with `bad_board`, `bad_dcf`, `bad_gcode`, `bad_hole`, `bad_ncd`, `bad_path`, `bad_rack`, `bad_sorting`, `bad_tool`, `both_sources`, `cutter_does_not_fit`, `no_work`, `out_of_table`, `outside_course`, `paths_changed`, `spindle_limit`, `too_big`, `unknown_tool`, `wrong_machine`."
           content:
             application/json:
               schema:
@@ -13093,6 +13097,9 @@ components:
           type: array
           items:
             type: integer
+        compensate_paths:
+          type: boolean
+          description: "The `paths` are the lines drawn, so a machine that declares its cutter (`cutter_mm`) moves them by its radius as it does with a plot file. Off by default: `paths` are the way of the centre of the cutter."
         request_version:
           type: integer
           minimum: 1
@@ -13205,6 +13212,9 @@ components:
         rack_applied:
           type: boolean
           description: "Only when the request had a `rack`: `true` when the plan used it, `false` when it was left out (a `rack_*` warning says why)."
+        cutter_applied:
+          type: boolean
+          description: "Only for a routing job on a machine that declares its cutter: `true` when `paths` is the way of the centre of the cutter worked out by the server, `false` when the paths of the request were taken as sent (warning `cutter_paths_as_sent`)."
       description: "What a client draws and follows; see `The view` in docs/API.md."
     JobSummary:
       type: object
@@ -13277,6 +13287,9 @@ components:
             rack_applied:
               type: boolean
               description: "As in the view: present only when the request had a `rack`."
+            cutter_applied:
+              type: boolean
+              description: "As in the view: present only for a routing job on a machine that declares its cutter."
     JobResponse:
       allOf:
         - "$ref": "#/components/schemas/Job"

@@ -39,7 +39,7 @@ ring = "0.17"
 # the TLS of the LAN link to a Bambu Lab printer (src/tls_pin.rs): the certificate is pinned by its fingerprint; only the "ring" backend of the library, no system library, and a fixed version
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 eh3d-drillpro = { version = ">=0.1.0", path = "../EH3D-DRILLPRO" }
-eh3d-routepro = { version = ">=0.1.0", path = "../EH3D-ROUTEPRO" }
+eh3d-routepro = { version = ">=0.2.4", path = "../EH3D-ROUTEPRO" }
 # the reader of G-code of the suite: the words of a line are read by it and not by a tokenizer of this repository
 eh3d-parser-gcode = { version = ">=0.0.1", path = "../EH3D-CORE-LIBS/crates/eh3d-parser-gcode" }
 eh3d-summary = { version = ">=0.0.1", path = "../EH3D-COMMON/crates/summary" }
