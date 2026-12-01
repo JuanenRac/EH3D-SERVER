@@ -63,6 +63,28 @@
       },
       "audit": "policy_change: who, the key, the old and the new value (a secret key is written as ***)."
     },
+    "api": {
+      "method": "PUT",
+      "path": "/api/v1/settings/values",
+      "role": "admin",
+      "scope": "admin:policy",
+      "file": "server.cfg",
+      "body": {
+        "key": "string",
+        "value": "boolean | integer"
+      },
+      "applies": "The line of server.cfg is written at once, with its comments kept; the server reads it when it starts again. The answer says restart_required, and GET /api/v1/settings/contract lists what waits in pending_restart.",
+      "switch": "settings_write of server.cfg (on by default).",
+      "errors": {
+        "bad_setting": "422: not a setting, or the value does not fit its type or range.",
+        "setting_not_writable": "422: a setting that only server.cfg or the security page changes.",
+        "settings_write_off": "501: the route is off.",
+        "settings_file": "409: the file cannot be read, does not read as it stands, or cannot be written.",
+        "forbidden": "403: the caller is not an administrator.",
+        "forbidden_scope": "403: the token does not carry admin:policy."
+      },
+      "audit": "setting_change: who, the key, the old and the new value."
+    },
     "file": {
       "method": null,
       "file": "server.cfg",
@@ -642,6 +664,54 @@
       }
     },
     {
+      "key": "settings_write",
+      "group": "login",
+      "type": "boolean",
+      "default": true,
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "security",
+      "label": {
+        "en": "Change settings from a client",
+        "es": "Cambiar ajustes desde un cliente",
+        "de": "Einstellungen aus einem Programm ändern",
+        "fr": "Modifier les réglages depuis un client",
+        "it": "Modificare le impostazioni da un client",
+        "ja": "クライアントからの設定変更",
+        "zh": "从客户端修改设置",
+        "pt": "Alterar definições a partir de um cliente"
+      },
+      "help": {
+        "en": "Let an administrator change from a client the few settings that cannot weaken any protection; off: only server.cfg changes them.",
+        "es": "Deja que un administrador cambie desde un cliente los pocos ajustes que no pueden debilitar ninguna protección; apagado: solo se cambian en server.cfg.",
+        "de": "Erlaubt einem Administrator, aus einem Programm die wenigen Einstellungen zu ändern, die keinen Schutz schwächen können; aus: nur server.cfg ändert sie.",
+        "fr": "Permet à un administrateur de modifier depuis un client les quelques réglages qui ne peuvent affaiblir aucune protection ; désactivé : seul server.cfg les modifie.",
+        "it": "Consente a un amministratore di cambiare da un client le poche impostazioni che non possono indebolire alcuna protezione; spento: si cambiano solo in server.cfg.",
+        "ja": "どの保護も弱めない少数の設定を、管理者がクライアントから変更できるようにします。オフなら server.cfg でのみ変更します。",
+        "zh": "允许管理员从客户端修改少数不会削弱任何保护的设置；关闭后只能在 server.cfg 中修改。",
+        "pt": "Permite que um administrador altere num cliente as poucas definições que não podem enfraquecer nenhuma proteção; desligado: só se alteram em server.cfg."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts. A looser value weakens the protection of the server.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Un valor más laxo debilita la protección del servidor.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Ein lockererer Wert schwächt den Schutz des Servers.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Une valeur plus souple affaiblit la protection du serveur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Un valore meno rigido indebolisce la protezione del server.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。緩い値にするとサーバーの保護が弱まります。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。较宽松的值会削弱服务器的保护。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Um valor mais permissivo enfraquece a proteção do servidor."
+      }
+    },
+    {
       "key": "data_dir",
       "group": "storage",
       "type": "string",
@@ -797,13 +867,17 @@
       "default": 200,
       "apply": "restart",
       "write": {
-        "via": "file",
-        "method": null,
-        "path": null,
+        "via": "api",
+        "method": "PUT",
+        "path": "/api/v1/settings/values",
+        "body": {
+          "key": "keep_jobs",
+          "value": "<value>"
+        },
         "file": "server.cfg"
       },
-      "role": null,
-      "scope": null,
+      "role": "admin",
+      "scope": "admin:policy",
       "confirm_when_looser": false,
       "secret": false,
       "risk": "capacity",
@@ -828,14 +902,14 @@
         "pt": "Quantos trabalhos concluídos a lista guarda."
       },
       "warning": {
-        "en": "Set in server.cfg; it takes effect after the server restarts. A value too low refuses honest work; one too high spends memory or disk.",
-        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Un valor demasiado bajo rechaza trabajo legítimo; uno demasiado alto consume memoria o disco.",
-        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Ein zu niedriger Wert weist rechtmäßige Arbeit ab, ein zu hoher verbraucht Speicher oder Platte.",
-        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Une valeur trop basse refuse du travail légitime ; trop haute, elle consomme mémoire ou disque.",
-        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Un valore troppo basso rifiuta lavoro legittimo; troppo alto consuma memoria o disco.",
-        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。低すぎると正当な作業が拒否され、高すぎるとメモリやディスクを消費します。",
-        "zh": "在 server.cfg 中设置；服务器重启后生效。过低会拒绝正常工作，过高会占用内存或磁盘。",
-        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Um valor demasiado baixo recusa trabalho legítimo; demasiado alto gasta memória ou disco."
+        "en": "Changed from a client or in server.cfg; it takes effect after the server restarts. A value too low refuses honest work; one too high spends memory or disk.",
+        "es": "Se cambia desde un cliente o en server.cfg; se aplica tras reiniciar el servidor. Un valor demasiado bajo rechaza trabajo legítimo; uno demasiado alto consume memoria o disco.",
+        "de": "Wird aus einem Programm oder in server.cfg geändert und wirkt nach einem Neustart des Servers. Ein zu niedriger Wert weist rechtmäßige Arbeit ab, ein zu hoher verbraucht Speicher oder Platte.",
+        "fr": "Modifié depuis un client ou dans server.cfg ; effectif après le redémarrage du serveur. Une valeur trop basse refuse du travail légitime ; trop haute, elle consomme mémoire ou disque.",
+        "it": "Si cambia da un client o in server.cfg; ha effetto dopo il riavvio del server. Un valore troppo basso rifiuta lavoro legittimo; troppo alto consuma memoria o disco.",
+        "ja": "クライアントまたは server.cfg で変更し、サーバーの再起動後に反映されます。低すぎると正当な作業が拒否され、高すぎるとメモリやディスクを消費します。",
+        "zh": "可在客户端或 server.cfg 中修改；服务器重启后生效。过低会拒绝正常工作，过高会占用内存或磁盘。",
+        "pt": "Altera-se num cliente ou em server.cfg; aplica-se após reiniciar o servidor. Um valor demasiado baixo recusa trabalho legítimo; demasiado alto gasta memória ou disco."
       }
     },
     {
@@ -3497,13 +3571,17 @@
       "unit": "seconds",
       "apply": "restart",
       "write": {
-        "via": "file",
-        "method": null,
-        "path": null,
+        "via": "api",
+        "method": "PUT",
+        "path": "/api/v1/settings/values",
+        "body": {
+          "key": "printer_poll_s",
+          "value": "<value>"
+        },
         "file": "server.cfg"
       },
-      "role": null,
-      "scope": null,
+      "role": "admin",
+      "scope": "admin:policy",
       "confirm_when_looser": false,
       "secret": false,
       "risk": "none",
@@ -3528,14 +3606,14 @@
         "pt": "De quantos em quantos segundos se lê o estado de cada impressora (1 a 3600)."
       },
       "warning": {
-        "en": "Set in server.cfg; it takes effect after the server restarts.",
-        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor.",
-        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers.",
-        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur.",
-        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server.",
-        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。",
-        "zh": "在 server.cfg 中设置；服务器重启后生效。",
-        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor."
+        "en": "Changed from a client or in server.cfg; it takes effect after the server restarts.",
+        "es": "Se cambia desde un cliente o en server.cfg; se aplica tras reiniciar el servidor.",
+        "de": "Wird aus einem Programm oder in server.cfg geändert und wirkt nach einem Neustart des Servers.",
+        "fr": "Modifié depuis un client ou dans server.cfg ; effectif après le redémarrage du serveur.",
+        "it": "Si cambia da un client o in server.cfg; ha effetto dopo il riavvio del server.",
+        "ja": "クライアントまたは server.cfg で変更し、サーバーの再起動後に反映されます。",
+        "zh": "可在客户端或 server.cfg 中修改；服务器重启后生效。",
+        "pt": "Altera-se num cliente ou em server.cfg; aplica-se após reiniciar o servidor."
       }
     },
     {
@@ -3946,13 +4024,17 @@
       "default": true,
       "apply": "restart",
       "write": {
-        "via": "file",
-        "method": null,
-        "path": null,
+        "via": "api",
+        "method": "PUT",
+        "path": "/api/v1/settings/values",
+        "body": {
+          "key": "tasks_enabled",
+          "value": "<value>"
+        },
         "file": "server.cfg"
       },
-      "role": null,
-      "scope": null,
+      "role": "admin",
+      "scope": "admin:policy",
       "confirm_when_looser": false,
       "secret": false,
       "risk": "none",
@@ -3977,14 +4059,14 @@
         "pt": "Se o servidor aceita tarefas de cálculo; desligado: as rotas respondem 501."
       },
       "warning": {
-        "en": "Set in server.cfg; it takes effect after the server restarts.",
-        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor.",
-        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers.",
-        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur.",
-        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server.",
-        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。",
-        "zh": "在 server.cfg 中设置；服务器重启后生效。",
-        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor."
+        "en": "Changed from a client or in server.cfg; it takes effect after the server restarts.",
+        "es": "Se cambia desde un cliente o en server.cfg; se aplica tras reiniciar el servidor.",
+        "de": "Wird aus einem Programm oder in server.cfg geändert und wirkt nach einem Neustart des Servers.",
+        "fr": "Modifié depuis un client ou dans server.cfg ; effectif après le redémarrage du serveur.",
+        "it": "Si cambia da un client o in server.cfg; ha effetto dopo il riavvio del server.",
+        "ja": "クライアントまたは server.cfg で変更し、サーバーの再起動後に反映されます。",
+        "zh": "可在客户端或 server.cfg 中修改；服务器重启后生效。",
+        "pt": "Altera-se num cliente ou em server.cfg; aplica-se após reiniciar o servidor."
       }
     },
     {
@@ -4094,13 +4176,17 @@
       "default": 200,
       "apply": "restart",
       "write": {
-        "via": "file",
-        "method": null,
-        "path": null,
+        "via": "api",
+        "method": "PUT",
+        "path": "/api/v1/settings/values",
+        "body": {
+          "key": "keep_tasks",
+          "value": "<value>"
+        },
         "file": "server.cfg"
       },
-      "role": null,
-      "scope": null,
+      "role": "admin",
+      "scope": "admin:policy",
       "confirm_when_looser": false,
       "secret": false,
       "risk": "capacity",
@@ -4125,14 +4211,14 @@
         "pt": "Quantas tarefas concluídas a lista guarda."
       },
       "warning": {
-        "en": "Set in server.cfg; it takes effect after the server restarts. A value too low refuses honest work; one too high spends memory or disk.",
-        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Un valor demasiado bajo rechaza trabajo legítimo; uno demasiado alto consume memoria o disco.",
-        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Ein zu niedriger Wert weist rechtmäßige Arbeit ab, ein zu hoher verbraucht Speicher oder Platte.",
-        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Une valeur trop basse refuse du travail légitime ; trop haute, elle consomme mémoire ou disque.",
-        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Un valore troppo basso rifiuta lavoro legittimo; troppo alto consuma memoria o disco.",
-        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。低すぎると正当な作業が拒否され、高すぎるとメモリやディスクを消費します。",
-        "zh": "在 server.cfg 中设置；服务器重启后生效。过低会拒绝正常工作，过高会占用内存或磁盘。",
-        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Um valor demasiado baixo recusa trabalho legítimo; demasiado alto gasta memória ou disco."
+        "en": "Changed from a client or in server.cfg; it takes effect after the server restarts. A value too low refuses honest work; one too high spends memory or disk.",
+        "es": "Se cambia desde un cliente o en server.cfg; se aplica tras reiniciar el servidor. Un valor demasiado bajo rechaza trabajo legítimo; uno demasiado alto consume memoria o disco.",
+        "de": "Wird aus einem Programm oder in server.cfg geändert und wirkt nach einem Neustart des Servers. Ein zu niedriger Wert weist rechtmäßige Arbeit ab, ein zu hoher verbraucht Speicher oder Platte.",
+        "fr": "Modifié depuis un client ou dans server.cfg ; effectif après le redémarrage du serveur. Une valeur trop basse refuse du travail légitime ; trop haute, elle consomme mémoire ou disque.",
+        "it": "Si cambia da un client o in server.cfg; ha effetto dopo il riavvio del server. Un valore troppo basso rifiuta lavoro legittimo; troppo alto consuma memoria o disco.",
+        "ja": "クライアントまたは server.cfg で変更し、サーバーの再起動後に反映されます。低すぎると正当な作業が拒否され、高すぎるとメモリやディスクを消費します。",
+        "zh": "可在客户端或 server.cfg 中修改；服务器重启后生效。过低会拒绝正常工作，过高会占用内存或磁盘。",
+        "pt": "Altera-se num cliente ou em server.cfg; aplica-se após reiniciar o servidor. Um valor demasiado baixo recusa trabalho legítimo; demasiado alto gasta memória ou disco."
       }
     },
     {
@@ -5250,13 +5336,17 @@
       "unit": "seconds",
       "apply": "restart",
       "write": {
-        "via": "file",
-        "method": null,
-        "path": null,
+        "via": "api",
+        "method": "PUT",
+        "path": "/api/v1/settings/values",
+        "body": {
+          "key": "events_ping_s",
+          "value": "<value>"
+        },
         "file": "server.cfg"
       },
-      "role": null,
-      "scope": null,
+      "role": "admin",
+      "scope": "admin:policy",
       "confirm_when_looser": false,
       "secret": false,
       "risk": "capacity",
@@ -5281,14 +5371,14 @@
         "pt": "Segundos entre pings do websocket de eventos (1 a 3600)."
       },
       "warning": {
-        "en": "Set in server.cfg; it takes effect after the server restarts. A value too low refuses honest work; one too high spends memory or disk.",
-        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Un valor demasiado bajo rechaza trabajo legítimo; uno demasiado alto consume memoria o disco.",
-        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Ein zu niedriger Wert weist rechtmäßige Arbeit ab, ein zu hoher verbraucht Speicher oder Platte.",
-        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Une valeur trop basse refuse du travail légitime ; trop haute, elle consomme mémoire ou disque.",
-        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Un valore troppo basso rifiuta lavoro legittimo; troppo alto consuma memoria o disco.",
-        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。低すぎると正当な作業が拒否され、高すぎるとメモリやディスクを消費します。",
-        "zh": "在 server.cfg 中设置；服务器重启后生效。过低会拒绝正常工作，过高会占用内存或磁盘。",
-        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Um valor demasiado baixo recusa trabalho legítimo; demasiado alto gasta memória ou disco."
+        "en": "Changed from a client or in server.cfg; it takes effect after the server restarts. A value too low refuses honest work; one too high spends memory or disk.",
+        "es": "Se cambia desde un cliente o en server.cfg; se aplica tras reiniciar el servidor. Un valor demasiado bajo rechaza trabajo legítimo; uno demasiado alto consume memoria o disco.",
+        "de": "Wird aus einem Programm oder in server.cfg geändert und wirkt nach einem Neustart des Servers. Ein zu niedriger Wert weist rechtmäßige Arbeit ab, ein zu hoher verbraucht Speicher oder Platte.",
+        "fr": "Modifié depuis un client ou dans server.cfg ; effectif après le redémarrage du serveur. Une valeur trop basse refuse du travail légitime ; trop haute, elle consomme mémoire ou disque.",
+        "it": "Si cambia da un client o in server.cfg; ha effetto dopo il riavvio del server. Un valore troppo basso rifiuta lavoro legittimo; troppo alto consuma memoria o disco.",
+        "ja": "クライアントまたは server.cfg で変更し、サーバーの再起動後に反映されます。低すぎると正当な作業が拒否され、高すぎるとメモリやディスクを消費します。",
+        "zh": "可在客户端或 server.cfg 中修改；服务器重启后生效。过低会拒绝正常工作，过高会占用内存或磁盘。",
+        "pt": "Altera-se num cliente ou em server.cfg; aplica-se após reiniciar o servidor. Um valor demasiado baixo recusa trabalho legítimo; demasiado alto gasta memória ou disco."
       }
     },
     {
@@ -5451,13 +5541,17 @@
       "default": 200,
       "apply": "restart",
       "write": {
-        "via": "file",
-        "method": null,
-        "path": null,
+        "via": "api",
+        "method": "PUT",
+        "path": "/api/v1/settings/values",
+        "body": {
+          "key": "notifications_keep",
+          "value": "<value>"
+        },
         "file": "server.cfg"
       },
-      "role": null,
-      "scope": null,
+      "role": "admin",
+      "scope": "admin:policy",
       "confirm_when_looser": false,
       "secret": false,
       "risk": "capacity",
@@ -5482,14 +5576,14 @@
         "pt": "Quantas notificações se guardam."
       },
       "warning": {
-        "en": "Set in server.cfg; it takes effect after the server restarts. A value too low refuses honest work; one too high spends memory or disk.",
-        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Un valor demasiado bajo rechaza trabajo legítimo; uno demasiado alto consume memoria o disco.",
-        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Ein zu niedriger Wert weist rechtmäßige Arbeit ab, ein zu hoher verbraucht Speicher oder Platte.",
-        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Une valeur trop basse refuse du travail légitime ; trop haute, elle consomme mémoire ou disque.",
-        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Un valore troppo basso rifiuta lavoro legittimo; troppo alto consuma memoria o disco.",
-        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。低すぎると正当な作業が拒否され、高すぎるとメモリやディスクを消費します。",
-        "zh": "在 server.cfg 中设置；服务器重启后生效。过低会拒绝正常工作，过高会占用内存或磁盘。",
-        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Um valor demasiado baixo recusa trabalho legítimo; demasiado alto gasta memória ou disco."
+        "en": "Changed from a client or in server.cfg; it takes effect after the server restarts. A value too low refuses honest work; one too high spends memory or disk.",
+        "es": "Se cambia desde un cliente o en server.cfg; se aplica tras reiniciar el servidor. Un valor demasiado bajo rechaza trabajo legítimo; uno demasiado alto consume memoria o disco.",
+        "de": "Wird aus einem Programm oder in server.cfg geändert und wirkt nach einem Neustart des Servers. Ein zu niedriger Wert weist rechtmäßige Arbeit ab, ein zu hoher verbraucht Speicher oder Platte.",
+        "fr": "Modifié depuis un client ou dans server.cfg ; effectif après le redémarrage du serveur. Une valeur trop basse refuse du travail légitime ; trop haute, elle consomme mémoire ou disque.",
+        "it": "Si cambia da un client o in server.cfg; ha effetto dopo il riavvio del server. Un valore troppo basso rifiuta lavoro legittimo; troppo alto consuma memoria o disco.",
+        "ja": "クライアントまたは server.cfg で変更し、サーバーの再起動後に反映されます。低すぎると正当な作業が拒否され、高すぎるとメモリやディスクを消費します。",
+        "zh": "可在客户端或 server.cfg 中修改；服务器重启后生效。过低会拒绝正常工作，过高会占用内存或磁盘。",
+        "pt": "Altera-se num cliente ou em server.cfg; aplica-se após reiniciar o servidor. Um valor demasiado baixo recusa trabalho legítimo; demasiado alto gasta memória ou disco."
       }
     },
     {
@@ -5551,13 +5645,17 @@
       "default": 500,
       "apply": "restart",
       "write": {
-        "via": "file",
-        "method": null,
-        "path": null,
+        "via": "api",
+        "method": "PUT",
+        "path": "/api/v1/settings/values",
+        "body": {
+          "key": "work_keep",
+          "value": "<value>"
+        },
         "file": "server.cfg"
       },
-      "role": null,
-      "scope": null,
+      "role": "admin",
+      "scope": "admin:policy",
       "confirm_when_looser": false,
       "secret": false,
       "risk": "capacity",
@@ -5582,14 +5680,14 @@
         "pt": "Quantos trabalhos concluídos da fila genérica se guardam."
       },
       "warning": {
-        "en": "Set in server.cfg; it takes effect after the server restarts. A value too low refuses honest work; one too high spends memory or disk.",
-        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Un valor demasiado bajo rechaza trabajo legítimo; uno demasiado alto consume memoria o disco.",
-        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Ein zu niedriger Wert weist rechtmäßige Arbeit ab, ein zu hoher verbraucht Speicher oder Platte.",
-        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Une valeur trop basse refuse du travail légitime ; trop haute, elle consomme mémoire ou disque.",
-        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Un valore troppo basso rifiuta lavoro legittimo; troppo alto consuma memoria o disco.",
-        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。低すぎると正当な作業が拒否され、高すぎるとメモリやディスクを消費します。",
-        "zh": "在 server.cfg 中设置；服务器重启后生效。过低会拒绝正常工作，过高会占用内存或磁盘。",
-        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Um valor demasiado baixo recusa trabalho legítimo; demasiado alto gasta memória ou disco."
+        "en": "Changed from a client or in server.cfg; it takes effect after the server restarts. A value too low refuses honest work; one too high spends memory or disk.",
+        "es": "Se cambia desde un cliente o en server.cfg; se aplica tras reiniciar el servidor. Un valor demasiado bajo rechaza trabajo legítimo; uno demasiado alto consume memoria o disco.",
+        "de": "Wird aus einem Programm oder in server.cfg geändert und wirkt nach einem Neustart des Servers. Ein zu niedriger Wert weist rechtmäßige Arbeit ab, ein zu hoher verbraucht Speicher oder Platte.",
+        "fr": "Modifié depuis un client ou dans server.cfg ; effectif après le redémarrage du serveur. Une valeur trop basse refuse du travail légitime ; trop haute, elle consomme mémoire ou disque.",
+        "it": "Si cambia da un client o in server.cfg; ha effetto dopo il riavvio del server. Un valore troppo basso rifiuta lavoro legittimo; troppo alto consuma memoria o disco.",
+        "ja": "クライアントまたは server.cfg で変更し、サーバーの再起動後に反映されます。低すぎると正当な作業が拒否され、高すぎるとメモリやディスクを消費します。",
+        "zh": "可在客户端或 server.cfg 中修改；服务器重启后生效。过低会拒绝正常工作，过高会占用内存或磁盘。",
+        "pt": "Altera-se num cliente ou em server.cfg; aplica-se após reiniciar o servidor. Um valor demasiado baixo recusa trabalho legítimo; demasiado alto gasta memória ou disco."
       }
     },
     {

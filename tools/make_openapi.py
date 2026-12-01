@@ -936,7 +936,8 @@ SCHEMAS.update({
     }, ["switches", "attention", "extra_apps"], description="The switches of security of `server.cfg` with their values (never a secret) and, in `attention`, those that are looser than the recommended value."),
     "SettingsContract": obj({
         "schema": s("`eh3d.settings.contract/1`."), "server_version": s("The version of the server that answers."), "languages": arr(S),
-        "read": {"type": "object", "additionalProperties": True}, "write": {"type": "object", "additionalProperties": True, "description": "The routes that write: `policy` (`PUT /auth/policy`) and `file` (`server.cfg`, no route)."},
+        "read": {"type": "object", "additionalProperties": True}, "write": {"type": "object", "additionalProperties": True, "description": "The ways to write: `policy` (`PUT /auth/policy`), `api` (`PUT /settings/values`, writes `server.cfg`) and `file` (`server.cfg`, no route)."},
+        "pending_restart": {"type": "object", "additionalProperties": True, "description": "Only in the answer of the server: the settings of `PUT /settings/values` whose value in `server.cfg` is not the one it runs with."},
         "groups": arr({"type": "object", "additionalProperties": True}),
         "settings": arr(obj({
             "key": s(), "group": s(), "type": {"type": "string", "enum": ["boolean", "integer", "string", "list"]}, "format": s(), "min": I, "max": I, "max_length": I, "unit": s(),
@@ -983,7 +984,7 @@ op("GET", "/auth/policy", "auth", "admin", "See the switches of security", scope
 op("GET", "/auth/apps", "auth", "any", "The applications the server accepts", ok=(200, "AuthApps", "application/json"))
 op("GET", "/settings/contract", "admin", "admin", "The contract of the settings and their values", scope="admin:policy", ok=(200, "SettingsContract", "application/json"),
    desc="Every key of `server.cfg` with its type, range, default, group, label, short help and warning in eight languages, whether a change is read at once or when the server starts, "
-        "and the route that writes it (`PUT /auth/policy` for the keys in `editable`; the others are set in `server.cfg`). `values` has the value in force of each key; a key marked `secret` has none. "
+        "and the route that writes it (`PUT /auth/policy` for the keys in `editable`, `PUT /settings/values` for those whose `write.via` is `api`; the others are set in `server.cfg`). `values` has the value in force of each key; a key marked `secret` has none. "
         "The same document is `docs/settings-contract.json`, which the clients copy and check against the server.")
 op("GET", "/settings/values", "admin", "viewer", "The values in force of the settings, light and read only", ok=(200, "SettingsValues", "application/json"),
    ok_desc="The values, with an `ETag` (the SHA-256 of the answer in quotes) and `Cache-Control: private, no-cache`.",
@@ -997,6 +998,14 @@ op("GET", "/settings/values", "admin", "viewer", "The values in force of the set
 
 # -- policy changes, keys and audit (docs/AUTH.md), the quota of the store and the design run (docs/DESIGN_RUN.md)
 SCHEMAS.update({
+    "SettingChange": obj({
+        "key": s("A setting whose `write.via` is `api` in `GET /settings/contract`."), "value": {"description": "A boolean or a whole number, as the key takes."},
+    }, ["key", "value"], description="Writes one setting in `server.cfg`; the server reads it when it starts again."),
+    "SettingWritten": obj({
+        "key": s(), "from": {"description": "The value the file gave before."}, "to": {"description": "The value the file gives now."},
+        "changed": {"type": "boolean", "description": "False when the file already said so."}, "apply": s("`restart`."),
+        "restart_required": {"type": "boolean", "description": "True while the running server has another value than the file."},
+    }, ["key", "from", "to", "changed", "apply", "restart_required"]),
     "PolicyChange": obj({
         "key": s("One of `editable` in `GET /auth/policy`."), "value": {"description": "A boolean or a whole number, as the key takes."},
         "confirm_weak": {"type": "boolean", "default": False, "description": "Needed when the new value is looser than the recommended one."},
@@ -1027,6 +1036,11 @@ SCHEMAS.update({
         }, description="Only `fabpack` takes options (`profile`, `lang`, `panel_boards`, `dnp`); the other kinds take none."),
     }, ["kind", "project"], extra=True),
 })
+op("PUT", "/settings/values", "admin", "admin", "Write a setting of server.cfg", scope="admin:policy", body="SettingChange", ok=(200, "SettingWritten", "application/json"),
+   errors=["bad_setting", "setting_not_writable", "settings_file", "settings_write_off"],
+   desc="One setting at a time, only those whose `write.via` is `api` in `GET /settings/contract` (a list of what is allowed: nothing that can loosen a protection is in it). The line of `server.cfg` is "
+        "changed with its comments kept, the new file is read as at the start before it replaces the old one all at once, and the change is in the audit. The server takes it when it starts again. "
+        "The switch `settings_write` of `server.cfg` (on by default) turns the route off.")
 op("PUT", "/auth/policy", "auth", "admin", "Change a switch of security while the server runs", scope="admin:policy", body="PolicyChange", ok=(200, "AuthPolicy", "application/json"),
    errors=["bad_policy", "weak_confirm_required", "storage"],
    desc="One switch at a time, answering the new policy and, in `changed`, whether the change is in force (`now`) or read when the server starts (`restart`). Only the keys in `editable` can change "

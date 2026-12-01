@@ -10,7 +10,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/License-GPL%203.0--or--later-blue.svg" alt="GPL 3.0 or later">
-  <img src="https://img.shields.io/badge/Stack-Rust-DEA584.svg" alt="Rust">
+  <img src="https://img.shields.io/badge/Stack-Rust-DEA587.svg" alt="Rust">
   <img src="https://img.shields.io/badge/Languages-8-00E5FF.svg" alt="Languages">
   <img src="https://img.shields.io/badge/Version-0.3.0-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-functional-4CAF50.svg" alt="Maturity">
@@ -18,7 +18,7 @@
 
 ---
 
-**Verificação de honestidade - o que funciona hoje:** um servidor em Rust (axum) com interface REST e websocket que guarda utilizadores, máquinas e trabalhos, planeia um trabalho de furação ou de fresagem (furos e trajetórias, ou um ficheiro Excellon ou HP-GL com a sua tabela de ferramentas) com as bibliotecas do EH3D-DRILLPRO e do EH3D-ROUTEPRO, mostra uma pré-visualização e executa-o numa máquina através do seu EH3D-NODE-BUNGARD ou num simulador, com os diálogos do operador, uma paragem e cada alteração comunicada à medida que acontece. 1265 testes correm num computador, os trabalhos contra o simulador. **Ainda nada correu numa máquina real através dele**, não termina TLS e dos clientes além dos programas, o EH3D-STUDIO existe (nunca experimentado com uma máquina real) e a app Android e o painel junto à máquina ainda não existem. É também o servidor de toda a aplicação do EH3D, com quatro serviços comuns (um armazém de projetos, catálogos partilhados, plugins de máquina com uma fila de trabalhos e um fluxo de eventos, e um início de sessão único); só correm nos testes e nenhuma aplicação os usa ainda.
+**Verificação de honestidade - o que funciona hoje:** um servidor em Rust (axum) com interface REST e websocket que guarda utilizadores, máquinas e trabalhos, planeia um trabalho de furação ou de fresagem (furos e trajetórias, ou um ficheiro Excellon ou HP-GL com a sua tabela de ferramentas) com as bibliotecas do EH3D-DRILLPRO e do EH3D-ROUTEPRO, mostra uma pré-visualização e executa-o numa máquina através do seu EH3D-NODE-BUNGARD ou num simulador, com os diálogos do operador, uma paragem e cada alteração comunicada à medida que acontece. 1274 testes correm num computador, os trabalhos contra o simulador. **Ainda nada correu numa máquina real através dele**, não termina TLS e dos clientes além dos programas, o EH3D-STUDIO existe (nunca experimentado com uma máquina real) e a app Android e o painel junto à máquina ainda não existem. É também o servidor de toda a aplicação do EH3D, com quatro serviços comuns (um armazém de projetos, catálogos partilhados, plugins de máquina com uma fila de trabalhos e um fluxo de eventos, e um início de sessão único); só correm nos testes e nenhuma aplicação os usa ainda.
 
 ---
 
@@ -30,7 +30,7 @@
 |---|---|
 | Versão | `0.3.0` |
 | Maturidade | Funcional |
-| Testes | 1265 |
+| Testes | 1274 |
 | Tecnologias | Rust (axum, tokio) |
 | Em hardware real | Não: testado contra o simulador; ainda nada correu numa máquina real através do servidor |
 
@@ -45,7 +45,7 @@ Cada linha é uma parte deste repositório e a luz diz até onde chega hoje. É 
 | Área | Estado | O que significa aqui |
 |---|---|---|
 | Software | 🟡 | Um servidor em Rust (axum) guarda utilizadores, máquinas e trabalhos, planeia trabalhos de furação e fresagem com as bibliotecas do EH3D-DRILLPRO e do EH3D-ROUTEPRO, mostra uma pré-visualização e executa o trabalho com diálogos de operador e uma paragem. |
-| Testes | 🟡 | Passam 1265 testes (`cargo test`): 584 nos módulos e 681 sobre a interface de ponta a ponta, com trabalhos no simulador (50 em `tests/api.rs`, 7 com os programas reais em `tests/programs.rs`). |
+| Testes | 🟡 | Passam 1274 testes (`cargo test`): 587 nos módulos e 687 sobre a interface de ponta a ponta, com trabalhos no simulador (50 em `tests/api.rs`, 7 com os programas reais em `tests/programs.rs`). |
 | Interface para clientes (API) | 🟡 | Os pedidos REST e os eventos websocket estão descritos em `docs/API.md` (as rotas também no contrato OpenAPI `docs/openapi.yaml`) e cobertos pelos testes; até agora só a ligação ao servidor dos próprios programas os usa. |
 | Serviços comuns | 🟠 | O armazém de projetos, os catálogos partilhados, os plugins de máquina com a sua fila e os seus eventos e o início de sessão único correm nos testes num computador; nenhuma aplicação os usa ainda, nada correu numa máquina real pela fila e os catálogos não foram carregados com os dados reais dos seus programas. |
 | Clientes | 🔴 | O EH3D-STUDIO usa-o (nunca experimentado com uma máquina real); a app Android e o painel tátil junto à máquina ainda não existem. |
@@ -69,6 +69,7 @@ Cada linha é uma parte deste repositório e a luz diz até onde chega hoje. É 
 * **Previsto, ainda por construir**: os clientes (a app Android, o Studio, o painel tátil junto à máquina), HTTPS no próprio servidor e o uso dos LED do nó e do seu buffer para terminar um trabalho retido quando o servidor desaparece.
 * **Uma simulação em seco do plano exato e verificações de bom senso na vista de cada trabalho:** os passos de um trabalho de furação ou fresagem são seguidos no papel, como a unidade de controlo os lê, e a vista traz `dry_run` (até onde vai cada eixo desde os fins de curso, onde acaba o plano, os passos e os segundos) e `warnings` (uma unidade provavelmente errada, um trabalho maior do que a mesa, uma escala diferente de 1). Um plano que leva um eixo além do curso do ficheiro da máquina é recusado com `outside_course`, ou apenas listado quando o ajuste da máquina diz `dry_run = warn`; `dry_run_margin_mm`, `sanity_tiny_mm` e `sanity_far_mm` são chaves do mesmo ajuste. A medição e o resumo vêm de `eh3d-summary` em EH3D-COMMON, de modo que todos os programas dizem o mesmo.
 * **O raio da fresa nos trabalhos de fresagem:** quando o ajuste de uma máquina indica o diâmetro da sua fresa (`cutter_mm`, `cutter_mm_tN`), um ficheiro de traçado é cortado com a compensação do EH3D-ROUTEPRO (contornos para fora, recortes para dentro, trajetórias abertas como desenhadas, recusado se a fresa não couber) e a vista mostra o percurso que é realmente cortado. As trajetórias enviadas já calculadas ficam como são enviadas, salvo se o pedido disser `compensate_paths`. Sem diâmetro nada muda. Não experimentado numa máquina.
+* **Algumas definições podem ser alteradas num cliente:** um administrador escreve com `PUT /api/v1/settings/values` apenas as definições que não podem aliviar nenhuma proteção (histórico mantido, consultas, as tarefas de cálculo); os comentários de `server.cfg` mantêm-se, a alteração fica na auditoria e é preciso reiniciar. `settings_write = false` desliga-o; a unidade systemd precisa de mais um passo (`docs/DEPLOY.md`). Ainda nenhum cliente o usa.
 * **Os quatro serviços comuns, para toda a aplicação do EH3D:** um **armazém de projetos** (ficheiros com todas as versões guardadas e verificadas, `If-Match` para que duas pessoas nunca se sobrescrevam, um bloqueio de edição, importação e exportação do contentor `.eh3dproj`), **catálogos partilhados** (materiais, ferramentas, perfis de máquina, bibliotecas e a base de componentes, com pesquisa e `ETag`), **plugins de máquina** (qualquer tipo de máquina atrás de uma só interface, uma fila de trabalhos com histórico, um fluxo de eventos do servidor e notificações) e **um único início de sessão** (a aplicação e o papel como dados da sessão, sessões que se podem listar e terminar, uma política de palavras-passe e de bloqueio). Ver [docs/SERVICES.md](docs/SERVICES.md).
 
 ## 🧩 Papel no EH3D
@@ -140,7 +141,7 @@ Como as partes deste repositório se encaixam: quem o usa, o que contém e de qu
 
 ## ⚙️ Configuração
 
-`server.cfg` (ou o ficheiro dado com `--config`) tem 89 chaves opcionais; uma chave desconhecida ou um valor fora de gama é um erro ao arrancar. `server.cfg.example` explica-as.
+`server.cfg` (ou o ficheiro dado com `--config`) tem 111 chaves opcionais; uma chave desconhecida ou um valor fora de gama é um erro ao arrancar. `server.cfg.example` explica-as.
 
 | Chave | Por omissão | Gama | O que faz |
 |---|---|---|---|
@@ -181,7 +182,7 @@ Execute-o com `run.bat` (Windows) ou `./run.sh` (Linux); compila primeiro se for
 
 ## 🧪 Testes
 
-A suite tem 1265 testes (`cargo test`, executados em Windows e Linux na CI com o COMMON, DRILLPRO e o ROUTEPRO descarregados junto ao servidor): 584 nos módulos (definições e as suas gamas, utilizadores, papéis, tokens, o abrandamento perante palavras-passe erradas, os ficheiros e o livro de trabalhos, o planeamento), 50 sobre a interface de ponta a ponta através do router real (`tests/api.rs`), 2 que mantêm os exemplos de respostas lidos pelos clientes (`tests/examples.rs`) e 7 com os programas reais a enviar os seus trabalhos a um servidor real numa porta real, com a máquina no simulador (`tests/programs.rs`). Os restantes ficheiros de `tests/` somam mais 622 (os quatro serviços comuns com os seus documentos, artefactos, tarefas de cálculo, partilha, eventos, o catálogo de erros, as rotas do documento da API, uma paragem por sinal e um pânico). A CI executa também `cargo fmt --all --check`, `cargo clippy` com avisos como erros e `python -I tools/ci_validate.py`. Nada disto foi testado contra um nó ou uma máquina reais. O ajudante que faz as atualizações tem mais 41 testes próprios (`python -I tests/test_update_helper.py`, com o GitHub e o systemd substituídos por simulações). Mais dois ficheiros de testes verificam que um pânico que envenena um bloqueio não pára o servidor (`tests/poison.rs`) e que o binário real pára com SIGTERM (`tests/sigterm.rs`, em Linux); a cópia de segurança e os ficheiros da instalação têm 7 e 8 testes próprios (`tests/test_backup.py`, `tests/test_deploy_files.py`). Mais dois ficheiros de testes verificam o websocket de eventos num socket real (`tests/events.rs`, 3 testes) e o catálogo dos códigos de erro contra o código do servidor (`tests/errors.rs`, 3 testes). O contrato das rotas é verificado contra o router por `tests/openapi.rs` (6 testes) e por `python -I tools/check_openapi.py`, que a CI também executa.
+A suite tem 1274 testes (`cargo test`, executados em Windows e Linux na CI com o COMMON, DRILLPRO e o ROUTEPRO descarregados junto ao servidor): 587 nos módulos (definições e as suas gamas, utilizadores, papéis, tokens, o abrandamento perante palavras-passe erradas, os ficheiros e o livro de trabalhos, o planeamento), 50 sobre a interface de ponta a ponta através do router real (`tests/api.rs`), 2 que mantêm os exemplos de respostas lidos pelos clientes (`tests/examples.rs`) e 7 com os programas reais a enviar os seus trabalhos a um servidor real numa porta real, com a máquina no simulador (`tests/programs.rs`). Os restantes ficheiros de `tests/` somam mais 628 (os quatro serviços comuns com os seus documentos, artefactos, tarefas de cálculo, partilha, eventos, o catálogo de erros, as rotas do documento da API, uma paragem por sinal e um pânico). A CI executa também `cargo fmt --all --check`, `cargo clippy` com avisos como erros e `python -I tools/ci_validate.py`. Nada disto foi testado contra um nó ou uma máquina reais. O ajudante que faz as atualizações tem mais 41 testes próprios (`python -I tests/test_update_helper.py`, com o GitHub e o systemd substituídos por simulações). Mais dois ficheiros de testes verificam que um pânico que envenena um bloqueio não pára o servidor (`tests/poison.rs`) e que o binário real pára com SIGTERM (`tests/sigterm.rs`, em Linux); a cópia de segurança e os ficheiros da instalação têm 7 e 8 testes próprios (`tests/test_backup.py`, `tests/test_deploy_files.py`). Mais dois ficheiros de testes verificam o websocket de eventos num socket real (`tests/events.rs`, 3 testes) e o catálogo dos códigos de erro contra o código do servidor (`tests/errors.rs`, 3 testes). O contrato das rotas é verificado contra o router por `tests/openapi.rs` (6 testes) e por `python -I tools/check_openapi.py`, que a CI também executa.
 
 ## 🏗️ Compilação e publicação
 

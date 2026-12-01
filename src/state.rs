@@ -54,6 +54,10 @@ pub struct ScopedEvent {
 
 pub struct AppState {
     pub cfg: ServerConfig,
+    /// The file `cfg` was read from, which the settings route writes; unset in a server that was not started from one.
+    settings_file: std::sync::OnceLock<std::path::PathBuf>,
+    /// One write of that file at a time.
+    settings_writing: Mutex<()>,
     /// When the server started (for the uptime the health check tells to those who are logged in).
     pub started: std::time::Instant,
     pub auth: Mutex<Auth>,
@@ -264,6 +268,8 @@ impl AppState {
         });
         let state = Arc::new(AppState {
             cfg,
+            settings_file: Default::default(),
+            settings_writing: Default::default(),
             started: std::time::Instant::now(),
             auth: Mutex::new(auth),
             machines: Mutex::new(machines),
@@ -297,6 +303,28 @@ impl AppState {
         state.start_work_thread();
         state.artifact_housekeeping();
         Ok(state)
+    }
+
+    /// Names the file of the settings (once, at the start).
+    pub fn set_settings_file(&self, path: std::path::PathBuf) {
+        let _ = self.settings_file.set(path);
+    }
+
+    pub fn settings_file(&self) -> Option<&std::path::Path> {
+        self.settings_file.get().map(std::path::PathBuf::as_path)
+    }
+
+    /// Writes one setting in the file of the settings (see `settings_write`).
+    pub fn write_setting(
+        &self,
+        key: &str,
+        value: &serde_json::Value,
+    ) -> Result<crate::settings_write::Written, crate::settings_write::WriteError> {
+        let path = self
+            .settings_file()
+            .ok_or(crate::settings_write::WriteError::Off)?;
+        let _one = self.settings_writing.locked();
+        crate::settings_write::write(path, &self.cfg, key, value)
     }
 
     /// Tells the clients that listen. Nobody listening is not a problem.

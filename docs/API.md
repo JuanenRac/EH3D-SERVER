@@ -339,6 +339,8 @@ A scope the token lacks answers `403 forbidden_scope`; a role that is too low st
 
 **The shared catalogs** (materials, tools, machine profiles, footprints, symbols, components) are read by every application under `/api/v1/catalogs` and written by an administrator; see `docs/CATALOGS.md`.
 
+**Writing a setting of `server.cfg`.** `PUT /api/v1/settings/values` (administrator, scope `admin:policy`) takes `{"key": ..., "value": ...}` and writes one setting in the file the server was started from. Only these keys, whose `write.via` is `api` in the contract: `keep_jobs`, `keep_tasks`, `work_keep`, `notifications_keep`, `events_ping_s`, `printer_poll_s` and `tasks_enabled`. Everything about the network, listening, TLS, keys, paths of files, users, programs the server runs and security stays in the file or on the security page, and so does whatever can loosen a protection (a confirmation, a limit, a ceiling, a wait before a machine is stopped): `422 setting_not_writable`. A key that is not a setting, or a value of another type or out of range (checked by the same reader as at the start), is `422 bad_setting`. The line of the key is changed and the comments, the order and the line ends stay; the new file replaces the old one all at once and the old one is kept as `server.cfg.bak`. The answer is `{"key", "from", "to", "changed", "apply": "restart", "restart_required"}`: **the server takes the value when it starts again** (it does not restart itself), and `GET /api/v1/settings/contract` lists what waits in `pending_restart`. The change is in the audit (`setting_change`). `settings_write = false` in `server.cfg` turns the route off (`501 settings_write_off`); a file that does not read, is read only or cannot be written is `409 settings_file` and stays as it was (the service of the CM5 needs a step more, `docs/DEPLOY.md`).
+
 **The design run, the audit, the keys and the quota.** `POST /apps/pcb/jobs` runs the installed design program on a board of a project and keeps the report as a file of the project (`docs/DESIGN_RUN.md`); `GET /audit` reads the audit (administrator); `GET /auth/keys` lists the tokens by identifier and age and the fingerprint of the certificate of the proxy (administrator); `PUT /auth/policy` changes one switch of security while the server runs (administrator, `docs/AUTH.md`); `GET /settings/contract` gives the contract of every setting of `server.cfg` with its texts in eight languages and the values in force (administrator, `docs/CLIENT_SYNC.md`); `GET /settings/values` gives the values in force, their origin and whether the security page changes them, light (a few KB), read only and for any login, with an `ETag` and no secret, text or path (`docs/CLIENT_SYNC.md`); `GET /apps/{app}/quota` tells the limits of the store and what the application uses (`docs/PROJECT_STORE.md`). The exact shapes are in `docs/openapi.yaml`.
 
 **The single sign-in of every application** (sessions that name the application they were opened for, the list of open sessions, the keys and the policy of the server) is described in `docs/AUTH.md`.
@@ -397,6 +399,7 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `bad_rules` | 422 | The rules of a check are not an object of known rules with values inside their ranges. |
 | `bad_samples` | 422 | The number of samples of a measurement is out of range. |
 | `bad_scope` | 422 | A scope of a token is not one the server knows. |
+| `bad_setting` | 422 | The key is not a setting of the server, or the value does not fit its type or range. |
 | `bad_setup` | 403 | The set-up code is wrong, or the server already has a user. |
 | `bad_share` | 422 | The sharing does not fit: give a user or a token, not the owner, with an access that exists for it. |
 | `bad_sorting` | 422 | The sorting of the holes is not one the program knows. |
@@ -480,6 +483,9 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `queue_full` | 429 | As many tasks are waiting or running as the server accepts (max_tasks). |
 | `quota` | 429 | The caller already has as many tasks waiting or running as one user may (tasks_per_user). |
 | `sensor_fault` | 409 | A heater reads below min_temp_c, which is a broken sensor: the printer was stopped and the machine is latched until an administrator releases it. |
+| `setting_not_writable` | 422 | This setting is changed only in server.cfg or on the security page, not by the settings route. |
+| `settings_file` | 409 | The file of the settings cannot be read, does not read as it stands, or cannot be written. |
+| `settings_write_off` | 501 | Changing settings from a client is off: the switch settings_write of server.cfg, or a server not started from a file. |
 | `shares_off` | 501 | Sharing is switched off on this server (shares_enabled). |
 | `slice_failed` | 502 | The program that slices did not give a result. |
 | `slice_limit` | 422 | The object or the profile goes past a limit of the printer or of the slicer; nothing is cut down to fit. |

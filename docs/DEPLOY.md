@@ -63,6 +63,17 @@ sudo systemctl enable --now eh3d-server
 
 The unit stops the running jobs when the service stops (`systemctl stop` sends SIGTERM and the server stops the machines first, as it does on Ctrl-C; it has 15 seconds), restarts the server if it dies, and keeps it from writing anywhere but its data folder and the folder of the updates. It is also hardened: the files it writes can be read by its user only (`UMask=0077`), it belongs to the group `dialout` so it can open the serial ports of GRBL controllers, it cannot see the home folders, change the kernel, take new privileges or open sockets other than IP and unix ones. `PrivateDevices` is left off on purpose, because a controller on `/dev/ttyUSB0` is a device. If your system has no group `dialout`, change `SupplementaryGroups` to the group that owns the serial ports. A panic of one thread does not leave the server half dead: a lock that the panic left poisoned is taken over again and `GET /api/v1/health` says `degraded` from then on, which is the signal to look at the journal and restart.
 
+### Changing settings from a client
+
+`PUT /api/v1/settings/values` (`docs/API.md`) writes `server.cfg`, so the account of the server has to be able to write the file and its folder (a temporary file and the copy `server.cfg.bak` are made next to it). The unit of this repository does not allow it: `ProtectSystem=strict` keeps `/etc/eh3d-server` read only, and the route then answers `409 settings_file` and changes nothing. To allow it, add to the unit with `sudo systemctl edit eh3d-server`:
+
+```ini
+[Service]
+ReadWritePaths=/etc/eh3d-server
+```
+
+and `sudo systemctl restart eh3d-server`. This lets the process of the server rewrite its own settings, so do it only if you want the clients to change them; `settings_write = false` keeps the route off. A change takes effect at the next restart of the service.
+
 ## HTTPS
 
 The server does not terminate TLS: put Caddy in front of it. With its own certificate authority (`tls internal`) it needs no domain and no internet, which fits a machine in a workshop. The file to copy is `deploy/Caddyfile.example`.

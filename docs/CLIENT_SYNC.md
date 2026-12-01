@@ -35,7 +35,7 @@ A client that edits machines offers the member `tool_head` (`laser`, `spindle` o
 
 ## The contract of the settings
 
-`docs/settings-contract.json` lists every key of `server.cfg` (110 today): its group, type (`boolean`, `integer`, `string`, `list`), range, default and unit, whether a change is in
+`docs/settings-contract.json` lists every key of `server.cfg` (111 today): its group, type (`boolean`, `integer`, `string`, `list`), range, default and unit, whether a change is in
 force at once (`apply: "now"`) or read when the server starts (`apply: "restart"`), the route that writes it, the role and scope it needs, whether it is a secret, the kind of
 risk (`none`, `security`, `exposure`, `capacity`, `machine`, `data`) and three texts in each of the eight languages (en, es, de, fr, it, ja, zh and pt of Portugal): the `label`,
 a short `help` and the `warning` (how a change is applied and what it risks). The same document, with the value in force of every key that is not a secret in `values` and the
@@ -47,6 +47,10 @@ How a key is written is in its `write`:
   `confirm_weak: true` (`409 weak_confirm_required`). A key or a value that does not fit is `422 bad_policy` and its `detail` names the key. The answer is the new policy and, in
   `changed`, the key, the old and the new value, `apply` and `restart_required`. The change is in the audit (`policy_change`: who, the key, the old and the new value; a secret
   key is written as `***`).
+* `write.via = "api"`: `PUT /api/v1/settings/values` with `{"key": ..., "value": ...}`, administrator with `admin:policy`. The server writes the line in `server.cfg`; the value is in force
+  after a restart (`apply: "restart"`). The answer has `from`, `to`, `changed` and `restart_required`; `GET /settings/contract` has in `pending_restart` the keys whose value in the file is not
+  the running one (the values in `values` stay the running ones). A client says that a restart is needed, handles `bad_setting`, `setting_not_writable`, `settings_file` and
+  `settings_write_off` (four new codes, each needs its sentence in the eight languages) and does not offer to change the key when `values.settings_write` is `false`.
 * `write.via = "file"`: the key is set in `server.cfg` and read when the server starts; there is no route. The contract lists it so that a client shows its value and says where it
   is set. A `PUT /auth/policy` that names it is refused with `bad_policy` and says so.
 

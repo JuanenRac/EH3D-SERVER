@@ -27,7 +27,10 @@ pub fn routes() -> Router<Shared> {
         .route("/api/v1/auth/sessions/:id", delete(close_session))
         .route("/api/v1/auth/policy", get(policy).put(change_policy))
         .route("/api/v1/settings/contract", get(settings_contract))
-        .route("/api/v1/settings/values", get(settings_values))
+        .route(
+            "/api/v1/settings/values",
+            get(settings_values).put(write_setting),
+        )
         .route("/api/v1/auth/keys", get(keys))
         .route("/api/v1/audit", get(audit_lines))
         .route("/api/v1/auth/apps", get(apps))
@@ -379,7 +382,13 @@ async fn policy(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
 async fn settings_contract(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
     crate::api::need(&who, Role::Admin)?;
     crate::api::need_scope(&who, "admin:policy")?;
-    Ok(Json(crate::settings::document(&s.cfg, &s.policy.get())))
+    let mut doc = crate::settings::document(&s.cfg, &s.policy.get());
+    // what the file says and the running server does not yet
+    doc["pending_restart"] = match s.settings_file() {
+        Some(path) => crate::settings_write::pending(path, &s.cfg),
+        None => json!({}),
+    };
+    Ok(Json(doc))
 }
 
 /// The light, read-only view of the settings (`eh3d.settings.values/1`): the value in force of each key, where it comes from and whether the security page changes it, with no
@@ -428,6 +437,63 @@ async fn settings_values(
         Json(answer),
     )
         .into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SettingChange {
+    key: String,
+    value: Value,
+}
+
+/// Writes in `server.cfg` one of the settings of `settings_write::WRITABLE`. An administrator only; the change is in the audit and takes effect when the server
+/// starts again.
+async fn write_setting(
+    State(s): State<Shared>,
+    Authed(who, _): Authed,
+    ApiJson(b): ApiJson<SettingChange>,
+) -> ApiResult {
+    crate::api::need(&who, Role::Admin)?;
+    crate::api::need_scope(&who, "admin:policy")?;
+    let state = s.clone();
+    let (key, value) = (b.key.clone(), b.value);
+    let outcome = tokio::task::spawn_blocking(move || state.write_setting(&key, &value))
+        .await
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", ""))?;
+    use crate::settings_write::WriteError;
+    let written = outcome.map_err(|e| match e {
+        WriteError::Off => ApiError::new(
+            StatusCode::NOT_IMPLEMENTED,
+            "settings_write_off",
+            "the switch settings_write of server.cfg is off, or the server was not started from a file",
+        ),
+        WriteError::NotWritable(key) => ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "setting_not_writable",
+            format!("{key} is not changed by this route; GET /api/v1/settings/contract says where each setting is changed"),
+        ),
+        WriteError::Bad(detail) => {
+            ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "bad_setting", detail)
+        }
+        WriteError::File(detail) => ApiError::new(StatusCode::CONFLICT, "settings_file", detail),
+    })?;
+    if written.changed {
+        let (from, to) = (written.from.to_string(), written.to.to_string());
+        crate::api::note(
+            &s,
+            "setting_change",
+            &who,
+            &[("key", &b.key), ("from", &from), ("to", &to)],
+        );
+    }
+    Ok(Json(json!({
+        "key": b.key,
+        "from": written.from,
+        "to": written.to,
+        "changed": written.changed,
+        "apply": "restart",
+        "restart_required": written.restart_required,
+    })))
 }
 
 #[derive(Deserialize)]

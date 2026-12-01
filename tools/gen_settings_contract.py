@@ -31,6 +31,7 @@ import settings_contract_texts as T  # noqa: E402
 SCHEMA = "eh3d.settings.contract/1"
 OUT = ROOT / "docs" / "settings-contract.json"
 POLICY_PATH = "/api/v1/auth/policy"
+VALUES_PATH = "/api/v1/settings/values"
 UNITS = {"_mm_min": "mm/min", "_mm": "millimetres", "_um": "micrometres", "_s": "seconds", "_mb": "megabytes", "_kb": "kilobytes", "_gb": "gigabytes", "_hours": "hours", "_days": "days", "_lines": "lines", "_slots": "places"}
 # The light, read-only view for any login (viewer, operator, admin): no texts, no secret, no path. The limits are the constants of src/settings.rs (a test compares them).
 READ_LIGHT = {
@@ -115,6 +116,11 @@ def build() -> tuple[dict, list[str]]:
     config, policy = read("src/config.rs"), read("src/policy.rs")
     arms, defaults = parse_arms(config), parse_defaults(config)
     hot, restart = rust_list(policy, "KEYS"), rust_list(policy, "RESTART_KEYS")
+    writer = read("src/settings_write.rs")
+    writable, file_only = rust_list(writer, "WRITABLE"), rust_list(writer, "FILE_ONLY")
+    for key in sorted(arms):
+        if (key in writable) + (key in file_only) + (key in hot) != 1:
+            problems.append(f"{key}: must be in exactly one of WRITABLE or FILE_ONLY of src/settings_write.rs or KEYS of src/policy.rs")
     texts = T.SETTINGS
     for key in sorted(set(arms) - set(texts)):
         problems.append(f"{key}: a key of src/config.rs with no entry in tools/settings_contract_texts.py")
@@ -168,7 +174,8 @@ def build() -> tuple[dict, list[str]]:
                 problems.append(f"{key}: {what} needs eight texts ({', '.join(langs)})")
         in_policy = key in hot
         apply = "restart" if (not in_policy or key in restart) else "now"
-        note_kind = "hot" if apply == "now" else ("restart_policy" if in_policy else "restart_file")
+        in_api = key in writable
+        note_kind = "hot" if apply == "now" else ("restart_policy" if in_policy else ("restart_api" if in_api else "restart_file"))
         risk_note = T.RISK_NOTES.get(risk)
         warning = {
             lang: T.APPLY_NOTES[note_kind][i] + (("" if lang in ("ja", "zh") else " ") + risk_note[i] if risk_note else "")
@@ -181,9 +188,10 @@ def build() -> tuple[dict, list[str]]:
         entry.update({
             "apply": apply,
             "write": ({"via": "policy", "method": "PUT", "path": POLICY_PATH, "body": {"key": key, "value": "<value>", "confirm_weak": "<true when the new value is looser than recommended>"}}
-                      if in_policy else {"via": "file", "method": None, "path": None, "file": "server.cfg"}),
-            "role": "admin" if in_policy else None,
-            "scope": "admin:policy" if in_policy else None,
+                      if in_policy else ({"via": "api", "method": "PUT", "path": VALUES_PATH, "body": {"key": key, "value": "<value>"}, "file": "server.cfg"}
+                                         if in_api else {"via": "file", "method": None, "path": None, "file": "server.cfg"})),
+            "role": "admin" if in_policy or in_api else None,
+            "scope": "admin:policy" if in_policy or in_api else None,
             "confirm_when_looser": in_policy,
             "secret": key in T.SECRET_KEYS,
             "risk": risk,
@@ -206,6 +214,14 @@ def build() -> tuple[dict, list[str]]:
                                   "weak_confirm_required": "409: the new value is looser than recommended; send confirm_weak: true.",
                                   "forbidden": "403: the caller is not an administrator.", "forbidden_scope": "403: the token does not carry admin:policy."},
                        "audit": "policy_change: who, the key, the old and the new value (a secret key is written as ***)."},
+            "api": {"method": "PUT", "path": VALUES_PATH, "role": "admin", "scope": "admin:policy", "file": "server.cfg",
+                    "body": {"key": "string", "value": "boolean | integer"},
+                    "applies": "The line of server.cfg is written at once, with its comments kept; the server reads it when it starts again. The answer says restart_required, and GET /api/v1/settings/contract lists what waits in pending_restart.",
+                    "switch": "settings_write of server.cfg (on by default).",
+                    "errors": {"bad_setting": "422: not a setting, or the value does not fit its type or range.", "setting_not_writable": "422: a setting that only server.cfg or the security page changes.",
+                               "settings_write_off": "501: the route is off.", "settings_file": "409: the file cannot be read, does not read as it stands, or cannot be written.",
+                               "forbidden": "403: the caller is not an administrator.", "forbidden_scope": "403: the token does not carry admin:policy."},
+                    "audit": "setting_change: who, the key, the old and the new value."},
             "file": {"method": None, "file": "server.cfg",
                      "applies": "After the server restarts. These keys cannot be changed through the API; the contract lists them so that a client shows them and says where they are set."},
         },
