@@ -1,0 +1,158 @@
+[
+  {
+    "code": "compensate_without_cutter",
+    "message": {
+      "de": "Die Anfrage verlangte, die Bahnen um den Fräserradius zu versetzen, aber die Maschine gibt dafür keinen Fräser an: Nichts wurde versetzt, die Bahnen werden wie gesendet gefräst.",
+      "en": "The request asked to move the paths by the radius of the cutter, but the machine declares no cutter for them: nothing was moved and the paths are cut as sent.",
+      "es": "La petición pidió mover las trayectorias por el radio de la fresa, pero la máquina no declara fresa para ellas: no se movió nada y se cortan como se enviaron.",
+      "fr": "La requête demandait de décaler les trajectoires du rayon de la fraise, mais la machine ne déclare pas de fraise pour elles : rien n'a été décalé et elles sont usinées telles qu'envoyées.",
+      "it": "La richiesta chiedeva di spostare i percorsi del raggio della fresa, ma la macchina non dichiara una fresa per essi: nulla è stato spostato e i percorsi sono fresati come inviati.",
+      "ja": "リクエストはパスをカッターの半径だけずらすよう求めましたが、マシンにはそのカッターが宣言されていません。何もずらされず、パスは送信されたとおりに切削されます。",
+      "pt-PT": "O pedido solicitou deslocar as trajetórias pelo raio da fresa, mas a máquina não declara fresa para elas: nada foi deslocado e as trajetórias são cortadas como foram enviadas.",
+      "zh": "请求要求按刀具半径偏移路径，但机器没有为其声明刀具：未做任何偏移，路径按发送的原样加工。"
+    }
+  },
+  {
+    "code": "cutter_paths_as_sent",
+    "message": {
+      "de": "Die Maschine gibt einen Fräser an, aber die Bahnen der Anfrage wurden wie gesendet übernommen und nicht um seinen Radius versetzt.",
+      "en": "The machine declares a cutter, but the paths of the request were taken as sent and were not moved by its radius.",
+      "es": "La máquina declara una fresa, pero las trayectorias de la petición se tomaron como se enviaron y no se movieron por su radio.",
+      "fr": "La machine déclare une fraise, mais les trajectoires de la requête ont été prises telles qu'envoyées et n'ont pas été décalées de son rayon.",
+      "it": "La macchina dichiara una fresa, ma i percorsi della richiesta sono stati presi come inviati e non spostati del suo raggio.",
+      "ja": "マシンにはカッターが宣言されていますが、リクエストのパスは送信されたまま使われ、その半径ぶんのずらしは行われていません。",
+      "pt-PT": "A máquina declara uma fresa, mas as trajetórias do pedido foram tomadas como enviadas e não foram deslocadas pelo seu raio.",
+      "zh": "机器声明了刀具，但请求中的路径按发送的原样使用，没有按其半径偏移。"
+    }
+  },
+  {
+    "code": "far",
+    "message": {
+      "de": "Die Arbeit liegt weit von der Ecke des Tisches entfernt.",
+      "en": "The work lies far from the corner of the table.",
+      "es": "El trabajo está lejos de la esquina de la mesa.",
+      "fr": "Le travail est loin du coin de la table.",
+      "it": "Il lavoro si trova lontano dall'angolo del piano.",
+      "ja": "作業はテーブルの隅から遠く離れています。",
+      "pt-PT": "O trabalho está longe do canto da mesa.",
+      "zh": "工件离工作台的角很远。"
+    }
+  },
+  {
+    "code": "out_of_course",
+    "message": {
+      "de": "Die Arbeit überschreitet den Verfahrweg einer Achse.",
+      "en": "The work goes past the course of an axis.",
+      "es": "El trabajo sobrepasa el recorrido de un eje.",
+      "fr": "Le travail dépasse la course d'un axe.",
+      "it": "Il lavoro supera la corsa di un asse.",
+      "ja": "作業が軸のストロークを超えています。",
+      "pt-PT": "O trabalho ultrapassa o curso de um eixo.",
+      "zh": "工件超出了某个轴的行程。"
+    }
+  },
+  {
+    "code": "rack_needs_v2",
+    "message": {
+      "de": "Ein Werkzeugmagazin wurde ohne request_version 2 gesendet und deshalb weggelassen.",
+      "en": "A rack was sent without request_version 2, so it was left out.",
+      "es": "Se envió un almacén de herramientas sin request_version 2, así que se omitió.",
+      "fr": "Un magasin d'outils a été envoyé sans request_version 2 ; il a été ignoré.",
+      "it": "Un magazzino utensili è stato inviato senza request_version 2 ed è stato omesso.",
+      "ja": "request_version 2 なしでラックが送信されたため、無視されました。",
+      "pt-PT": "Foi enviado um armazém de ferramentas sem request_version 2, por isso foi ignorado.",
+      "zh": "发送刀库时未带 request_version 2，因此已忽略。"
+    }
+  },
+  {
+    "code": "rack_no_changer",
+    "message": {
+      "de": "Die Maschine hat keinen automatischen Werkzeugwechsler, deshalb wurde das Magazin weggelassen.",
+      "en": "The machine has no automatic tool changer, so the rack was left out.",
+      "es": "La máquina no tiene cambiador automático de herramientas, así que se omitió el almacén.",
+      "fr": "La machine n'a pas de changeur d'outils automatique ; le magasin a été ignoré.",
+      "it": "La macchina non ha un cambio utensile automatico, quindi il magazzino è stato omesso.",
+      "ja": "マシンに自動工具交換装置がないため、ラックは無視されました。",
+      "pt-PT": "A máquina não tem trocador automático de ferramentas, por isso o armazém foi ignorado.",
+      "zh": "机器没有自动换刀装置，因此已忽略刀库。"
+    }
+  },
+  {
+    "code": "rack_unknown_field",
+    "message": {
+      "de": "Das Magazin hat ein Feld, das dieser Server nicht kennt, und wurde weggelassen (der Name steht in detail).",
+      "en": "The rack has a field this server does not know, so it was left out (the name is in detail).",
+      "es": "El almacén tiene un campo que este servidor no conoce, así que se omitió (el nombre está en detail).",
+      "fr": "Le magasin a un champ que ce serveur ne connaît pas ; il a été ignoré (le nom est dans detail).",
+      "it": "Il magazzino ha un campo che questo server non conosce, quindi è stato omesso (il nome è in detail).",
+      "ja": "ラックにこのサーバーが知らないフィールドがあるため無視されました(名前は detail にあります)。",
+      "pt-PT": "O armazém tem um campo que este servidor não conhece, por isso foi ignorado (o nome está em detail).",
+      "zh": "刀库含有本服务器不认识的字段，因此已忽略(名称见 detail)。"
+    }
+  },
+  {
+    "code": "request_version_newer",
+    "message": {
+      "de": "Die Anfrage hat eine neuere Version, als dieser Server kennt: Unbekanntes wurde weggelassen.",
+      "en": "The request is of a newer version than this server knows: what it does not know was left out.",
+      "es": "La petición es de una versión más nueva que la que conoce este servidor: lo que no conoce se omitió.",
+      "fr": "La requête est d'une version plus récente que celle que ce serveur connaît : ce qu'il ne connaît pas a été ignoré.",
+      "it": "La richiesta è di una versione più recente di quella che questo server conosce: ciò che non conosce è stato omesso.",
+      "ja": "リクエストはこのサーバーが知っているより新しいバージョンです。未対応の部分は無視されました。",
+      "pt-PT": "O pedido é de uma versão mais recente do que este servidor conhece: o que não conhece foi ignorado.",
+      "zh": "请求的版本比本服务器所知的更新：不认识的部分已忽略。"
+    }
+  },
+  {
+    "code": "scale",
+    "message": {
+      "de": "Die Arbeit scheint mit einem ungewöhnlichen Faktor skaliert zu sein.",
+      "en": "The work looks scaled by an unusual factor.",
+      "es": "El trabajo parece tener una escala poco habitual.",
+      "fr": "Le travail semble avoir une échelle inhabituelle.",
+      "it": "Il lavoro sembra avere una scala insolita.",
+      "ja": "作業が通常でない倍率で拡大縮小されているようです。",
+      "pt-PT": "O trabalho parece ter uma escala pouco habitual.",
+      "zh": "工件的缩放比例似乎不寻常。"
+    }
+  },
+  {
+    "code": "tiny",
+    "message": {
+      "de": "Die Arbeit ist sehr klein: Einheit und Maßstab prüfen.",
+      "en": "The work is very small: check the unit and the scale.",
+      "es": "El trabajo es muy pequeño: revisa la unidad y la escala.",
+      "fr": "Le travail est très petit : vérifiez l'unité et l'échelle.",
+      "it": "Il lavoro è molto piccolo: controlla l'unità e la scala.",
+      "ja": "作業が非常に小さいです。単位と倍率を確認してください。",
+      "pt-PT": "O trabalho é muito pequeno: verifique a unidade e a escala.",
+      "zh": "工件非常小：请检查单位和比例。"
+    }
+  },
+  {
+    "code": "too_big",
+    "message": {
+      "de": "Die Arbeit ist größer als der Tisch der Maschine.",
+      "en": "The work is bigger than the table of the machine.",
+      "es": "El trabajo es más grande que la mesa de la máquina.",
+      "fr": "Le travail est plus grand que la table de la machine.",
+      "it": "Il lavoro è più grande del piano della macchina.",
+      "ja": "作業がマシンのテーブルより大きいです。",
+      "pt-PT": "O trabalho é maior do que a mesa da máquina.",
+      "zh": "工件比机器的工作台大。"
+    }
+  },
+  {
+    "code": "units_supposed",
+    "message": {
+      "de": "Die Bohrdatei nennt ihre Einheit nicht: Ihre Zahlen wurden als Mil gelesen.",
+      "en": "The drill file does not say its unit: its numbers were read as mils.",
+      "es": "El archivo de taladrado no indica su unidad: sus números se leyeron como milésimas de pulgada.",
+      "fr": "Le fichier de perçage n'indique pas son unité : ses nombres ont été lus en millièmes de pouce.",
+      "it": "Il file di foratura non indica la sua unità: i numeri sono stati letti come millesimi di pollice.",
+      "ja": "ドリルファイルに単位が記載されていないため、数値はミル(1/1000インチ)として読み取られました。",
+      "pt-PT": "O ficheiro de furação não indica a sua unidade: os números foram lidos como milésimos de polegada.",
+      "zh": "钻孔文件未注明单位：其数值按密耳读取。"
+    }
+  }
+]

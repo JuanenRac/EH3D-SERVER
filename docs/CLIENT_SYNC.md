@@ -6,6 +6,7 @@ the server; it does not keep a list of its own.
 
 | What the clients need | The file they copy | The generator that writes it and checks it | What a client checks |
 | --- | --- | --- | --- |
+| The sentence for every warning of a drilling or routing view (`view.warnings[].code`) | `docs/warning-codes.json` (code and `message` in en, es, de, fr, it, ja, zh, pt-PT) | `tests/warnings.rs` (`EH3D_WRITE_EXAMPLES=1 cargo test --test warnings` writes it) | that each warning code has its text in the eight languages of the client; the new one is `compensate_without_cutter` |
 | The sentence for every error code | `docs/error-codes.json` (code, status, description) | `tests/errors.rs` (`EH3D_WRITE_EXAMPLES=1 cargo test --test errors` writes it) | that each code has its text in the eight languages of the client |
 | Every setting and switch, with its texts | `docs/settings-contract.json` (`eh3d.settings.contract/1`) | `python tools/gen_settings_contract.py` (`--check` in the CI) | that its copy is the file of the server and that every key it shows is in it |
 | Every route | `docs/openapi.json` | `python tools/make_openapi.py` (`--check` in the CI) | that every route it calls is in the document |

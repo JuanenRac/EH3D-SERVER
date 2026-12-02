@@ -110,7 +110,7 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("out_of_table", 422, "A hole or a path is outside the table of the machine."),
     ("out_of_travel", 422, "A move of the program or of a jog goes outside the travel of the machine (the machine's switch is on reject)."),
     ("outside_course", 422, "The work goes past the course of an axis (the machine's switch is on reject)."),
-    ("paths_changed", 422, "The paths of a ready routing job are not the ones it showed (the tuning of the machine changed since it was made): the job now shows the new ones and starts when asked again."),
+    ("paths_changed", 422, "The paths of a ready routing job, or the way its tools cut them (feed, depth, passes, speed of the spindle), are not the ones it showed (the tuning of the machine changed since it was made): the job now shows the new ones and starts when asked again."),
     ("plugin_failed", 502, "The plugin or the machine behind it failed while doing this."),
     ("pnp_feeder_short", 409, "A part of the placement job is in no feeder of the pick-and-place machine, or the feeders hold fewer than the job needs while the machine requires the stock."),
     ("pnp_node_disabled", 409, "The node of the pick-and-place machine is switched off, so it is not asked."),
@@ -185,6 +185,160 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("weak_password", 422, "The password is not from 8 to 128 characters."),
     ("wrong_machine", 422, "The job is of a kind the machine does not take."),
 ];
+
+/// The languages of the sentences of the warnings, in the order of the files of the suite.
+pub const WARNING_LANGUAGES: &[&str] = &["en", "es", "de", "fr", "it", "ja", "zh", "pt-PT"];
+
+/// A warning: its code and its sentence in each of `WARNING_LANGUAGES`.
+pub struct Warn(pub &'static str, pub &'static [&'static str]);
+
+/// The warnings of a routing or drilling view (`view.warnings[].code`), each with its sentence in the eight languages in the order of `WARNING_LANGUAGES`.
+/// A warning is not a refusal: the job is planned, and the client shows the sentence. `tests/warnings.rs` reads the source of the plan and fails when a
+/// warning is used that is not here or is here and no longer used, and writes `docs/warning-codes.json`.
+pub const WARNINGS: &[Warn] = &[
+    Warn("compensate_without_cutter", &[
+        "The request asked to move the paths by the radius of the cutter, but the machine declares no cutter for them: nothing was moved and the paths are cut as sent.",
+        "La petición pidió mover las trayectorias por el radio de la fresa, pero la máquina no declara fresa para ellas: no se movió nada y se cortan como se enviaron.",
+        "Die Anfrage verlangte, die Bahnen um den Fräserradius zu versetzen, aber die Maschine gibt dafür keinen Fräser an: Nichts wurde versetzt, die Bahnen werden wie gesendet gefräst.",
+        "La requête demandait de décaler les trajectoires du rayon de la fraise, mais la machine ne déclare pas de fraise pour elles : rien n'a été décalé et elles sont usinées telles qu'envoyées.",
+        "La richiesta chiedeva di spostare i percorsi del raggio della fresa, ma la macchina non dichiara una fresa per essi: nulla è stato spostato e i percorsi sono fresati come inviati.",
+        "リクエストはパスをカッターの半径だけずらすよう求めましたが、マシンにはそのカッターが宣言されていません。何もずらされず、パスは送信されたとおりに切削されます。",
+        "请求要求按刀具半径偏移路径，但机器没有为其声明刀具：未做任何偏移，路径按发送的原样加工。",
+        "O pedido solicitou deslocar as trajetórias pelo raio da fresa, mas a máquina não declara fresa para elas: nada foi deslocado e as trajetórias são cortadas como foram enviadas.",
+    ]),
+    Warn("cutter_paths_as_sent", &[
+        "The machine declares a cutter, but the paths of the request were taken as sent and were not moved by its radius.",
+        "La máquina declara una fresa, pero las trayectorias de la petición se tomaron como se enviaron y no se movieron por su radio.",
+        "Die Maschine gibt einen Fräser an, aber die Bahnen der Anfrage wurden wie gesendet übernommen und nicht um seinen Radius versetzt.",
+        "La machine déclare une fraise, mais les trajectoires de la requête ont été prises telles qu'envoyées et n'ont pas été décalées de son rayon.",
+        "La macchina dichiara una fresa, ma i percorsi della richiesta sono stati presi come inviati e non spostati del suo raggio.",
+        "マシンにはカッターが宣言されていますが、リクエストのパスは送信されたまま使われ、その半径ぶんのずらしは行われていません。",
+        "机器声明了刀具，但请求中的路径按发送的原样使用，没有按其半径偏移。",
+        "A máquina declara uma fresa, mas as trajetórias do pedido foram tomadas como enviadas e não foram deslocadas pelo seu raio.",
+    ]),
+    Warn("far", &[
+        "The work lies far from the corner of the table.",
+        "El trabajo está lejos de la esquina de la mesa.",
+        "Die Arbeit liegt weit von der Ecke des Tisches entfernt.",
+        "Le travail est loin du coin de la table.",
+        "Il lavoro si trova lontano dall'angolo del piano.",
+        "作業はテーブルの隅から遠く離れています。",
+        "工件离工作台的角很远。",
+        "O trabalho está longe do canto da mesa.",
+    ]),
+    Warn("out_of_course", &[
+        "The work goes past the course of an axis.",
+        "El trabajo sobrepasa el recorrido de un eje.",
+        "Die Arbeit überschreitet den Verfahrweg einer Achse.",
+        "Le travail dépasse la course d'un axe.",
+        "Il lavoro supera la corsa di un asse.",
+        "作業が軸のストロークを超えています。",
+        "工件超出了某个轴的行程。",
+        "O trabalho ultrapassa o curso de um eixo.",
+    ]),
+    Warn("rack_needs_v2", &[
+        "A rack was sent without request_version 2, so it was left out.",
+        "Se envió un almacén de herramientas sin request_version 2, así que se omitió.",
+        "Ein Werkzeugmagazin wurde ohne request_version 2 gesendet und deshalb weggelassen.",
+        "Un magasin d'outils a été envoyé sans request_version 2 ; il a été ignoré.",
+        "Un magazzino utensili è stato inviato senza request_version 2 ed è stato omesso.",
+        "request_version 2 なしでラックが送信されたため、無視されました。",
+        "发送刀库时未带 request_version 2，因此已忽略。",
+        "Foi enviado um armazém de ferramentas sem request_version 2, por isso foi ignorado.",
+    ]),
+    Warn("rack_no_changer", &[
+        "The machine has no automatic tool changer, so the rack was left out.",
+        "La máquina no tiene cambiador automático de herramientas, así que se omitió el almacén.",
+        "Die Maschine hat keinen automatischen Werkzeugwechsler, deshalb wurde das Magazin weggelassen.",
+        "La machine n'a pas de changeur d'outils automatique ; le magasin a été ignoré.",
+        "La macchina non ha un cambio utensile automatico, quindi il magazzino è stato omesso.",
+        "マシンに自動工具交換装置がないため、ラックは無視されました。",
+        "机器没有自动换刀装置，因此已忽略刀库。",
+        "A máquina não tem trocador automático de ferramentas, por isso o armazém foi ignorado.",
+    ]),
+    Warn("rack_unknown_field", &[
+        "The rack has a field this server does not know, so it was left out (the name is in detail).",
+        "El almacén tiene un campo que este servidor no conoce, así que se omitió (el nombre está en detail).",
+        "Das Magazin hat ein Feld, das dieser Server nicht kennt, und wurde weggelassen (der Name steht in detail).",
+        "Le magasin a un champ que ce serveur ne connaît pas ; il a été ignoré (le nom est dans detail).",
+        "Il magazzino ha un campo che questo server non conosce, quindi è stato omesso (il nome è in detail).",
+        "ラックにこのサーバーが知らないフィールドがあるため無視されました(名前は detail にあります)。",
+        "刀库含有本服务器不认识的字段，因此已忽略(名称见 detail)。",
+        "O armazém tem um campo que este servidor não conhece, por isso foi ignorado (o nome está em detail).",
+    ]),
+    Warn("request_version_newer", &[
+        "The request is of a newer version than this server knows: what it does not know was left out.",
+        "La petición es de una versión más nueva que la que conoce este servidor: lo que no conoce se omitió.",
+        "Die Anfrage hat eine neuere Version, als dieser Server kennt: Unbekanntes wurde weggelassen.",
+        "La requête est d'une version plus récente que celle que ce serveur connaît : ce qu'il ne connaît pas a été ignoré.",
+        "La richiesta è di una versione più recente di quella che questo server conosce: ciò che non conosce è stato omesso.",
+        "リクエストはこのサーバーが知っているより新しいバージョンです。未対応の部分は無視されました。",
+        "请求的版本比本服务器所知的更新：不认识的部分已忽略。",
+        "O pedido é de uma versão mais recente do que este servidor conhece: o que não conhece foi ignorado.",
+    ]),
+    Warn("scale", &[
+        "The work looks scaled by an unusual factor.",
+        "El trabajo parece tener una escala poco habitual.",
+        "Die Arbeit scheint mit einem ungewöhnlichen Faktor skaliert zu sein.",
+        "Le travail semble avoir une échelle inhabituelle.",
+        "Il lavoro sembra avere una scala insolita.",
+        "作業が通常でない倍率で拡大縮小されているようです。",
+        "工件的缩放比例似乎不寻常。",
+        "O trabalho parece ter uma escala pouco habitual.",
+    ]),
+    Warn("tiny", &[
+        "The work is very small: check the unit and the scale.",
+        "El trabajo es muy pequeño: revisa la unidad y la escala.",
+        "Die Arbeit ist sehr klein: Einheit und Maßstab prüfen.",
+        "Le travail est très petit : vérifiez l'unité et l'échelle.",
+        "Il lavoro è molto piccolo: controlla l'unità e la scala.",
+        "作業が非常に小さいです。単位と倍率を確認してください。",
+        "工件非常小：请检查单位和比例。",
+        "O trabalho é muito pequeno: verifique a unidade e a escala.",
+    ]),
+    Warn("too_big", &[
+        "The work is bigger than the table of the machine.",
+        "El trabajo es más grande que la mesa de la máquina.",
+        "Die Arbeit ist größer als der Tisch der Maschine.",
+        "Le travail est plus grand que la table de la machine.",
+        "Il lavoro è più grande del piano della macchina.",
+        "作業がマシンのテーブルより大きいです。",
+        "工件比机器的工作台大。",
+        "O trabalho é maior do que a mesa da máquina.",
+    ]),
+    Warn("units_supposed", &[
+        "The drill file does not say its unit: its numbers were read as mils.",
+        "El archivo de taladrado no indica su unidad: sus números se leyeron como milésimas de pulgada.",
+        "Die Bohrdatei nennt ihre Einheit nicht: Ihre Zahlen wurden als Mil gelesen.",
+        "Le fichier de perçage n'indique pas son unité : ses nombres ont été lus en millièmes de pouce.",
+        "Il file di foratura non indica la sua unità: i numeri sono stati letti come millesimi di pollice.",
+        "ドリルファイルに単位が記載されていないため、数値はミル(1/1000インチ)として読み取られました。",
+        "钻孔文件未注明单位：其数值按密耳读取。",
+        "O ficheiro de furação não indica a sua unidade: os números foram lidos como milésimos de polegada.",
+    ]),
+];
+
+/// The warnings as the clients read them: a list of `{code, message: {en, es, ...}}` in the order of the codes.
+pub fn warnings_json() -> serde_json::Value {
+    serde_json::Value::Array(
+        WARNINGS
+            .iter()
+            .map(|Warn(code, sentences)| {
+                let message: serde_json::Map<String, serde_json::Value> = WARNING_LANGUAGES
+                    .iter()
+                    .zip(sentences.iter())
+                    .map(|(lang, text)| ((*lang).to_string(), serde_json::json!(text)))
+                    .collect();
+                serde_json::json!({ "code": code, "message": message })
+            })
+            .collect(),
+    )
+}
+
+/// Whether `code` is a warning of the catalog.
+pub fn known_warning(code: &str) -> bool {
+    WARNINGS.iter().any(|Warn(c, _)| *c == code)
+}
 
 /// Whether `code` is in the catalog.
 pub fn known(code: &str) -> bool {

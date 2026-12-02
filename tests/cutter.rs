@@ -284,6 +284,12 @@ async fn paths_that_are_sent_are_not_compensated_when_the_machine_declares_no_cu
             near(bounds(&view, 0), [10.0, 10.0, 50.0, 50.0]);
             assert!(view.get("cutter_applied").is_none(), "{id} {ask:?}: {view}");
             assert!(!warned(&view, "cutter_paths_as_sent"), "{id} {ask:?}");
+            // asked to compensate where no cutter is declared: nothing is moved, and the view says so instead of leaving the client to think it was
+            assert_eq!(
+                warned(&view, "compensate_without_cutter"),
+                ask == Some(true),
+                "{id} {ask:?}: {view}"
+            );
             let (status, job) = call(
                 &s,
                 Method::POST,
@@ -295,8 +301,80 @@ async fn paths_that_are_sent_are_not_compensated_when_the_machine_declares_no_cu
             assert_eq!(status, StatusCode::OK, "{id} {ask:?}: {job}");
             near(bounds(&job["view"], 0), [10.0, 10.0, 50.0, 50.0]);
             assert!(job.get("cutter_applied").is_none(), "{id} {ask:?}: {job}");
+            assert_eq!(
+                warned(&job["view"], "compensate_without_cutter"),
+                ask == Some(true),
+                "{id} {ask:?}: {job}"
+            );
         }
     }
+}
+
+#[tokio::test]
+async fn the_warning_for_compensation_without_a_cutter_is_not_given_where_a_cutter_is_declared() {
+    let s = server("cutter-warning-declared");
+    let token = admin(&s).await;
+    machine(&s, &token, "m", "dry_run = warn\ncutter_mm = 2\n").await;
+    let mut body = drawn_square();
+    body["compensate_paths"] = json!(true);
+    let (status, view) = preview(&s, &token, "m", body).await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert_eq!(view["cutter_applied"], true);
+    assert!(!warned(&view, "compensate_without_cutter"), "{view}");
+}
+
+#[tokio::test]
+async fn a_ready_job_whose_tools_would_cut_another_way_does_not_start_until_asked_again() {
+    let s = server("cutter-tools-changed");
+    let token = admin(&s).await;
+    // a spindle whose top turns cut those of the tools (the switch is on warn): the job shows the speed it was given, then the top is lowered
+    machine(&s, &token, "m", "dry_run = warn\n").await;
+    let spindle = |top: u32| json!({"spindle": "vfd", "guard": "warn", "vfd": {"max_rpm": top}});
+    let (status, body) = call(
+        &s,
+        Method::PUT,
+        "/api/v1/machines/m/spindle",
+        Some(&token),
+        Some(spindle(24000)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, job) = call(
+        &s,
+        Method::POST,
+        "/api/v1/machines/m/jobs",
+        Some(&token),
+        Some(drawn_square()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{job}");
+    let id = job["id"].as_str().unwrap().to_string();
+    assert_eq!(job["view"]["tools"][0]["spindle_rpm"], 24000, "{job}");
+    let (status, body) = call(
+        &s,
+        Method::PUT,
+        "/api/v1/machines/m/spindle",
+        Some(&token),
+        Some(spindle(12000)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let start = format!("/api/v1/jobs/{id}/start");
+    let (status, answer) = call(&s, Method::POST, &start, Some(&token), None).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+    assert_eq!(answer["error"], "paths_changed");
+    let (_, shown) = call(
+        &s,
+        Method::GET,
+        &format!("/api/v1/jobs/{id}"),
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(shown["state"], "ready", "{shown}");
+    assert_eq!(shown["view"]["tools"][0]["spindle_rpm"], 12000, "{shown}");
+    let (status, answer) = call(&s, Method::POST, &start, Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
 }
 
 #[tokio::test]

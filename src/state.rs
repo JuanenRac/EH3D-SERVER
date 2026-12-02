@@ -372,10 +372,10 @@ impl AppState {
         if planned.view.kind == "route" {
             let mut jobs = self.jobs.locked();
             let job = jobs.get_mut(id).ok_or(StartError::UnknownJob)?;
-            if job.state == JobState::Ready && !job.view.same_paths(&planned.view) {
+            if job.state == JobState::Ready && !job.view.same_work(&planned.view) {
                 let changed = plan::PlanError {
                     code: "paths_changed",
-                    detail: "the paths of this job are not the ones it showed (the tuning of the machine changed since it was made): look at the job again, then start it".into(),
+                    detail: "the paths or the way the tools cut them are not the ones this job showed (the tuning of the machine changed since it was made): look at the job again, then start it".into(),
                 };
                 job.items_total = planned.view.items;
                 job.holes_total = planned.view.paths.len();
