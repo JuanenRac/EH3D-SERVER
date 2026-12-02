@@ -19,7 +19,8 @@ TimeoutStopSec=15
 UMask=0077
 NoNewPrivileges=true
 ProtectSystem=strict
-ReadWritePaths=/var/lib/eh3d-server /var/lib/eh3d-updates
+# the data folder, the folder of the updates and the folder of the settings: PUT /api/v1/settings/values rewrites server.cfg (a temporary file and the copy server.cfg.bak are made next to it)
+ReadWritePaths=/var/lib/eh3d-server /var/lib/eh3d-updates /etc/eh3d-server
 ProtectHome=true
 PrivateTmp=true
 ProtectKernelTunables=true

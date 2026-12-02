@@ -252,6 +252,7 @@ async fn a_key_that_is_only_in_the_file_is_refused_with_a_detail_that_names_the_
         entries().len()
             - eh3d_server::policy::KEYS.len()
             - eh3d_server::settings_write::WRITABLE.len()
+            - eh3d_server::settings_write::TIGHTEN_ONLY.len()
     );
     // a key that is nowhere is refused the same way, naming it
     let (status, answer) = call(

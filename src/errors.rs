@@ -133,6 +133,7 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("queue_full", 429, "As many tasks are waiting or running as the server accepts (max_tasks)."),
     ("quota", 429, "The caller already has as many tasks waiting or running as one user may (tasks_per_user)."),
     ("sensor_fault", 409, "A heater reads below min_temp_c, which is a broken sensor: the printer was stopped and the machine is latched until an administrator releases it."),
+    ("setting_not_stricter", 422, "This setting is a limit that a client may only make stricter (lower), and the value asked is higher than the one in force; raise it in server.cfg."),
     ("setting_not_writable", 422, "This setting is changed only in server.cfg or on the security page, not by the settings route."),
     ("settings_file", 409, "The file of the settings cannot be read, does not read as it stands, or cannot be written."),
     ("settings_write_off", 501, "Changing settings from a client is off: the switch settings_write of server.cfg, or a server not started from a file."),

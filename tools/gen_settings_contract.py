@@ -118,9 +118,10 @@ def build() -> tuple[dict, list[str]]:
     hot, restart = rust_list(policy, "KEYS"), rust_list(policy, "RESTART_KEYS")
     writer = read("src/settings_write.rs")
     writable, file_only = rust_list(writer, "WRITABLE"), rust_list(writer, "FILE_ONLY")
+    tighten = rust_list(writer, "TIGHTEN_ONLY")
     for key in sorted(arms):
-        if (key in writable) + (key in file_only) + (key in hot) != 1:
-            problems.append(f"{key}: must be in exactly one of WRITABLE or FILE_ONLY of src/settings_write.rs or KEYS of src/policy.rs")
+        if (key in writable) + (key in tighten) + (key in file_only) + (key in hot) != 1:
+            problems.append(f"{key}: must be in exactly one of WRITABLE, TIGHTEN_ONLY or FILE_ONLY of src/settings_write.rs or KEYS of src/policy.rs")
     texts = T.SETTINGS
     for key in sorted(set(arms) - set(texts)):
         problems.append(f"{key}: a key of src/config.rs with no entry in tools/settings_contract_texts.py")
@@ -156,6 +157,11 @@ def build() -> tuple[dict, list[str]]:
     for group, labels in T.GROUPS.items():
         if len(labels) != 8 or not all(labels):
             problems.append(f"group {group}: needs eight texts")
+    if len(T.TIGHTEN_MESSAGE) != 8 or not all(T.TIGHTEN_MESSAGE):
+        problems.append("TIGHTEN_MESSAGE: needs eight texts")
+    for text in T.TIGHTEN_MESSAGE:
+        if not all(token in text for token in ("{key}", "{current}", "{wanted}")):
+            problems.append("TIGHTEN_MESSAGE: every text names {key}, {current} and {wanted}")
     for name, table in (("APPLY_NOTES", T.APPLY_NOTES), ("RISK_NOTES", T.RISK_NOTES)):
         for kind, notes in table.items():
             if notes is not None and (len(notes) != 8 or not all(notes)):
@@ -174,8 +180,9 @@ def build() -> tuple[dict, list[str]]:
                 problems.append(f"{key}: {what} needs eight texts ({', '.join(langs)})")
         in_policy = key in hot
         apply = "restart" if (not in_policy or key in restart) else "now"
-        in_api = key in writable
-        note_kind = "hot" if apply == "now" else ("restart_policy" if in_policy else ("restart_api" if in_api else "restart_file"))
+        in_tighten = key in tighten
+        in_api = key in writable or in_tighten
+        note_kind = "hot" if apply == "now" else ("restart_policy" if in_policy else (("restart_api_tighten" if in_tighten else "restart_api") if in_api else "restart_file"))
         risk_note = T.RISK_NOTES.get(risk)
         warning = {
             lang: T.APPLY_NOTES[note_kind][i] + (("" if lang in ("ja", "zh") else " ") + risk_note[i] if risk_note else "")
@@ -188,7 +195,8 @@ def build() -> tuple[dict, list[str]]:
         entry.update({
             "apply": apply,
             "write": ({"via": "policy", "method": "PUT", "path": POLICY_PATH, "body": {"key": key, "value": "<value>", "confirm_weak": "<true when the new value is looser than recommended>"}}
-                      if in_policy else ({"via": "api", "method": "PUT", "path": VALUES_PATH, "body": {"key": key, "value": "<value>"}, "file": "server.cfg"}
+                      if in_policy else ({"via": "api", "method": "PUT", "path": VALUES_PATH, "body": {"key": key, "value": "<value>"}, "file": "server.cfg",
+                                                      "mode": "tighten_only" if in_tighten else "any", **({"stricter": "lower"} if in_tighten else {})}
                                          if in_api else {"via": "file", "method": None, "path": None, "file": "server.cfg"})),
             "role": "admin" if in_policy or in_api else None,
             "scope": "admin:policy" if in_policy or in_api else None,
@@ -218,10 +226,15 @@ def build() -> tuple[dict, list[str]]:
                     "body": {"key": "string", "value": "boolean | integer"},
                     "applies": "The line of server.cfg is written at once, with its comments kept; the server reads it when it starts again. The answer says restart_required, and GET /api/v1/settings/contract lists what waits in pending_restart.",
                     "switch": "settings_write of server.cfg (on by default).",
-                    "errors": {"bad_setting": "422: not a setting, or the value does not fit its type or range.", "setting_not_writable": "422: a setting that only server.cfg or the security page changes.",
+                    "errors": {"bad_setting": "422: not a setting, or the value does not fit its type or range.",
+                               "setting_not_stricter": "422: a limit with write.mode = tighten_only and the value asked is higher than the one in force (the lower of the file and the running server); the sentence in the eight languages is in write.api.tighten.message.",
+                               "setting_not_writable": "422: a setting that only server.cfg or the security page changes.",
                                "settings_write_off": "501: the route is off.", "settings_file": "409: the file cannot be read, does not read as it stands, or cannot be written.",
                                "forbidden": "403: the caller is not an administrator.", "forbidden_scope": "403: the token does not carry admin:policy."},
-                    "audit": "setting_change: who, the key, the old and the new value."},
+                    "tighten": {"stricter": "lower", "accepts": "A key with write.mode = tighten_only takes a value that is not higher than the value in force: the lower of what server.cfg says and what the server runs with. Raising a limit is done in server.cfg.",
+                                "code": "setting_not_stricter", "message": dict(zip(langs, T.TIGHTEN_MESSAGE)),
+                                "placeholders": ["{key}", "{current}", "{wanted}"]},
+                    "audit": "setting_change: who, the key, the old and the new value; setting_refused: who, the key, the value in force and the value asked, when a limit is not made stricter."},
             "file": {"method": None, "file": "server.cfg",
                      "applies": "After the server restarts. These keys cannot be changed through the API; the contract lists them so that a client shows them and says where they are set."},
         },

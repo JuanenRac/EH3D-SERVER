@@ -39,7 +39,27 @@ class ServerUnit(unittest.TestCase):
         self.assertEqual(set(self.unit["RestrictAddressFamilies"].split()), {"AF_INET", "AF_INET6", "AF_UNIX"})
 
     def test_it_writes_only_where_the_guide_says(self):
-        self.assertEqual(set(self.unit["ReadWritePaths"].split()), {"/var/lib/eh3d-server", "/var/lib/eh3d-updates"})
+        self.assertEqual(
+            set(self.unit["ReadWritePaths"].split()),
+            {"/var/lib/eh3d-server", "/var/lib/eh3d-updates", "/etc/eh3d-server"},
+        )
+
+    def test_it_can_write_the_settings_file_without_loosening_the_rest(self):
+        # PUT /api/v1/settings/values rewrites server.cfg: the folder of the file is writable, and only it of /etc
+        paths = self.unit["ReadWritePaths"].split()
+        self.assertIn("/etc/eh3d-server", paths)
+        self.assertNotIn("/etc", paths)
+        self.assertFalse([p for p in paths if p in ("/", "/usr", "/boot", "/home", "/opt/eh3d-server")])
+        # the hardening that keeps everything else read only is still there
+        self.assertEqual(self.unit["ProtectSystem"], "strict")
+        self.assertEqual(self.unit["ProtectHome"], "true")
+        self.assertEqual(self.unit["NoNewPrivileges"], "true")
+        self.assertEqual(self.unit["UMask"], "0077")
+        # the guide tells the same folder and names the owner it needs
+        guide = (ROOT / "docs" / "DEPLOY.md").read_text(encoding="utf-8")
+        self.assertIn("ReadWritePaths=", guide)
+        self.assertIn("/etc/eh3d-server", guide)
+        self.assertRegex(guide, r"install -d -o eh3d [^\n]*/etc/eh3d-server")
 
 
 class BackupUnits(unittest.TestCase):

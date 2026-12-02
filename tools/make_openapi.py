@@ -1037,8 +1037,9 @@ SCHEMAS.update({
     }, ["kind", "project"], extra=True),
 })
 op("PUT", "/settings/values", "admin", "admin", "Write a setting of server.cfg", scope="admin:policy", body="SettingChange", ok=(200, "SettingWritten", "application/json"),
-   errors=["bad_setting", "setting_not_writable", "settings_file", "settings_write_off"],
-   desc="One setting at a time, only those whose `write.via` is `api` in `GET /settings/contract` (a list of what is allowed: nothing that can loosen a protection is in it). The line of `server.cfg` is "
+   errors=["bad_setting", "setting_not_stricter", "setting_not_writable", "settings_file", "settings_write_off"],
+   desc="One setting at a time, only those whose `write.via` is `api` in `GET /settings/contract` (a list of what is allowed: nothing that can loosen a protection is in it; a limit, whose `write.mode` is `tighten_only`, "
+        "is accepted only when it is not higher than the value in force, else `setting_not_stricter`). The line of `server.cfg` is "
         "changed with its comments kept, the new file is read as at the start before it replaces the old one all at once, and the change is in the audit. The server takes it when it starts again. "
         "The switch `settings_write` of `server.cfg` (on by default) turns the route off.")
 op("PUT", "/auth/policy", "auth", "admin", "Change a switch of security while the server runs", scope="admin:policy", body="PolicyChange", ok=(200, "AuthPolicy", "application/json"),

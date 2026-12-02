@@ -18333,7 +18333,7 @@
           "admin"
         ],
         "summary": "Write a setting of server.cfg",
-        "description": "One setting at a time, only those whose `write.via` is `api` in `GET /settings/contract` (a list of what is allowed: nothing that can loosen a protection is in it). The line of `server.cfg` is changed with its comments kept, the new file is read as at the start before it replaces the old one all at once, and the change is in the audit. The server takes it when it starts again. The switch `settings_write` of `server.cfg` (on by default) turns the route off. Role admin. Scope `admin:policy` if the token is limited by scopes.",
+        "description": "One setting at a time, only those whose `write.via` is `api` in `GET /settings/contract` (a list of what is allowed: nothing that can loosen a protection is in it; a limit, whose `write.mode` is `tighten_only`, is accepted only when it is not higher than the value in force, else `setting_not_stricter`). The line of `server.cfg` is changed with its comments kept, the new file is read as at the start before it replaces the old one all at once, and the change is in the audit. The server takes it when it starts again. The switch `settings_write` of `server.cfg` (on by default) turns the route off. Role admin. Scope `admin:policy` if the token is limited by scopes.",
         "x-role": "admin",
         "x-scope": "admin:policy",
         "x-error-codes": [
@@ -18341,6 +18341,7 @@
           "bad_setting",
           "forbidden",
           "forbidden_scope",
+          "setting_not_stricter",
           "setting_not_writable",
           "settings_file",
           "settings_write_off",
@@ -18424,7 +18425,7 @@
             }
           },
           "422": {
-            "description": "Refused with `bad_setting`, `setting_not_writable`.",
+            "description": "Refused with `bad_setting`, `setting_not_stricter`, `setting_not_writable`.",
             "content": {
               "application/json": {
                 "schema": {
