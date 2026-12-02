@@ -276,6 +276,34 @@ impl JobView {
     }
 }
 
+impl JobView {
+    /// Whether the tools of both views cut the same way: the pens in the same order, the same number of paths, the feed, the depth, the passes and the
+    /// speed of the spindle (which a guard of the machine may have limited). A depth or a number of passes missing on one side (a view stored by an older
+    /// version) is not compared.
+    pub fn same_tools(&self, other: &JobView) -> bool {
+        self.tools.len() == other.tools.len()
+            && self.tools.iter().zip(&other.tools).all(|(a, b)| {
+                a.number == b.number
+                    && a.count == b.count
+                    && a.feed_mm_min == b.feed_mm_min
+                    && a.spindle_rpm == b.spindle_rpm
+                    && match (a.depth_mm, b.depth_mm) {
+                        (Some(p), Some(q)) => (p - q).abs() <= 1e-6,
+                        _ => true,
+                    }
+                    && match (a.iterations, b.iterations) {
+                        (Some(p), Some(q)) => p == q,
+                        _ => true,
+                    }
+            })
+    }
+
+    /// Whether what a person was shown of a routing job (the way of the head and how each tool cuts it) is what a plan made now gives.
+    pub fn same_work(&self, other: &JobView) -> bool {
+        self.same_paths(other) && self.same_tools(other)
+    }
+}
+
 /// The dry run of a plan, from the switches of the machine, in mm.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct DryRunView {
@@ -289,7 +317,8 @@ pub struct DryRunView {
 
 /// One thing that looks wrong in the work: `tiny` (`values`: width, height), `too_big` (width, height, table x, table y), `far` (distance from the
 /// corner), `scale` (x, y), `out_of_course` (`axis` is `X`, `Y` or `Z`; `values`: how far past the course) or `cutter_paths_as_sent` (the machine declares
-/// a cutter and the paths of the request were not moved by its radius).
+/// a cutter and the paths of the request were not moved by its radius) or `compensate_without_cutter` (the request asked for `compensate_paths` and the
+/// machine declares no cutter for them, so nothing was moved).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct WorkWarning {
     pub code: String,
@@ -1323,6 +1352,10 @@ fn plan_route(machine: &MachineRecord, req: &RouteRequest) -> Result<Planned, Pl
     warnings.extend(decision.warnings);
     if cutter_applied == Some(false) {
         warnings.push(rack_warning("cutter_paths_as_sent", "", Vec::new()));
+    }
+    // the request says its paths are drawn lines but the machine declares no cutter for them: nothing is moved, and the client must not think it was
+    if cutter_applied.is_none() && req.compensate_paths {
+        warnings.push(rack_warning("compensate_without_cutter", "", Vec::new()));
     }
     let tools = pens
         .iter()

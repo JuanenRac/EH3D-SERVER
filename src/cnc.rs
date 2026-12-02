@@ -546,10 +546,15 @@ impl CncEngine {
     }
 
     pub fn start(&self, machine: &str, native_id: &str) -> PluginResult<()> {
-        if self.latched(machine) {
+        // the latch is looked at and the job is started under one hold of the state of the machines: a stop that latches the machine cannot come between
+        // the look and the start and leave a job running on a latched machine
+        let now = self.now.locked();
+        if now.get(machine).is_some_and(|m| m.latched) {
             return Err(latched_error());
         }
-        self.book.start(machine, native_id)
+        let started = self.book.start(machine, native_id);
+        drop(now);
+        started
     }
 
     pub fn pause(&self, native_id: &str) -> PluginResult<()> {
@@ -675,6 +680,10 @@ impl CncEngine {
         }
         let mut now = self.now.locked();
         let rt = now.entry(machine.to_string()).or_default();
+        // the stop may have latched the machine since the first look: the head moves only if it is not latched at this very moment
+        if rt.latched {
+            return Err(latched_error());
+        }
         let i = AXES.iter().position(|c| *c == axis).unwrap_or(0);
         let mut to = rt.pos;
         to[i] += distance;

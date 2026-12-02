@@ -516,7 +516,7 @@
   },
   {
     "code": "paths_changed",
-    "description": "The paths of a ready routing job are not the ones it showed (the tuning of the machine changed since it was made): the job now shows the new ones and starts when asked again.",
+    "description": "The paths of a ready routing job, or the way its tools cut them (feed, depth, passes, speed of the spindle), are not the ones it showed (the tuning of the machine changed since it was made): the job now shows the new ones and starts when asked again.",
     "status": 422
   },
   {
