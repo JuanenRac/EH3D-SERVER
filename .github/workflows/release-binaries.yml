@@ -100,10 +100,10 @@ jobs:
       - name: Check out the siblings (path dependencies)
         shell: bash
         run: |
-          git init -q ../EH3D-COMMON && git -C ../EH3D-COMMON fetch -q --depth 1 https://github.com/JuanenRac/EH3D-COMMON.git d4e374efb20961f8e8933001d56deeab07b7f4a2 && git -C ../EH3D-COMMON checkout -q FETCH_HEAD
-          git init -q ../EH3D-DRILLPRO && git -C ../EH3D-DRILLPRO fetch -q --depth 1 https://github.com/JuanenRac/EH3D-DRILLPRO.git 9995f6793cd8e8718d6694babb584fb13cbdd432 && git -C ../EH3D-DRILLPRO checkout -q FETCH_HEAD
-          git init -q ../EH3D-ROUTEPRO && git -C ../EH3D-ROUTEPRO fetch -q --depth 1 https://github.com/JuanenRac/EH3D-ROUTEPRO.git e057ee4718d9276c5054c1c534dca80224230bde && git -C ../EH3D-ROUTEPRO checkout -q FETCH_HEAD
-          git init -q ../EH3D-CORE-LIBS && git -C ../EH3D-CORE-LIBS fetch -q --depth 1 https://github.com/JuanenRac/EH3D-CORE-LIBS.git adc2390f4c48f46e663d757968d1a5fb58c4707f && git -C ../EH3D-CORE-LIBS checkout -q FETCH_HEAD
+          git init -q ../EH3D-COMMON && git -C ../EH3D-COMMON fetch -q --depth 1 https://github.com/JuanenRac/EH3D-COMMON.git e57608728f8c26b79ee2716c5e1a94210c6f64e8 && git -C ../EH3D-COMMON checkout -q FETCH_HEAD
+          git init -q ../EH3D-DRILLPRO && git -C ../EH3D-DRILLPRO fetch -q --depth 1 https://github.com/JuanenRac/EH3D-DRILLPRO.git edbc409bd789b99d6ebde7423fa5a915b365ebca && git -C ../EH3D-DRILLPRO checkout -q FETCH_HEAD
+          git init -q ../EH3D-ROUTEPRO && git -C ../EH3D-ROUTEPRO fetch -q --depth 1 https://github.com/JuanenRac/EH3D-ROUTEPRO.git b76d50846eac25c177b88667832da70d22a343d0 && git -C ../EH3D-ROUTEPRO checkout -q FETCH_HEAD
+          git init -q ../EH3D-CORE-LIBS && git -C ../EH3D-CORE-LIBS fetch -q --depth 1 https://github.com/JuanenRac/EH3D-CORE-LIBS.git ad0fcc6dfad77c992223a412d0430748199ac2dd && git -C ../EH3D-CORE-LIBS checkout -q FETCH_HEAD
       - name: Rust toolchain
         shell: bash
         run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
