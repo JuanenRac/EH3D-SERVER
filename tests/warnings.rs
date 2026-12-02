@@ -40,7 +40,8 @@ fn used() -> BTreeSet<String> {
         }
     }
     let view = text.split("fn warning_view").nth(1).unwrap();
-    let view = view.split("\n}\n").next().unwrap();
+    // up to the next function, which is `rack_warning` (line ends of a Windows checkout do not matter)
+    let view = view.split("fn rack_warning").next().unwrap();
     for (i, _) in view.match_indices('(') {
         if let Some(code) = literal(&view[i + 1..]) {
             found.insert(code);
