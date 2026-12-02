@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.3.2] - Warnings when paths are not compensated, limits that can only be tightened and a unit that can write its settings
+
 - **The CI checks the sibling repositories out at their current versions:** the workflows pin the shared code, the drilling and routing programs and the shared libraries to their latest commits and released tags, so the tests here run against the code that those repositories carry today.
 - **A routing job that asks to compensate paths on a machine with no cutter now says that nothing was moved (changes what a client sees; no change in what is cut):** with `compensate_paths: true` and no cutter declared for the pens of the job, the paths were taken as sent and the view said nothing, so a client could think they had been compensated. The view now has the warning `compensate_without_cutter`; the paths, `cutter_applied` (still absent) and what is cut stay as they were. The warnings of a view have a catalog with their sentence in the eight languages, `docs/warning-codes.json` (written by `EH3D_WRITE_EXAMPLES=1 cargo test --test warnings`), and a test that fails when the plan gives a warning that is not in it.
 - **A stop that latches a CNC machine can no longer slip between the look at the latch and a start or a jog (safety; simulator only):** the start of a job and the move of a jog looked at the latch and then acted without holding the state of the machine, so an emergency stop that came in between left a job running, or a head moved, on a machine that was latched. The latch is now looked at under the same hold that starts the job or moves the head. No change when the stop comes before or after.
