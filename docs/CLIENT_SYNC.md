@@ -51,6 +51,11 @@ How a key is written is in its `write`:
   after a restart (`apply: "restart"`). The answer has `from`, `to`, `changed` and `restart_required`; `GET /settings/contract` has in `pending_restart` the keys whose value in the file is not
   the running one (the values in `values` stay the running ones). A client says that a restart is needed, handles `bad_setting`, `setting_not_writable`, `settings_file` and
   `settings_write_off` (four new codes, each needs its sentence in the eight languages) and does not offer to change the key when `values.settings_write` is `false`.
+  `write.mode` says how: `any` (any value in the range of the key) or `tighten_only` (a limit that a client may only make stricter: with `write.stricter = "lower"`, a value higher than
+  the one in force is refused with `422 setting_not_stricter`). The value in force is the lower of what `server.cfg` says (it may wait in `pending_restart`) and what the server runs
+  with, so a client offers for such a key only values from the minimum of its range up to the lower of those two, and sends nothing higher: a limit cannot be raised in two steps
+  either. The refusal has its sentence in the eight languages in `write.api.tighten.message` of the contract (`{key}`, `{current}` and `{wanted}` are replaced by the client);
+  a client that has its own catalog of sentences adds `setting_not_stricter` to it. Raising a limit is done in `server.cfg`; the client says so.
 * `write.via = "file"`: the key is set in `server.cfg` and read when the server starts; there is no route. The contract lists it so that a client shows its value and says where it
   is set. A `PUT /auth/policy` that names it is refused with `bad_policy` and says so.
 

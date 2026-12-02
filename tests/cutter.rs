@@ -260,3 +260,143 @@ async fn a_ready_job_whose_way_changed_shows_the_new_one_and_does_not_start() {
     let (status, answer) = call(&s, Method::POST, &start, Some(&token), None).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
 }
+
+fn drawn_square() -> Value {
+    json!({"kind": "route", "tools": tools(), "paths": [{"pen": 1, "points_mm": [[10, 10], [50, 10], [50, 50], [10, 50], [10, 10]]}]})
+}
+
+#[tokio::test]
+async fn paths_that_are_sent_are_not_compensated_when_the_machine_declares_no_cutter_not_even_when_asked(
+) {
+    let s = server("cutter-paths-no-cutter");
+    let token = admin(&s).await;
+    machine(&s, &token, "m", "dry_run = warn\n").await;
+    machine(&s, &token, "z", "dry_run = warn\ncutter_mm = 0\n").await;
+    for id in ["m", "z"] {
+        for ask in [None, Some(false), Some(true)] {
+            let mut body = drawn_square();
+            if let Some(ask) = ask {
+                body["compensate_paths"] = json!(ask);
+            }
+            let (status, view) = preview(&s, &token, id, body.clone()).await;
+            assert_eq!(status, StatusCode::OK, "{id} {ask:?}: {view}");
+            // the way is the one sent, to the point, and nothing says it was moved
+            near(bounds(&view, 0), [10.0, 10.0, 50.0, 50.0]);
+            assert!(view.get("cutter_applied").is_none(), "{id} {ask:?}: {view}");
+            assert!(!warned(&view, "cutter_paths_as_sent"), "{id} {ask:?}");
+            let (status, job) = call(
+                &s,
+                Method::POST,
+                &format!("/api/v1/machines/{id}/jobs"),
+                Some(&token),
+                Some(body.clone()),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{id} {ask:?}: {job}");
+            near(bounds(&job["view"], 0), [10.0, 10.0, 50.0, 50.0]);
+            assert!(job.get("cutter_applied").is_none(), "{id} {ask:?}: {job}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn paths_that_are_sent_are_compensated_only_when_the_request_asks_and_the_job_keeps_what_it_showed(
+) {
+    let s = server("cutter-paths-asked");
+    let token = admin(&s).await;
+    for id in ["a", "b", "c"] {
+        machine(&s, &token, id, "dry_run = warn\ncutter_mm = 2\n").await;
+    }
+    // not asked, or asked not to: as sent, the job says so and starts as it was shown (one machine for each, so that none waits for another)
+    for (id, ask) in [("a", None), ("b", Some(false))] {
+        let mut body = drawn_square();
+        if let Some(ask) = ask {
+            body["compensate_paths"] = json!(ask);
+        }
+        let (status, job) = call(
+            &s,
+            Method::POST,
+            &format!("/api/v1/machines/{id}/jobs"),
+            Some(&token),
+            Some(body.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{ask:?}: {job}");
+        assert_eq!(job["cutter_applied"], false, "{ask:?}");
+        near(bounds(&job["view"], 0), [10.0, 10.0, 50.0, 50.0]);
+        assert!(
+            warned(&job["view"], "cutter_paths_as_sent"),
+            "{ask:?}: {job}"
+        );
+        let id = job["id"].as_str().unwrap().to_string();
+        let (status, answer) = call(
+            &s,
+            Method::POST,
+            &format!("/api/v1/jobs/{id}/start"),
+            Some(&token),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{ask:?}: {answer}");
+    }
+    // asked: moved by the radius, and it says so
+    let mut asked = drawn_square();
+    asked["compensate_paths"] = json!(true);
+    let (status, job) = call(
+        &s,
+        Method::POST,
+        "/api/v1/machines/c/jobs",
+        Some(&token),
+        Some(asked),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{job}");
+    assert_eq!(job["cutter_applied"], true);
+    near(bounds(&job["view"], 0), [9.0, 9.0, 51.0, 51.0]);
+    assert!(!warned(&job["view"], "cutter_paths_as_sent"));
+}
+
+#[tokio::test]
+async fn a_cutter_declared_after_paths_were_sent_does_not_move_them() {
+    let s = server("cutter-paths-later");
+    let token = admin(&s).await;
+    machine(&s, &token, "m", "dry_run = warn\n").await;
+    let (status, job) = call(
+        &s,
+        Method::POST,
+        "/api/v1/machines/m/jobs",
+        Some(&token),
+        Some(drawn_square()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{job}");
+    let id = job["id"].as_str().unwrap().to_string();
+    let (status, body) = call(
+        &s,
+        Method::PUT,
+        "/api/v1/machines/m",
+        Some(&token),
+        Some(json!({"id": "m", "name": "m", "connection": {"kind": "demo"}, "cfg": "dry_run = warn\ncutter_mm = 2\n"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // the paths are what was sent: the job starts, and what is cut is what was shown
+    let (status, answer) = call(
+        &s,
+        Method::POST,
+        &format!("/api/v1/jobs/{id}/start"),
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let (_, shown) = call(
+        &s,
+        Method::GET,
+        &format!("/api/v1/jobs/{id}"),
+        Some(&token),
+        None,
+    )
+    .await;
+    near(bounds(&shown["view"], 0), [10.0, 10.0, 50.0, 50.0]);
+}

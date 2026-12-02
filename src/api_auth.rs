@@ -461,7 +461,31 @@ async fn write_setting(
         .await
         .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", ""))?;
     use crate::settings_write::WriteError;
+    // somebody tried to raise a limit: it is in the audit with what was in force and what was asked
+    if let Err(WriteError::NotStricter {
+        key,
+        current,
+        wanted,
+    }) = &outcome
+    {
+        let (current, wanted) = (current.to_string(), wanted.to_string());
+        crate::api::note(
+            &s,
+            "setting_refused",
+            &who,
+            &[("key", key), ("in_force", &current), ("asked", &wanted)],
+        );
+    }
     let written = outcome.map_err(|e| match e {
+        WriteError::NotStricter {
+            key,
+            current,
+            wanted,
+        } => ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "setting_not_stricter",
+            format!("{key} is {current} and a client can only make a limit stricter, that is lower; {wanted} is higher (to raise it, edit server.cfg)"),
+        ),
         WriteError::Off => ApiError::new(
             StatusCode::NOT_IMPLEMENTED,
             "settings_write_off",

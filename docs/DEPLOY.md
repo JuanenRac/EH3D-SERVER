@@ -61,18 +61,24 @@ sudo install deploy/eh3d-server.service /etc/systemd/system/
 sudo systemctl enable --now eh3d-server
 ```
 
-The unit stops the running jobs when the service stops (`systemctl stop` sends SIGTERM and the server stops the machines first, as it does on Ctrl-C; it has 15 seconds), restarts the server if it dies, and keeps it from writing anywhere but its data folder and the folder of the updates. It is also hardened: the files it writes can be read by its user only (`UMask=0077`), it belongs to the group `dialout` so it can open the serial ports of GRBL controllers, it cannot see the home folders, change the kernel, take new privileges or open sockets other than IP and unix ones. `PrivateDevices` is left off on purpose, because a controller on `/dev/ttyUSB0` is a device. If your system has no group `dialout`, change `SupplementaryGroups` to the group that owns the serial ports. A panic of one thread does not leave the server half dead: a lock that the panic left poisoned is taken over again and `GET /api/v1/health` says `degraded` from then on, which is the signal to look at the journal and restart.
+The unit stops the running jobs when the service stops (`systemctl stop` sends SIGTERM and the server stops the machines first, as it does on Ctrl-C; it has 15 seconds), restarts the server if it dies, and keeps it from writing anywhere but its data folder, the folder of the updates and the folder of its settings (`/etc/eh3d-server`, so that a client can change a setting of `server.cfg`, see below). It is also hardened: the files it writes can be read by its user only (`UMask=0077`), it belongs to the group `dialout` so it can open the serial ports of GRBL controllers, it cannot see the home folders, change the kernel, take new privileges or open sockets other than IP and unix ones. `PrivateDevices` is left off on purpose, because a controller on `/dev/ttyUSB0` is a device. If your system has no group `dialout`, change `SupplementaryGroups` to the group that owns the serial ports. A panic of one thread does not leave the server half dead: a lock that the panic left poisoned is taken over again and `GET /api/v1/health` says `degraded` from then on, which is the signal to look at the journal and restart.
 
 ### Changing settings from a client
 
-`PUT /api/v1/settings/values` (`docs/API.md`) writes `server.cfg`, so the account of the server has to be able to write the file and its folder (a temporary file and the copy `server.cfg.bak` are made next to it). The unit of this repository does not allow it: `ProtectSystem=strict` keeps `/etc/eh3d-server` read only, and the route then answers `409 settings_file` and changes nothing. To allow it, add to the unit with `sudo systemctl edit eh3d-server`:
+`PUT /api/v1/settings/values` (`docs/API.md`) writes `server.cfg`, so the account of the server has to be able to write the file and its folder (a temporary file and the copy `server.cfg.bak` are made next to it). The unit of this repository allows it with `ReadWritePaths=/var/lib/eh3d-server /var/lib/eh3d-updates /etc/eh3d-server` and nothing else of the system is opened (`ProtectSystem=strict`, `ProtectHome`, `NoNewPrivileges` and the rest stay as they are). The folder and the file have to belong to the account of the server, as the commands above make them (`install -d -o eh3d ...` and `install -m 600 -o eh3d server.cfg ...`); a file that belongs to root is refused with `409 settings_file` and nothing is changed.
 
-```ini
-[Service]
-ReadWritePaths=/etc/eh3d-server
+A service installed with an older copy of the unit (one that has `ReadWritePaths` without `/etc/eh3d-server`) is brought up to date with:
+
+```bash
+sudo install deploy/eh3d-server.service /etc/systemd/system/
+sudo chown eh3d /etc/eh3d-server /etc/eh3d-server/server.cfg
+sudo systemctl daemon-reload
+sudo systemctl restart eh3d-server
 ```
 
-and `sudo systemctl restart eh3d-server`. This lets the process of the server rewrite its own settings, so do it only if you want the clients to change them; `settings_write = false` keeps the route off. A change takes effect at the next restart of the service.
+If you want to keep the old unit as it is, the same thing is a drop-in made with `sudo systemctl edit eh3d-server`: a line `ReadWritePaths=/etc/eh3d-server` under `[Service]` adds the folder to the ones the unit has. This lets the process of the server rewrite its own settings, so keep `settings_write = false` in `server.cfg` if you do not want the clients to change them (the route then answers `501 settings_write_off`). A change takes effect at the next restart of the service.
+
+A client can change only a few settings: the harmless ones, and the limits, only to a stricter value (a lower ceiling than the one in force; a looser one is refused with `422 setting_not_stricter`). Loosening a limit is done by hand in `server.cfg`, as before.
 
 ## HTTPS
 

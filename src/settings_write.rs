@@ -1,9 +1,15 @@
 //! The settings of `server.cfg` that an administrator may change from a client (`PUT /api/v1/settings/values`), and the writing of the file.
 //!
-//! Which key may be written is a list of what is ALLOWED ([`WRITABLE`]); every other key is in [`FILE_ONLY`] or changes through the security page
-//! ([`crate::policy::KEYS`]). A key of the server that is in none of the three fails the tests and cannot be written. Everything about the network, listening,
-//! TLS, keys, paths of files, users, programs that the server runs and security stays in the file, and so does whatever can loosen a protection: a confirmation,
-//! a limit, a ceiling, a wait before a machine is stopped.
+//! Which key may be written is a list of what is ALLOWED ([`WRITABLE`], any value in range, and [`TIGHTEN_ONLY`], the limits, only to a stricter value); every
+//! other key is in [`FILE_ONLY`] or changes through the security page ([`crate::policy::KEYS`]). A key of the server that is in none of the four fails the
+//! tests and cannot be written. Everything about the network, listening, TLS, keys, paths of files, users, programs that the server runs and security stays in
+//! the file, and so does whatever can loosen a protection: a confirmation, a wait before a machine is stopped, and a limit or a ceiling that is not in the list of
+//! those a client may lower.
+//!
+//! A limit of [`TIGHTEN_ONLY`] is a ceiling whose lower value is the stricter one. A client may set it to the value in force or to a lower one; a higher one is
+//! refused ([`WriteError::NotStricter`]), whatever the file or a restart say. "In force" is the lower of what the file says and what the server runs with, so a
+//! value that waits for a restart cannot be loosened by a second request, nor can a limit be raised past what the running server holds. To raise a limit the
+//! owner edits `server.cfg` by hand.
 //!
 //! The file is changed line by line: comments, order and line ends stay as they were. The new text is read with the same reader as at the start
 //! ([`crate::config::parse`]) before it takes the place of the old one, all at once, and the old one is kept as `<name>.bak`. The server reads the file when it
@@ -28,6 +34,42 @@ pub const WRITABLE: &[&str] = &[
     "printer_poll_s",
     // a service of the server that touches no machine
     "tasks_enabled",
+];
+
+/// The limits a client may change, and only to a stricter value: each is a ceiling (a size, a count, a time or a number of runs) whose LOWER value is the
+/// stricter one, and none of them gives 0 a meaning such as "no limit". Adding one here is a decision: a lower value must never be able to open anything.
+pub const TIGHTEN_ONLY: &[&str] = &[
+    // the size of what is sent to the server
+    "max_body_mb",
+    "max_upload_mb",
+    "artifact_store_gb",
+    "catalog_max_mb",
+    "catalog_max_items",
+    "catalog_page_max",
+    "project_max_file_mb",
+    "project_max_mb",
+    "project_max_files",
+    "project_max_projects",
+    "uploads_per_user",
+    // what the slicer and the program of the design run may use
+    "slice_timeout_s",
+    "slice_max_mb",
+    "slice_max_layers",
+    "slice_max_gcode_mb",
+    "design_timeout_s",
+    "design_max_output_kb",
+    "design_max_parallel",
+    // the computing tasks and the queue of the machines
+    "max_tasks",
+    "max_concurrent_tasks",
+    "task_timeout_s",
+    "tasks_per_user",
+    "task_params_kb",
+    "work_queue_max",
+    // how many things the server is asked to watch or serve at once
+    "printers_max",
+    "pnp_nodes_max",
+    "events_clients_max",
 ];
 
 /// The keys that stay in `server.cfg` only (the ones of the security page are in [`crate::policy::KEYS`]).
@@ -82,45 +124,18 @@ pub const FILE_ONLY: &[&str] = &[
     "pnp_node_poll_s",
     "pnp_node_silence_s",
     "pnp_node_timeout_s",
-    // limits, ceilings and what protects data
-    "max_body_mb",
-    "printers_max",
+    // limits and times where a lower value is not simply a stricter one (0 or a short time can mean "keep nothing" or "cut it off"), and what protects data
     "printer_stale_s",
     "printer_timeout_s",
-    "pnp_nodes_max",
-    "slice_timeout_s",
-    "slice_max_mb",
-    "slice_max_layers",
-    "slice_max_gcode_mb",
     "tasks_selftest",
-    "max_tasks",
-    "max_concurrent_tasks",
-    "task_timeout_s",
-    "tasks_per_user",
-    "task_params_kb",
     "idempotency_ttl_s",
-    "artifact_store_gb",
-    "max_upload_mb",
     "upload_ttl_s",
-    "uploads_per_user",
     "artifact_unreferenced_days",
-    "project_max_file_mb",
-    "project_max_mb",
-    "project_max_files",
-    "project_max_projects",
     "project_versions_kept",
     "project_lock_ttl_s",
     "project_require_if_match",
-    "catalog_max_mb",
-    "catalog_max_items",
-    "catalog_page_max",
     "events_idle_s",
-    "events_clients_max",
     "events_queue",
-    "work_queue_max",
-    "design_timeout_s",
-    "design_max_output_kb",
-    "design_max_parallel",
 ];
 
 /// Why a setting was not written.
@@ -132,6 +147,13 @@ pub enum WriteError {
     NotWritable(String),
     /// The key is not a setting, or the value does not fit it.
     Bad(String),
+    /// The key is a limit a client may only make stricter and the value asked is looser than the one in force.
+    NotStricter {
+        key: String,
+        /// The value in force: the lower of the file and the running server.
+        current: u64,
+        wanted: u64,
+    },
     /// The file of the settings cannot be read, does not read as it stands, or cannot be written.
     File(String),
 }
@@ -210,6 +232,33 @@ pub fn set_in_text(text: &str, key: &str, value: &str) -> String {
     out
 }
 
+/// A limit of [`TIGHTEN_ONLY`] may be set to the value in force or to a lower one. The value in force is the lower of what the file says (it may wait for a
+/// restart) and what the server runs with, so a limit cannot be raised in two steps, nor past what the running server holds. Anything that is not a whole number
+/// cannot be compared and is refused.
+fn check_stricter(
+    key: &str,
+    in_file: &Value,
+    running: &Value,
+    wanted: &Value,
+) -> Result<(), WriteError> {
+    let (Some(in_file), Some(running), Some(wanted)) =
+        (in_file.as_u64(), running.as_u64(), wanted.as_u64())
+    else {
+        return Err(WriteError::Bad(format!(
+            "{key} must be a whole number to be made stricter"
+        )));
+    };
+    let current = in_file.min(running);
+    if wanted > current {
+        return Err(WriteError::NotStricter {
+            key: key.to_string(),
+            current,
+            wanted,
+        });
+    }
+    Ok(())
+}
+
 /// The text of the file; a file that is not there reads as empty (the server started from the defaults).
 fn read(path: &Path) -> Result<String, WriteError> {
     match std::fs::read_to_string(path) {
@@ -232,7 +281,8 @@ pub fn write(
     if !running.settings_write {
         return Err(WriteError::Off);
     }
-    if !WRITABLE.contains(&key) {
+    let tighten_only = TIGHTEN_ONLY.contains(&key);
+    if !WRITABLE.contains(&key) && !tighten_only {
         return Err(
             if FILE_ONLY.contains(&key) || crate::policy::KEYS.contains(&key) {
                 WriteError::NotWritable(key.to_string())
@@ -269,6 +319,10 @@ pub fn write(
         WriteError::Bad(why.to_string())
     })?;
     let (from, to) = (value_of(&before, key), value_of(&after, key));
+    if tighten_only {
+        // after the check of the range, so that a value out of it is `bad_setting` and not "looser"
+        check_stricter(key, &from, &value_of(running, key), &to)?;
+    }
     let changed = from != to;
     if changed {
         let permissions = std::fs::metadata(&path).ok().map(|m| m.permissions());
@@ -301,7 +355,7 @@ pub fn write(
 pub fn pending(path: &Path, running: &ServerConfig) -> Value {
     let mut out = Map::new();
     if let Ok(file) = read(path).and_then(|t| config::parse(&t).map_err(WriteError::File)) {
-        for key in WRITABLE {
+        for key in WRITABLE.iter().chain(TIGHTEN_ONLY) {
             let value = value_of(&file, key);
             if value != value_of(running, key) {
                 out.insert((*key).to_string(), value);
@@ -323,16 +377,16 @@ mod tests {
             .map(|e| e["key"].as_str().unwrap())
             .collect();
         for key in &keys {
-            let places = [WRITABLE, FILE_ONLY, policy::KEYS]
+            let places = [WRITABLE, TIGHTEN_ONLY, FILE_ONLY, policy::KEYS]
                 .iter()
                 .map(|list| list.iter().filter(|k| *k == key).count())
                 .sum::<usize>();
             assert_eq!(
                 places, 1,
-                "{key} must be in exactly one of settings_write::WRITABLE (only if it cannot loosen any protection), settings_write::FILE_ONLY or policy::KEYS"
+                "{key} must be in exactly one of settings_write::WRITABLE (only if it cannot loosen any protection), settings_write::TIGHTEN_ONLY (a limit whose lower value is the stricter), settings_write::FILE_ONLY or policy::KEYS"
             );
         }
-        for key in WRITABLE.iter().chain(FILE_ONLY) {
+        for key in WRITABLE.iter().chain(TIGHTEN_ONLY).chain(FILE_ONLY) {
             assert!(keys.contains(key), "{key} is not a setting of the server");
         }
     }
@@ -362,6 +416,93 @@ mod tests {
                 "{key}"
             );
         }
+    }
+
+    #[test]
+    fn a_limit_a_client_may_lower_is_a_ceiling_whose_lower_value_is_stricter() {
+        for key in TIGHTEN_ONLY {
+            let e = settings::entry(key).unwrap();
+            // only a ceiling that is a whole number; a setting where 0 means "no limit" or "keep nothing" cannot be lowered safely
+            assert_eq!(e["type"], "integer", "{key}");
+            assert_eq!(e["risk"], "capacity", "{key}");
+            assert!(e["min"].as_u64().unwrap() >= 1, "{key}");
+            assert_eq!(e["secret"], false, "{key}");
+            assert_eq!(e["write"]["via"], "api", "{key}");
+            assert_eq!(e["write"]["mode"], "tighten_only", "{key}");
+            assert_eq!(e["write"]["stricter"], "lower", "{key}");
+            assert_eq!(e["role"], "admin", "{key}");
+            assert_eq!(e["apply"], "restart", "{key}");
+        }
+        for key in WRITABLE {
+            assert_eq!(
+                settings::entry(key).unwrap()["write"]["mode"],
+                "any",
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_value_that_is_not_higher_than_the_one_in_force_is_stricter() {
+        let n = |v: u64| json!(v);
+        // in force is the lower of the file and the running server
+        assert!(check_stricter("max_tasks", &n(100), &n(100), &n(50)).is_ok());
+        assert!(check_stricter("max_tasks", &n(100), &n(100), &n(100)).is_ok());
+        assert_eq!(
+            check_stricter("max_tasks", &n(100), &n(100), &n(101)),
+            Err(WriteError::NotStricter {
+                key: "max_tasks".into(),
+                current: 100,
+                wanted: 101
+            })
+        );
+        // a value that waits for a restart cannot be raised in a second step
+        assert!(check_stricter("max_tasks", &n(50), &n(100), &n(60)).is_err());
+        // a file edited by hand to something looser than the running server cannot be used to go past the running one
+        assert!(check_stricter("max_tasks", &n(300), &n(100), &n(200)).is_err());
+        assert!(check_stricter("max_tasks", &n(300), &n(100), &n(100)).is_ok());
+        // what cannot be compared is refused, not let through
+        assert!(matches!(
+            check_stricter("max_tasks", &json!(null), &n(100), &n(1)),
+            Err(WriteError::Bad(_))
+        ));
+        assert!(matches!(
+            check_stricter("max_tasks", &n(100), &n(100), &json!("1")),
+            Err(WriteError::Bad(_))
+        ));
+    }
+
+    #[test]
+    fn the_whole_write_lowers_a_limit_and_refuses_to_raise_it() {
+        let dir = std::env::temp_dir().join(format!("eh3d-tighten-unit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("server.cfg");
+        std::fs::write(&path, "# mine\nmax_tasks = 80\n").unwrap();
+        let running = config::parse("max_tasks = 80\n").unwrap();
+        let w = write(&path, &running, "max_tasks", &json!(40)).unwrap();
+        assert_eq!((w.from, w.to, w.changed), (json!(80), json!(40), true));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "# mine\nmax_tasks = 40\n"
+        );
+        // 60 is below what the running server holds and above what the file waits with: refused, and the file stays
+        let refused = write(&path, &running, "max_tasks", &json!(60));
+        assert_eq!(
+            refused,
+            Err(WriteError::NotStricter {
+                key: "max_tasks".into(),
+                current: 40,
+                wanted: 60
+            })
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "# mine\nmax_tasks = 40\n"
+        );
+        // the value in force is accepted again and writes nothing
+        let w = write(&path, &running, "max_tasks", &json!(40)).unwrap();
+        assert!(!w.changed);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

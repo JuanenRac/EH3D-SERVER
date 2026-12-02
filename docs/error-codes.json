@@ -630,6 +630,11 @@
     "status": 409
   },
   {
+    "code": "setting_not_stricter",
+    "description": "This setting is a limit that a client may only make stricter (lower), and the value asked is higher than the one in force; raise it in server.cfg.",
+    "status": 422
+  },
+  {
     "code": "setting_not_writable",
     "description": "This setting is changed only in server.cfg or on the security page, not by the settings route.",
     "status": 422

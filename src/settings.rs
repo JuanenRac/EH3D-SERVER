@@ -414,7 +414,10 @@ mod tests {
         }
         for e in entries() {
             let key = e["key"].as_str().unwrap();
-            if !policy::KEYS.contains(&key) && !crate::settings_write::WRITABLE.contains(&key) {
+            if !policy::KEYS.contains(&key)
+                && !crate::settings_write::WRITABLE.contains(&key)
+                && !crate::settings_write::TIGHTEN_ONLY.contains(&key)
+            {
                 assert_eq!(e["write"]["via"], "file", "{key}");
                 assert!(
                     e["write"]["method"].is_null() && e["role"].is_null(),
