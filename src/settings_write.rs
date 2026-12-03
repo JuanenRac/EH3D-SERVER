@@ -69,6 +69,7 @@ pub const TIGHTEN_ONLY: &[&str] = &[
     // how many things the server is asked to watch or serve at once
     "printers_max",
     "pnp_nodes_max",
+    "bambu_read_max_message_kb",
     "events_clients_max",
 ];
 
@@ -127,6 +128,8 @@ pub const FILE_ONLY: &[&str] = &[
     // limits and times where a lower value is not simply a stricter one (0 or a short time can mean "keep nothing" or "cut it off"), and what protects data
     "printer_stale_s",
     "printer_timeout_s",
+    // the least seconds between two readings of a Bambu printer: a HIGHER value is the stricter one, so a client does not write it
+    "bambu_read_min_interval_s",
     "tasks_selftest",
     "idempotency_ttl_s",
     "upload_ttl_s",

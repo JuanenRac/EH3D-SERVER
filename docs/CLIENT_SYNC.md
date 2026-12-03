@@ -36,7 +36,7 @@ A client that edits machines offers the member `tool_head` (`laser`, `spindle` o
 
 ## The contract of the settings
 
-`docs/settings-contract.json` lists every key of `server.cfg` (111 today): its group, type (`boolean`, `integer`, `string`, `list`), range, default and unit, whether a change is in
+`docs/settings-contract.json` lists every key of `server.cfg` (114 today): its group, type (`boolean`, `integer`, `string`, `list`), range, default and unit, whether a change is in
 force at once (`apply: "now"`) or read when the server starts (`apply: "restart"`), the route that writes it, the role and scope it needs, whether it is a secret, the kind of
 risk (`none`, `security`, `exposure`, `capacity`, `machine`, `data`) and three texts in each of the eight languages (en, es, de, fr, it, ja, zh and pt of Portugal): the `label`,
 a short `help` and the `warning` (how a change is applied and what it risks). The same document, with the value in force of every key that is not a secret in `values` and the
@@ -125,6 +125,17 @@ the whole set of overrides of a job (`on_excess`, `max_overrides`), each with it
 * shows what the rules would refuse before it sends (power above the layer or the machine, speed under the layer or over the machine, passes over the machine, a layer the job does not have, an unknown object), and sends the overrides to `POST /work/machines/{id}/laser/objects/check`, whose `422 bad_objects` has the code first in its detail and names the object;
 * only hardens the limits: `max_overrides` is lowered, never raised past 1000, `on_excess` is `reject` unless `limits.on_excess` of the list says `clamp` too;
 * says that nothing was applied: the answer has `applied: false` and `forwarded: false` (the server does not apply the overrides to a vector job yet, and a vector request that carries `overrides` is refused).
+
+### What the clients take from the machines that read a Bambu Lab printer
+
+Three keys are new in the contract: `bambu_read_enabled` (a switch of the security page, `write.via = "policy"`, off by default, `risk: exposure`), `bambu_read_min_interval_s` (`write.via = "file"`: a higher value is the stricter one, so no client writes it) and `bambu_read_max_message_kb` (`write.mode = tighten_only`, `stricter: lower`); they are in the group `printer_status`. A client copies the new `docs/settings-contract.json` and `docs/error-codes.json` (four new codes: `bambu_off`, `bambu_read_only`, `bambu_network_pending` and `bambu_source`, each with its sentence in the eight languages), regenerates its client of `docs/openapi.json` (one new route, `GET /work/machines/{id}/state`, and the plugin `bambu`) and then:
+
+* shows the switch `bambu_read_enabled` with the other switches of the security page of Studio and of the clients, and the keys `bambu_read_min_interval_s` and `bambu_read_max_message_kb` with the settings of their group; a machine of the plugin `bambu` also has its own `enabled` (in its settings, off by default), so a screen offers it only while the switch of the server is on and says which of the two is off when the state answers `409 bambu_off`;
+* reads the state with `GET /work/machines/{id}/state` (viewer, `machines:view`) and does not poll faster than `next_read_in_s` says: a reading before the interval is over answers `fresh: false` with the state it already had; the document `state` (`eh3d.bambu.state/1`) has `null` for what the printer did not say, which a screen shows as unknown and never as zero;
+* shows `evidence` (`simulator` or `capture`: nothing has run against a real printer) and `health` (`ok`, `ended`, `no_report`, `source_error`) next to the state, and the `alerts` with their code and severity;
+* offers no control for these machines: `capabilities.writes` is `none`, there is no job, and a job or an order sent to one is `405 bambu_read_only`; an operation that does not exist for them is `501 not_supported`;
+* never asks for, shows or stores an address, a serial number or an access code of a printer: they are not settings of a machine and no answer has them (`detail.access.configured` says only whether the computer of the server has them);
+* only hardens the limits: the size of a message can be lowered, never raised, and the interval of a machine can only be longer than the one of the server.
 
 ## The rule for the server
 

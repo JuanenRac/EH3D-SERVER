@@ -67,6 +67,15 @@ printers_max = 8
 printer_poll_s = 5
 printer_stale_s = 90
 printer_timeout_s = 5
+# ---- the machines of the plugin bambu: the state of a Bambu Lab printer, READ ONLY (docs/MACHINE_PLUGINS.md)
+# Let those machines read the state of their printer and show it (GET /api/v1/work/machines/:id/state). They never send the printer an order: no print, no move, no heat, no light. Off by
+# default: with it off the route answers 409 and nothing is read. A switch of the security page of Studio that takes effect at once; each machine also has its own enabled setting, off by default.
+# The address, the serial number and the access code of a printer are never put here: they are read from the file that the environment variable EH3D_BAMBU_PRINTERS_FILE names.
+bambu_read_enabled = false
+# The least seconds between two readings of the source of a machine (1 to 3600): a machine can ask for more, never for less.
+bambu_read_min_interval_s = 5
+# The largest message of the report of a printer that is read, in kilobytes (1 to 1024): a machine can ask for less, never for more, and a client can only lower it.
+bambu_read_max_message_kb = 256
 # ---- the nodes of the pick-and-place machines (feeders and heads), docs/MACHINE_PLUGINS.md
 # Let the server keep a list of the nodes, ask them for their status and show it in /api/v1/pnp/nodes and in the fleet. Off: the routes answer 501 and no connection to a node is opened.
 pnp_nodes_enabled = false

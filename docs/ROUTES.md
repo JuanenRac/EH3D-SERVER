@@ -178,6 +178,7 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/work/machines/:id/layer` | GET | viewer + `machines:view` | The layer a 3D printer is at |
 | `/api/v1/work/machines/:id/position` | GET | viewer + `machines:view` | Where a CNC machine is |
 | `/api/v1/work/machines/:id/release` | POST | admin + `machines:manage` | Release the latch of an emergency stop of a CNC machine or a 3D printer |
+| `/api/v1/work/machines/:id/state` | GET | viewer + `machines:view` | The state of a Bambu Lab printer, read only |
 | `/api/v1/work/machines/:id/temperatures` | GET | viewer + `machines:view` | The heaters of a 3D printer |
 | `/api/v1/work/machines/:id/temperatures` | PUT | operator + `jobs:start` | Set the target of a heater of a 3D printer |
 | `/api/v1/work/machines/:id/tools` | GET | viewer + `machines:view` | What a CAM worker has built in |

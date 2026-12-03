@@ -8756,6 +8756,7 @@ paths:
         - bad_plugin_request
         - bad_request
         - bad_rules
+        - bambu_read_only
         - enclosure_open
         - focus_not_checked
         - forbidden
@@ -8837,6 +8838,15 @@ paths:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
                 error: unknown_machine
+                detail: ""
+        "405":
+          description: "Refused with `bambu_read_only`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bambu_read_only
                 detail: ""
         "409":
           description: "Refused with `air_assist_off`, `enclosure_open`, `focus_not_checked`, `laser_estop_latched`, `machine_alarm`, `pnp_feeder_short`, `printer_latched`."
@@ -11158,6 +11168,91 @@ paths:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
                 error: printer_disconnected
+                detail: ""
+  "/work/machines/{id}/state":
+    get:
+      operationId: get_work_machines_id_state
+      tags:
+        - work
+      summary: "The state of a Bambu Lab printer, read only"
+      description: "Only for a machine of the `bambu` plugin, which only reads: it takes no job and sends the printer nothing (`capabilities.writes` is `none`; an operation that would write is `405 bambu_read_only`). The answer has the normalized `state` (`eh3d.bambu.state/1`: what the printer is doing, its heaters, the job, the fans, the lights, the AMS and the alerts; what the printer did not say is `null`), `evidence` (`simulator` for a simulated print, `capture` for a file that was saved; nothing has run against a real printer), `source`, `health` (`ok`, `ended`, `no_report` or `source_error`), `fresh` (false when the interval between two readings is not over and the state is the one the machine already had), `next_read_in_s`, `age_s` and `read` (messages read, reports, messages that failed with their stable words, fields dropped). It is `409 bambu_off` while the switch `bambu_read_enabled` of the security page or the setting `enabled` of the machine is off, `501 bambu_network_pending` for the source `network` (the real link is not built) and `502 bambu_source` when a capture cannot be opened. The address, the serial number and the access code of a printer are never in an answer. Role viewer or higher. Scope `machines:view` if the token is limited by scopes."
+      x-role: viewer
+      x-scope: "machines:view"
+      x-error-codes:
+        - bambu_network_pending
+        - bambu_off
+        - bambu_source
+        - forbidden_scope
+        - not_supported
+        - unauthorized
+        - unknown_machine
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says)."
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/MachineOperation"
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `forbidden_scope`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: forbidden_scope
+                detail: ""
+        "404":
+          description: "Refused with `unknown_machine`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unknown_machine
+                detail: ""
+        "409":
+          description: "Refused with `bambu_off`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bambu_off
+                detail: ""
+        "501":
+          description: "Refused with `bambu_network_pending`, `not_supported`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bambu_network_pending
+                detail: ""
+        "502":
+          description: "Refused with `bambu_source`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bambu_source
                 detail: ""
   "/work/farm/jobs":
     post:

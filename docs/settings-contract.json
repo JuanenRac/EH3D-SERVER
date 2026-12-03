@@ -3778,6 +3778,166 @@
       }
     },
     {
+      "key": "bambu_read_enabled",
+      "group": "printer_status",
+      "type": "boolean",
+      "default": false,
+      "apply": "now",
+      "write": {
+        "via": "policy",
+        "method": "PUT",
+        "path": "/api/v1/auth/policy",
+        "body": {
+          "key": "bambu_read_enabled",
+          "value": "<value>",
+          "confirm_weak": "<true when the new value is looser than recommended>"
+        }
+      },
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": true,
+      "secret": false,
+      "risk": "exposure",
+      "label": {
+        "en": "Read Bambu printers",
+        "es": "Leer impresoras Bambu",
+        "de": "Bambu-Drucker lesen",
+        "fr": "Lire les imprimantes Bambu",
+        "it": "Leggere le stampanti Bambu",
+        "ja": "Bambu プリンターの読み取り",
+        "zh": "读取 Bambu 打印机",
+        "pt": "Ler impressoras Bambu"
+      },
+      "help": {
+        "en": "Let the machines of the plugin bambu read the state of a Bambu Lab printer, never write to it; off: the route of the state answers 409 and nothing is read.",
+        "es": "Permite que las máquinas del plugin bambu lean el estado de una impresora Bambu Lab, sin escribirle nunca; apagado: la ruta del estado responde 409 y no se lee nada.",
+        "de": "Erlaubt den Maschinen des Plugins bambu, den Zustand eines Bambu-Lab-Druckers zu lesen, ohne je etwas zu schreiben; aus: die Zustandsroute antwortet mit 409 und es wird nichts gelesen.",
+        "fr": "Permet aux machines du plugin bambu de lire l'état d'une imprimante Bambu Lab, sans jamais lui écrire ; désactivé : la route de l'état répond 409 et rien n'est lu.",
+        "it": "Permette alle macchine del plugin bambu di leggere lo stato di una stampante Bambu Lab, senza mai scriverle; spento: la route dello stato risponde 409 e non si legge nulla.",
+        "ja": "bambu プラグインのマシンが Bambu Lab プリンターの状態を読み取ることを許可します。書き込みは一切しません。オフなら状態のルートは 409 を返し、何も読み取りません。",
+        "zh": "允许 bambu 插件的机床读取 Bambu Lab 打印机的状态，从不向其写入；关闭则状态路由返回 409，且不读取任何内容。",
+        "pt": "Permite que as máquinas do plugin bambu leiam o estado de uma impressora Bambu Lab, sem nunca lhe escrever; desligado: a rota do estado responde 409 e não se lê nada."
+      },
+      "warning": {
+        "en": "Takes effect at once. Turning it on makes the server, or a feature of it, reachable from outside or lets it run a program.",
+        "es": "Se aplica al instante. Activarlo hace accesible el servidor, o una función suya, desde fuera o le permite ejecutar un programa.",
+        "de": "Wirkt sofort. Aktiviert, ist der Server oder eine Funktion von außen erreichbar oder führt ein Programm aus.",
+        "fr": "Prend effet immédiatement. Activé, il rend le serveur, ou une fonction, joignable de l'extérieur ou lui fait exécuter un programme.",
+        "it": "Ha effetto subito. Attivandolo il server, o una sua funzione, diventa raggiungibile dall'esterno o può eseguire un programma.",
+        "ja": "すぐに反映されます。有効にすると、サーバーまたはその機能が外部から到達可能になるか、プログラムを実行します。",
+        "zh": "立即生效。开启后，服务器或其某项功能可从外部访问，或会运行外部程序。",
+        "pt": "Aplica-se de imediato. Ativado, torna o servidor, ou uma função dele, acessível a partir do exterior ou deixa-o executar um programa."
+      }
+    },
+    {
+      "key": "bambu_read_min_interval_s",
+      "group": "printer_status",
+      "type": "integer",
+      "min": 1,
+      "max": 3600,
+      "default": 5,
+      "unit": "seconds",
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "none",
+      "label": {
+        "en": "Seconds between Bambu readings",
+        "es": "Segundos entre lecturas de Bambu",
+        "de": "Sekunden zwischen Bambu-Abfragen",
+        "fr": "Secondes entre deux lectures Bambu",
+        "it": "Secondi tra una lettura Bambu e l'altra",
+        "ja": "Bambu の読み取り間隔 (秒)",
+        "zh": "Bambu 读取间隔秒数",
+        "pt": "Segundos entre leituras da Bambu"
+      },
+      "help": {
+        "en": "The least seconds between two readings of the source of a Bambu machine (1 to 3600); a machine can ask for more, never for less.",
+        "es": "Los segundos mínimos entre dos lecturas de la fuente de una máquina Bambu (1 a 3600); una máquina puede pedir más, nunca menos.",
+        "de": "Die wenigsten Sekunden zwischen zwei Abfragen der Quelle einer Bambu-Maschine (1 bis 3600); eine Maschine darf mehr verlangen, nie weniger.",
+        "fr": "Le nombre minimal de secondes entre deux lectures de la source d'une machine Bambu (1 à 3600) ; une machine peut demander plus, jamais moins.",
+        "it": "I secondi minimi tra due letture della fonte di una macchina Bambu (da 1 a 3600); una macchina può chiederne di più, mai di meno.",
+        "ja": "Bambu マシンのソースを 2 回読み取る間の最小秒数です (1〜3600)。マシン側でより長くすることはできますが、短くはできません。",
+        "zh": "两次读取 Bambu 机床数据源之间的最少秒数（1 至 3600）；机床可以要求更长，不能更短。",
+        "pt": "Os segundos mínimos entre duas leituras da fonte de uma máquina Bambu (1 a 3600); uma máquina pode pedir mais, nunca menos."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor."
+      }
+    },
+    {
+      "key": "bambu_read_max_message_kb",
+      "group": "printer_status",
+      "type": "integer",
+      "min": 1,
+      "max": 1024,
+      "default": 256,
+      "unit": "kilobytes",
+      "apply": "restart",
+      "write": {
+        "via": "api",
+        "method": "PUT",
+        "path": "/api/v1/settings/values",
+        "body": {
+          "key": "bambu_read_max_message_kb",
+          "value": "<value>"
+        },
+        "file": "server.cfg",
+        "mode": "tighten_only",
+        "stricter": "lower"
+      },
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "capacity",
+      "label": {
+        "en": "Largest Bambu message (KB)",
+        "es": "Mensaje de Bambu más grande (KB)",
+        "de": "Größte Bambu-Nachricht (KB)",
+        "fr": "Plus grand message Bambu (Ko)",
+        "it": "Messaggio Bambu più grande (KB)",
+        "ja": "Bambu の最大メッセージ (KB)",
+        "zh": "Bambu 消息大小上限 (KB)",
+        "pt": "Maior mensagem da Bambu (KB)"
+      },
+      "help": {
+        "en": "The largest message of the report of a printer that is read, in kilobytes (1 to 1024); a machine can ask for less, never for more, and a client can only lower it.",
+        "es": "El mensaje más grande del informe de una impresora que se lee, en kilobytes (1 a 1024); una máquina puede pedir menos, nunca más, y un cliente solo puede bajarlo.",
+        "de": "Die größte Nachricht des Berichts eines Druckers, die gelesen wird, in Kilobyte (1 bis 1024); eine Maschine darf weniger verlangen, nie mehr, und ein Client darf den Wert nur senken.",
+        "fr": "Le plus grand message du rapport d'une imprimante qui est lu, en kilo-octets (1 à 1024) ; une machine peut demander moins, jamais plus, et un client ne peut que l'abaisser.",
+        "it": "Il messaggio più grande del rapporto di una stampante che viene letto, in kilobyte (da 1 a 1024); una macchina può chiedere meno, mai di più, e un client può solo abbassarlo.",
+        "ja": "読み取るプリンターのレポートの最大メッセージサイズ (KB、1〜1024) です。マシン側でより小さくすることはできますが、大きくはできません。クライアントからは下げることだけができます。",
+        "zh": "读取的打印机报告中单条消息的最大大小（KB，1 至 1024）；机床可以要求更小，不能更大，客户端只能调低。",
+        "pt": "A maior mensagem do relatório de uma impressora que se lê, em kilobytes (1 a 1024); uma máquina pode pedir menos, nunca mais, e um cliente só o pode baixar."
+      },
+      "warning": {
+        "en": "Changed from a client only to a stricter (lower) value, or in server.cfg to any value; it takes effect after the server restarts. A value too low refuses honest work; one too high spends memory or disk.",
+        "es": "Se cambia desde un cliente solo a un valor más estricto (más bajo), o en server.cfg a cualquiera; se aplica tras reiniciar el servidor. Un valor demasiado bajo rechaza trabajo legítimo; uno demasiado alto consume memoria o disco.",
+        "de": "Wird aus einem Programm nur auf einen strengeren (niedrigeren) Wert geändert, in server.cfg auf jeden; wirkt nach einem Neustart des Servers. Ein zu niedriger Wert weist rechtmäßige Arbeit ab, ein zu hoher verbraucht Speicher oder Platte.",
+        "fr": "Modifié depuis un client seulement vers une valeur plus stricte (plus basse), ou dans server.cfg vers n'importe laquelle ; effectif après le redémarrage du serveur. Une valeur trop basse refuse du travail légitime ; trop haute, elle consomme mémoire ou disque.",
+        "it": "Si cambia da un client solo verso un valore più restrittivo (più basso), o in server.cfg verso uno qualsiasi; ha effetto dopo il riavvio del server. Un valore troppo basso rifiuta lavoro legittimo; troppo alto consuma memoria o disco.",
+        "ja": "クライアントからはより厳しい（低い）値にのみ変更でき、server.cfg では任意の値に変更できます。サーバーの再起動後に反映されます。低すぎると正当な作業が拒否され、高すぎるとメモリやディスクを消費します。",
+        "zh": "客户端只能改为更严格（更低）的值，在 server.cfg 中可改为任意值；服务器重启后生效。过低会拒绝正常工作，过高会占用内存或磁盘。",
+        "pt": "Altera-se num cliente apenas para um valor mais restritivo (mais baixo), ou em server.cfg para qualquer um; aplica-se após reiniciar o servidor. Um valor demasiado baixo recusa trabalho legítimo; demasiado alto gasta memória ou disco."
+      }
+    },
+    {
       "key": "pnp_nodes_enabled",
       "group": "pnp_nodes",
       "type": "boolean",

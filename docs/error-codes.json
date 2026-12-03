@@ -265,6 +265,26 @@
     "status": 409
   },
   {
+    "code": "bambu_network_pending",
+    "description": "The source of a machine of the plugin bambu is the real link to a printer, which is not built yet: nothing is read from a printer.",
+    "status": 501
+  },
+  {
+    "code": "bambu_off",
+    "description": "The machine of the plugin bambu cannot be read: the switch bambu_read_enabled of the security page is off or the setting enabled of the machine is false.",
+    "status": 409
+  },
+  {
+    "code": "bambu_read_only",
+    "description": "A machine of the plugin bambu only reads the state of its printer: it takes no job and sends the printer no order (it declares writes: none).",
+    "status": 405
+  },
+  {
+    "code": "bambu_source",
+    "description": "The source of the messages of a machine of the plugin bambu cannot be opened: no capture folder, a capture that is missing, too large or does not read.",
+    "status": 502
+  },
+  {
     "code": "bgcode_unsupported",
     "description": "A binary G-code file uses something the server does not read: another version of the format, or G-code packed with MeatPack.",
     "status": 422
