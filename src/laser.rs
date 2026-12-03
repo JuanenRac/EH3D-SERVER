@@ -812,7 +812,7 @@ pub const MAX_POINTS: usize = 100_000;
 const OPERATION_MEMBERS: [&str; 5] = ["layer", "mode", "power_pct", "speed", "passes"];
 
 /// What PHOENIX-LASER can do to a layer and the server does not: a vector request that asks for one of these is refused, never cut without it.
-const NOT_APPLIED: [&str; 14] = [
+const NOT_APPLIED: [&str; 15] = [
     "kerf",
     "kerf_mm",
     "tabs",
@@ -827,6 +827,7 @@ const NOT_APPLIED: [&str; 14] = [
     "hatch_spacing_mm",
     "sublayers",
     "overscan_mm",
+    "overrides",
 ];
 
 /// Whether a member asks for something: `null`, `false`, zero and an empty text, list or object do not.
@@ -2226,6 +2227,7 @@ mod tests {
             ("path", "bridges", json!([[1, 1]])),
             ("request", "kerf", json!(0.1)),
             ("request", "perforation", json!(true)),
+            ("request", "overrides", json!([{"id": "logo", "power": 1}])),
         ] {
             let mut r = plain.clone();
             match place {

@@ -47,6 +47,7 @@ pub mod machines;
 pub mod marlin;
 pub mod mdns;
 pub mod multipart;
+pub mod objects;
 pub mod panic;
 pub mod pcb;
 pub mod plan;

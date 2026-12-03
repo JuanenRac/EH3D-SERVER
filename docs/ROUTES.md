@@ -171,6 +171,8 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/work/machines/:id/feeders` | GET | viewer + `machines:view` | The feeders of a pick-and-place machine |
 | `/api/v1/work/machines/:id/feeders` | PUT | operator + `jobs:prepare` | Declare, refill or empty a feeder at once |
 | `/api/v1/work/machines/:id/jog` | POST | operator + `jobs:start` | Jog a CNC machine |
+| `/api/v1/work/machines/:id/laser/objects` | POST | operator + `jobs:prepare` | List the objects of a vector job of a laser machine |
+| `/api/v1/work/machines/:id/laser/objects/check` | POST | operator + `jobs:prepare` | Check the settings of single objects of a vector job of a laser machine |
 | `/api/v1/work/machines/:id/laser/release` | POST | admin + `machines:manage` | Release the latch of an emergency stop of a laser machine |
 | `/api/v1/work/machines/:id/laser/test-fire` | POST | operator + `jobs:start` | Fire a laser machine for a moment, to focus |
 | `/api/v1/work/machines/:id/layer` | GET | viewer + `machines:view` | The layer a 3D printer is at |

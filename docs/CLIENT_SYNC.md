@@ -116,6 +116,16 @@ Six keys are new in the contract (`pnp_nodes_enabled`, `pnp_nodes_max`, `pnp_nod
   a person with `jobs:authorize` authorise it (`POST /work/jobs/{id}/authorize`) and may send the same hash with the start (`409 stale_authorization` when the job is not the one
   that was shown; `409 authorization_required` while `work_require_authorization` is on and there is none; `409 pnp_node_not_ready` when a node of the machine is not ready).
 
+### What the clients take from the settings of one object of a laser job
+
+`docs/settings-contract.json` has a section `objects` (`eh3d.objects.contract/1`) next to `settings`: the keys of one object (`power`, `speed`, `passes`, `mode`, `layer`), the two keys of
+the whole set of overrides of a job (`on_excess`, `max_overrides`), each with its kind, range, default, `safety`, `write` (`mode`: `any` or `tighten_only`, and `stricter`: `lower`, `higher` or `reject`; `bound` names what a value is held to) and its label and help in the eight languages, the fifteen stable codes `PHOENIX-LASER-OBJ-*` (`codes`, with the sentence they come with in `codes_when`; a client keeps its own sentence of each code in each language) and the two routes (`routes`). The words, the keys and the codes are those of the contract of EH3D-PHOENIX-LASER. A client copies the new contract and `docs/error-codes.json` (one new code, `bad_objects`, which needs its sentence in the eight languages), regenerates its client of `docs/openapi.json` (two new routes of the machines of the plugin `laser`) and then:
+
+* lists the objects of a job with `POST /work/machines/{id}/laser/objects` (`id`, `name`, `layer`, `strokes`, `length_mm`, the `layers` with the power and the speed an object of each is held to, the `limits` and the `digest` of the list) and keeps the overrides it makes together with that `digest`;
+* shows what the rules would refuse before it sends (power above the layer or the machine, speed under the layer or over the machine, passes over the machine, a layer the job does not have, an unknown object), and sends the overrides to `POST /work/machines/{id}/laser/objects/check`, whose `422 bad_objects` has the code first in its detail and names the object;
+* only hardens the limits: `max_overrides` is lowered, never raised past 1000, `on_excess` is `reject` unless `limits.on_excess` of the list says `clamp` too;
+* says that nothing was applied: the answer has `applied: false` and `forwarded: false` (the server does not apply the overrides to a vector job yet, and a vector request that carries `overrides` is refused).
+
 ## The rule for the server
 
 **A key, a switch or a route that is added to the server needs its entry in the contract in the same commit.**

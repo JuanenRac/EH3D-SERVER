@@ -111,6 +111,80 @@ def example_values(text: str) -> tuple[set[str], dict[str, str]]:
     return keys, values
 
 
+OBJECT_CODES = [
+    ("PHOENIX-LASER-OBJ-TOO-LARGE", "the file of objects is larger than the limit or has more lines than allowed"),
+    ("PHOENIX-LASER-OBJ-SYNTAX", "a line, a section or a list is not written as it should be"),
+    ("PHOENIX-LASER-OBJ-BAD-ID", "the identity of an object is not valid"),
+    ("PHOENIX-LASER-OBJ-BAD-KEY", "a key that an override does not have, or one given twice"),
+    ("PHOENIX-LASER-OBJ-BAD-VALUE", "a value that is not a number, a mode or a name, or is out of its range"),
+    ("PHOENIX-LASER-OBJ-DUPLICATE", "the same object is described twice"),
+    ("PHOENIX-LASER-OBJ-TOO-MANY", "more overrides than max_overrides"),
+    ("PHOENIX-LASER-OBJ-EMPTY", "an object that changes nothing"),
+    ("PHOENIX-LASER-OBJ-UNKNOWN-ID", "no object of the drawing has that identity"),
+    ("PHOENIX-LASER-OBJ-UNKNOWN-LAYER", "the layer an object is moved to is not one of the job"),
+    ("PHOENIX-LASER-OBJ-POWER-ABOVE-LAYER", "the power is over the one of the layer (or of the machine)"),
+    ("PHOENIX-LASER-OBJ-SPEED-BELOW-LAYER", "the speed is under the one of the layer"),
+    ("PHOENIX-LASER-OBJ-SPEED-OVER-LIMIT", "the speed is over the limit of the machine"),
+    ("PHOENIX-LASER-OBJ-PASSES-OVER-LIMIT", "the passes are more than the machine allows"),
+    ("PHOENIX-LASER-OBJ-OVER-LIMIT", "the settings that result are not valid or are over a limit; never brought back to the limit"),
+]
+
+
+def build_objects(problems: list[str], langs: list[str]) -> dict:
+    """The section `objects`: the settings of one object of a laser job, with the words, keys and codes of the contract of EH3D-PHOENIX-LASER.
+
+    `write.mode` is as in `settings`: `any` (any value of the range) or `tighten_only`, with `stricter` saying which way is stricter (`lower`: a lower value; `higher`:
+    a higher one; `reject`: the word that refuses). `bound` names what the value is held to: the layer of the object or the limit of the machine."""
+    for key, (label, help_) in T.OBJECT_TEXTS.items():
+        for what, value in (("label", label), ("help", help_)):
+            if len(value) != 8 or not all(isinstance(v, str) and v.strip() for v in value):
+                problems.append(f"objects.{key}: {what} needs eight texts ({', '.join(langs)})")
+
+    def texts(key: str) -> dict:
+        label, help_ = T.OBJECT_TEXTS[key]
+        return {"label": dict(zip(langs, label)), "help": dict(zip(langs, help_))}
+
+    object_keys = [
+        {"key": "power", "kind": "number", "min_exclusive": 0, "max": 100, "unit": "percent", "default": None, "safety": True,
+         "write": {"mode": "tighten_only", "stricter": "lower", "bound": {"max": ["layer.power_pct", "machine.max_power_pct"]}}, **texts("power")},
+        {"key": "speed", "kind": "number", "min": 1, "max": 30000, "unit": "mm/min", "default": None, "safety": True,
+         "write": {"mode": "tighten_only", "stricter": "higher", "bound": {"min": ["layer.speed"], "max": ["machine.max_speed"]}}, **texts("speed")},
+        {"key": "passes", "kind": "whole", "min": 1, "max": 1000, "unit": None, "default": None, "safety": True,
+         "write": {"mode": "any", "bound": {"max": ["machine.max_passes"]}}, **texts("passes")},
+        {"key": "mode", "kind": "word", "values": ["cut", "engrave", "skip"], "unit": None, "default": None, "safety": False,
+         "write": {"mode": "any"}, **texts("mode")},
+        {"key": "layer", "kind": "text", "min_length": 1, "max_length": 64, "unit": None, "default": None, "safety": False,
+         "write": {"mode": "any", "bound": {"in": ["job.layers"]}}, **texts("layer")},
+    ]
+    set_keys = [
+        {"key": "on_excess", "kind": "word", "values": ["reject", "clamp"], "default": "reject", "safety": True,
+         "write": {"mode": "tighten_only", "stricter": "reject", "bound": {"clamp_only_if": ["machine.over_limit = clamp"]}}, **texts("on_excess")},
+        {"key": "max_overrides", "kind": "whole", "min": 1, "max": 1000, "default": 1000, "safety": True,
+         "write": {"mode": "tighten_only", "stricter": "lower"}, **texts("max_overrides")},
+    ]
+    return {
+        "schema": "eh3d.objects.contract/1",
+        "source": "docs/objects-contract.md of EH3D-PHOENIX-LASER: the same words, keys and codes",
+        "plugin": "laser",
+        "routes": {
+            "list": {"method": "POST", "path": "/api/v1/work/machines/{id}/laser/objects", "role": "operator", "scope": "jobs:prepare",
+                     "body": "paths and operations of a vector job (or artifact_text)",
+                     "answer": "objects (id, name, layer, strokes, length_mm), layers, limits, digest and count"},
+            "check": {"method": "POST", "path": "/api/v1/work/machines/{id}/laser/objects/check", "role": "operator", "scope": "jobs:prepare",
+                      "body": "the same job and overrides ([{id, power, speed, passes, mode, layer}]), on_excess, max_overrides and the digest of the list the overrides were made for",
+                      "answer": "ok, applied, forwarded, overrides, notes (code, object, message), digest and digest_matches; a rule that fails is 422 bad_objects with the code first in the detail"},
+        },
+        "identity": {"max_chars": 70, "clean_max_chars": 64, "alphabet": "letters, figures, _ - . and ~", "repeat": "~2, ~3 after the identity, in the order of reading",
+                     "path_members": ["id", "name", "part"]},
+        "keys": object_keys,
+        "set": set_keys,
+        "codes": [code for code, _ in OBJECT_CODES],
+        "codes_when": {code: when for code, when in OBJECT_CODES},
+        "limits": {"file_bytes": 262144, "file_lines": 20000, "line_chars": 512, "overrides": 1000},
+        "applies": "The server checks the overrides against the drawing, the layers of the job and the limits of the machine and says what is wrong; it does not apply them to a job and sends nothing to a machine yet (applied and forwarded are false). A vector request that carries overrides is refused (bad_operation).",
+    }
+
+
 def build() -> tuple[dict, list[str]]:
     problems: list[str] = []
     config, policy = read("src/config.rs"), read("src/policy.rs")
@@ -240,6 +314,7 @@ def build() -> tuple[dict, list[str]]:
         },
         "groups": [{"id": group, "label": dict(zip(langs, labels))} for group, labels in T.GROUPS.items() if any(v[0] == group for v in texts.values())],
         "settings": settings,
+        "objects": build_objects(problems, langs),
     }
     return doc, problems
 

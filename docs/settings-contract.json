@@ -6133,5 +6133,344 @@
         "pt": "Altera-se num cliente apenas para um valor mais restritivo (mais baixo), ou em server.cfg para qualquer um; aplica-se após reiniciar o servidor. Um valor demasiado baixo recusa trabalho legítimo; demasiado alto gasta memória ou disco."
       }
     }
-  ]
+  ],
+  "objects": {
+    "schema": "eh3d.objects.contract/1",
+    "source": "docs/objects-contract.md of EH3D-PHOENIX-LASER: the same words, keys and codes",
+    "plugin": "laser",
+    "routes": {
+      "list": {
+        "method": "POST",
+        "path": "/api/v1/work/machines/{id}/laser/objects",
+        "role": "operator",
+        "scope": "jobs:prepare",
+        "body": "paths and operations of a vector job (or artifact_text)",
+        "answer": "objects (id, name, layer, strokes, length_mm), layers, limits, digest and count"
+      },
+      "check": {
+        "method": "POST",
+        "path": "/api/v1/work/machines/{id}/laser/objects/check",
+        "role": "operator",
+        "scope": "jobs:prepare",
+        "body": "the same job and overrides ([{id, power, speed, passes, mode, layer}]), on_excess, max_overrides and the digest of the list the overrides were made for",
+        "answer": "ok, applied, forwarded, overrides, notes (code, object, message), digest and digest_matches; a rule that fails is 422 bad_objects with the code first in the detail"
+      }
+    },
+    "identity": {
+      "max_chars": 70,
+      "clean_max_chars": 64,
+      "alphabet": "letters, figures, _ - . and ~",
+      "repeat": "~2, ~3 after the identity, in the order of reading",
+      "path_members": [
+        "id",
+        "name",
+        "part"
+      ]
+    },
+    "keys": [
+      {
+        "key": "power",
+        "kind": "number",
+        "min_exclusive": 0,
+        "max": 100,
+        "unit": "percent",
+        "default": null,
+        "safety": true,
+        "write": {
+          "mode": "tighten_only",
+          "stricter": "lower",
+          "bound": {
+            "max": [
+              "layer.power_pct",
+              "machine.max_power_pct"
+            ]
+          }
+        },
+        "label": {
+          "en": "Power of the object (%)",
+          "es": "Potencia del objeto (%)",
+          "de": "Leistung des Objekts (%)",
+          "fr": "Puissance de l'objet (%)",
+          "it": "Potenza dell'oggetto (%)",
+          "ja": "オブジェクトの出力 (%)",
+          "zh": "对象功率 (%)",
+          "pt": "Potência do objeto (%)"
+        },
+        "help": {
+          "en": "Power for this object only. It can only be lowered: never over the power of its layer or the limit of the machine.",
+          "es": "Potencia solo para este objeto. Solo se puede bajar: nunca por encima de la potencia de su capa ni del límite de la máquina.",
+          "de": "Leistung nur für dieses Objekt. Sie darf nur gesenkt werden: nie über der Leistung der Ebene und nie über der Grenze der Maschine.",
+          "fr": "Puissance pour cet objet seulement. Elle ne peut qu'être abaissée : jamais au-dessus de la puissance de sa couche ni de la limite de la machine.",
+          "it": "Potenza solo per questo oggetto. Si può solo abbassare: mai oltre la potenza del suo livello né il limite della macchina.",
+          "ja": "このオブジェクトだけの出力です。下げることだけができます。レイヤーの出力やマシンの上限を超えることはできません。",
+          "zh": "仅用于此对象的功率。只能调低：不得超过其图层的功率或机器的上限。",
+          "pt": "Potência só para este objeto. Só se pode baixar: nunca acima da potência da sua camada nem do limite da máquina."
+        }
+      },
+      {
+        "key": "speed",
+        "kind": "number",
+        "min": 1,
+        "max": 30000,
+        "unit": "mm/min",
+        "default": null,
+        "safety": true,
+        "write": {
+          "mode": "tighten_only",
+          "stricter": "higher",
+          "bound": {
+            "min": [
+              "layer.speed"
+            ],
+            "max": [
+              "machine.max_speed"
+            ]
+          }
+        },
+        "label": {
+          "en": "Speed of the object (mm/min)",
+          "es": "Velocidad del objeto (mm/min)",
+          "de": "Geschwindigkeit des Objekts (mm/min)",
+          "fr": "Vitesse de l'objet (mm/min)",
+          "it": "Velocità dell'oggetto (mm/min)",
+          "ja": "オブジェクトの速度 (mm/min)",
+          "zh": "对象速度 (mm/min)",
+          "pt": "Velocidade do objeto (mm/min)"
+        },
+        "help": {
+          "en": "Speed for this object only. It can only be raised: never under the speed of its layer and never over the limit of the machine, so it gets the same or less energy per millimetre.",
+          "es": "Velocidad solo para este objeto. Solo se puede subir: nunca por debajo de la velocidad de su capa ni por encima del límite de la máquina, así recibe la misma energía por milímetro o menos.",
+          "de": "Geschwindigkeit nur für dieses Objekt. Sie darf nur erhöht werden: nie unter der Geschwindigkeit der Ebene und nie über der Grenze der Maschine, damit es gleich viel oder weniger Energie pro Millimeter erhält.",
+          "fr": "Vitesse pour cet objet seulement. Elle ne peut qu'être augmentée : jamais en dessous de la vitesse de sa couche ni au-dessus de la limite de la machine, l'objet reçoit donc la même énergie par millimètre ou moins.",
+          "it": "Velocità solo per questo oggetto. Si può solo aumentare: mai sotto la velocità del suo livello né oltre il limite della macchina, così riceve la stessa energia per millimetro o meno.",
+          "ja": "このオブジェクトだけの速度です。上げることだけができます。レイヤーの速度を下回ったり、マシンの上限を超えたりはできず、1 ミリあたりのエネルギーは同じか少なくなります。",
+          "zh": "仅用于此对象的速度。只能调高：不得低于其图层的速度，也不得超过机器的上限，因此每毫米获得的能量相同或更少。",
+          "pt": "Velocidade só para este objeto. Só se pode aumentar: nunca abaixo da velocidade da sua camada nem acima do limite da máquina, pelo que recebe a mesma energia por milímetro ou menos."
+        }
+      },
+      {
+        "key": "passes",
+        "kind": "whole",
+        "min": 1,
+        "max": 1000,
+        "unit": null,
+        "default": null,
+        "safety": true,
+        "write": {
+          "mode": "any",
+          "bound": {
+            "max": [
+              "machine.max_passes"
+            ]
+          }
+        },
+        "label": {
+          "en": "Passes of the object",
+          "es": "Pasadas del objeto",
+          "de": "Durchgänge des Objekts",
+          "fr": "Passes de l'objet",
+          "it": "Passate dell'oggetto",
+          "ja": "オブジェクトのパス数",
+          "zh": "对象的加工遍数",
+          "pt": "Passagens do objeto"
+        },
+        "help": {
+          "en": "Number of passes for this object only, from 1 to 1000 and never more than the machine allows.",
+          "es": "Número de pasadas solo para este objeto, de 1 a 1000 y nunca más de las que admite la máquina.",
+          "de": "Anzahl der Durchgänge nur für dieses Objekt, von 1 bis 1000 und nie mehr, als die Maschine erlaubt.",
+          "fr": "Nombre de passes pour cet objet seulement, de 1 à 1000 et jamais plus que ce que la machine admet.",
+          "it": "Numero di passate solo per questo oggetto, da 1 a 1000 e mai più di quante ne ammette la macchina.",
+          "ja": "このオブジェクトだけのパス数です。1 から 1000 までで、マシンが許す回数を超えることはできません。",
+          "zh": "仅用于此对象的加工遍数，范围 1 到 1000，且不得超过机器允许的遍数。",
+          "pt": "Número de passagens só para este objeto, de 1 a 1000 e nunca mais do que a máquina admite."
+        }
+      },
+      {
+        "key": "mode",
+        "kind": "word",
+        "values": [
+          "cut",
+          "engrave",
+          "skip"
+        ],
+        "unit": null,
+        "default": null,
+        "safety": false,
+        "write": {
+          "mode": "any"
+        },
+        "label": {
+          "en": "Mode of the object",
+          "es": "Modo del objeto",
+          "de": "Modus des Objekts",
+          "fr": "Mode de l'objet",
+          "it": "Modalità dell'oggetto",
+          "ja": "オブジェクトのモード",
+          "zh": "对象模式",
+          "pt": "Modo do objeto"
+        },
+        "help": {
+          "en": "cut, engrave, or skip to leave the object out of the program.",
+          "es": "cut (cortar), engrave (grabar) o skip (omitir: deja el objeto fuera del programa).",
+          "de": "cut (schneiden), engrave (gravieren) oder skip (überspringen: lässt das Objekt aus dem Programm).",
+          "fr": "cut (découper), engrave (graver) ou skip (ignorer : laisse l'objet hors du programme).",
+          "it": "cut (tagliare), engrave (incidere) o skip (saltare: lascia l'oggetto fuori dal programma).",
+          "ja": "cut（切断）、engrave（彫刻）、skip（スキップ：オブジェクトをプログラムから除外）のいずれかです。",
+          "zh": "cut（切割）、engrave（雕刻）或 skip（跳过：不把该对象放入程序）。",
+          "pt": "cut (cortar), engrave (gravar) ou skip (saltar: deixa o objeto fora do programa)."
+        }
+      },
+      {
+        "key": "layer",
+        "kind": "text",
+        "min_length": 1,
+        "max_length": 64,
+        "unit": null,
+        "default": null,
+        "safety": false,
+        "write": {
+          "mode": "any",
+          "bound": {
+            "in": [
+              "job.layers"
+            ]
+          }
+        },
+        "label": {
+          "en": "Layer of the object",
+          "es": "Capa del objeto",
+          "de": "Ebene des Objekts",
+          "fr": "Couche de l'objet",
+          "it": "Livello dell'oggetto",
+          "ja": "オブジェクトのレイヤー",
+          "zh": "对象图层",
+          "pt": "Camada do objeto"
+        },
+        "help": {
+          "en": "The object is worked with the settings of this layer, which the job must have.",
+          "es": "El objeto se trabaja con los ajustes de esta capa, que el trabajo debe tener.",
+          "de": "Das Objekt wird mit den Einstellungen dieser Ebene bearbeitet, die der Auftrag haben muss.",
+          "fr": "L'objet est travaillé avec les réglages de cette couche, que le travail doit avoir.",
+          "it": "L'oggetto viene lavorato con le impostazioni di questo livello, che il lavoro deve avere.",
+          "ja": "このオブジェクトは、ジョブに存在するこのレイヤーの設定で加工されます。",
+          "zh": "该对象使用此图层的设置加工，该图层必须存在于作业中。",
+          "pt": "O objeto é trabalhado com as definições desta camada, que o trabalho tem de ter."
+        }
+      }
+    ],
+    "set": [
+      {
+        "key": "on_excess",
+        "kind": "word",
+        "values": [
+          "reject",
+          "clamp"
+        ],
+        "default": "reject",
+        "safety": true,
+        "write": {
+          "mode": "tighten_only",
+          "stricter": "reject",
+          "bound": {
+            "clamp_only_if": [
+              "machine.over_limit = clamp"
+            ]
+          }
+        },
+        "label": {
+          "en": "When a value is over a limit",
+          "es": "Cuando un valor pasa un límite",
+          "de": "Wenn ein Wert über einer Grenze liegt",
+          "fr": "Quand une valeur dépasse une limite",
+          "it": "Quando un valore supera un limite",
+          "ja": "値が上限を超えたとき",
+          "zh": "当数值超过限制时",
+          "pt": "Quando um valor passa um limite"
+        },
+        "help": {
+          "en": "reject refuses the value with the code of the rule (the default); clamp brings it back to the limit and adds a note. The machine takes clamp only when its over_limit is clamp.",
+          "es": "reject rechaza el valor con el código de la regla (por defecto); clamp lo devuelve al límite y añade una nota. La máquina admite clamp solo si su over_limit es clamp.",
+          "de": "reject lehnt den Wert mit dem Code der Regel ab (Standard); clamp setzt ihn auf die Grenze zurück und fügt einen Hinweis hinzu. Die Maschine nimmt clamp nur an, wenn ihr over_limit clamp ist.",
+          "fr": "reject refuse la valeur avec le code de la règle (par défaut) ; clamp la ramène à la limite et ajoute une note. La machine n'accepte clamp que si son over_limit est clamp.",
+          "it": "reject rifiuta il valore con il codice della regola (predefinito); clamp lo riporta al limite e aggiunge una nota. La macchina accetta clamp solo se il suo over_limit è clamp.",
+          "ja": "reject は規則のコードを付けて値を拒否します（既定）。clamp は値を上限に戻し、注記を追加します。マシンの over_limit が clamp のときだけ clamp を受け付けます。",
+          "zh": "reject 会带着规则代码拒绝该值（默认）；clamp 会把值拉回限制并添加说明。只有机器的 over_limit 为 clamp 时才接受 clamp。",
+          "pt": "reject recusa o valor com o código da regra (por omissão); clamp devolve-o ao limite e acrescenta uma nota. A máquina só aceita clamp se o seu over_limit for clamp."
+        }
+      },
+      {
+        "key": "max_overrides",
+        "kind": "whole",
+        "min": 1,
+        "max": 1000,
+        "default": 1000,
+        "safety": true,
+        "write": {
+          "mode": "tighten_only",
+          "stricter": "lower"
+        },
+        "label": {
+          "en": "Most overrides in a job",
+          "es": "Máximo de ajustes por objeto en un trabajo",
+          "de": "Höchstzahl der Objekt-Einstellungen in einem Auftrag",
+          "fr": "Nombre maximal de réglages d'objet dans un travail",
+          "it": "Massimo di impostazioni di oggetto in un lavoro",
+          "ja": "ジョブ内のオブジェクト設定の最大数",
+          "zh": "作业中对象设置的最大数量",
+          "pt": "Máximo de ajustes de objeto num trabalho"
+        },
+        "help": {
+          "en": "From 1 to 1000. A client can only lower it, never raise it.",
+          "es": "De 1 a 1000. Un cliente solo puede bajarlo, nunca subirlo.",
+          "de": "Von 1 bis 1000. Ein Client darf ihn nur senken, nie erhöhen.",
+          "fr": "De 1 à 1000. Un client peut seulement l'abaisser, jamais l'augmenter.",
+          "it": "Da 1 a 1000. Un client può solo abbassarlo, mai alzarlo.",
+          "ja": "1 から 1000 までです。クライアントは下げることだけができ、上げることはできません。",
+          "zh": "范围 1 到 1000。客户端只能调低，不能调高。",
+          "pt": "De 1 a 1000. Um cliente só o pode baixar, nunca subir."
+        }
+      }
+    ],
+    "codes": [
+      "PHOENIX-LASER-OBJ-TOO-LARGE",
+      "PHOENIX-LASER-OBJ-SYNTAX",
+      "PHOENIX-LASER-OBJ-BAD-ID",
+      "PHOENIX-LASER-OBJ-BAD-KEY",
+      "PHOENIX-LASER-OBJ-BAD-VALUE",
+      "PHOENIX-LASER-OBJ-DUPLICATE",
+      "PHOENIX-LASER-OBJ-TOO-MANY",
+      "PHOENIX-LASER-OBJ-EMPTY",
+      "PHOENIX-LASER-OBJ-UNKNOWN-ID",
+      "PHOENIX-LASER-OBJ-UNKNOWN-LAYER",
+      "PHOENIX-LASER-OBJ-POWER-ABOVE-LAYER",
+      "PHOENIX-LASER-OBJ-SPEED-BELOW-LAYER",
+      "PHOENIX-LASER-OBJ-SPEED-OVER-LIMIT",
+      "PHOENIX-LASER-OBJ-PASSES-OVER-LIMIT",
+      "PHOENIX-LASER-OBJ-OVER-LIMIT"
+    ],
+    "codes_when": {
+      "PHOENIX-LASER-OBJ-TOO-LARGE": "the file of objects is larger than the limit or has more lines than allowed",
+      "PHOENIX-LASER-OBJ-SYNTAX": "a line, a section or a list is not written as it should be",
+      "PHOENIX-LASER-OBJ-BAD-ID": "the identity of an object is not valid",
+      "PHOENIX-LASER-OBJ-BAD-KEY": "a key that an override does not have, or one given twice",
+      "PHOENIX-LASER-OBJ-BAD-VALUE": "a value that is not a number, a mode or a name, or is out of its range",
+      "PHOENIX-LASER-OBJ-DUPLICATE": "the same object is described twice",
+      "PHOENIX-LASER-OBJ-TOO-MANY": "more overrides than max_overrides",
+      "PHOENIX-LASER-OBJ-EMPTY": "an object that changes nothing",
+      "PHOENIX-LASER-OBJ-UNKNOWN-ID": "no object of the drawing has that identity",
+      "PHOENIX-LASER-OBJ-UNKNOWN-LAYER": "the layer an object is moved to is not one of the job",
+      "PHOENIX-LASER-OBJ-POWER-ABOVE-LAYER": "the power is over the one of the layer (or of the machine)",
+      "PHOENIX-LASER-OBJ-SPEED-BELOW-LAYER": "the speed is under the one of the layer",
+      "PHOENIX-LASER-OBJ-SPEED-OVER-LIMIT": "the speed is over the limit of the machine",
+      "PHOENIX-LASER-OBJ-PASSES-OVER-LIMIT": "the passes are more than the machine allows",
+      "PHOENIX-LASER-OBJ-OVER-LIMIT": "the settings that result are not valid or are over a limit; never brought back to the limit"
+    },
+    "limits": {
+      "file_bytes": 262144,
+      "file_lines": 20000,
+      "line_chars": 512,
+      "overrides": 1000
+    },
+    "applies": "The server checks the overrides against the drawing, the layers of the job and the limits of the machine and says what is wrong; it does not apply them to a job and sends nothing to a machine yet (applied and forwarded are false). A vector request that carries overrides is refused (bad_operation)."
+  }
 }

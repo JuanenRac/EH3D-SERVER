@@ -777,6 +777,16 @@ SCHEMAS.update({
     "MachineOperation": {"type": "object", "additionalProperties": True, "description": "What the operation of the plugin answers; each route says what it has."},
     "JogRequest": obj({"axis": s("`x`, `y` or `z`."), "distance_mm": N, "feed": N}, ["axis", "distance_mm"], description="The distance is signed and at most `jog_max_mm`; the feed at most `jog_max_feed` (mm/min)."),
     "TestFireRequest": obj({"power_pct": N, "seconds": N}, ["power_pct"], description="At most `test_fire_max_pct` of the full power and `test_fire_max_s` seconds."),
+    "ObjectsRequest": obj({"paths": arr({"type": "object", "additionalProperties": True, "description": "`layer`, `points` and `closed` as in a vector job, and optionally `id`, `name` and `part`."}),
+                           "operations": arr({"type": "object", "additionalProperties": True, "description": "The operations of the vector job (`layer`, `mode`, `power_pct`, `speed`, `passes`)."}),
+                           "artifact_text": s("The JSON of a vector job, instead of `paths` and `operations`.")}, [],
+                          description="The drawing of a vector job of a laser, to list its objects."),
+    "ObjectOverridesRequest": obj({"paths": arr({"type": "object", "additionalProperties": True}), "operations": arr({"type": "object", "additionalProperties": True}),
+                                   "artifact_text": s("The JSON of a vector job, instead of `paths` and `operations`."),
+                                   "overrides": arr(obj({"id": s("The identity of the object."), "power": N, "speed": N, "passes": I, "mode": s("`cut`, `engrave` or `skip`."), "layer": s("The layer the object is worked with.")}, ["id"])),
+                                   "on_excess": s("`reject` (the default) or `clamp`, which the machine takes only when its `over_limit` is `clamp`."),
+                                   "max_overrides": I, "digest": s("The `digest` of the list of objects the overrides were made for.")}, ["overrides"],
+                                  description="The overrides to check against the drawing, the layers of the job and the limits of the machine. A key that is missing is not changed; `max_overrides` can only be lowered from 1000."),
     "TemperatureRequest": obj({"heater": s("`hotend`, `bed` or `chamber`."), "target_c": N}, ["heater", "target_c"], description="Refused above the limit of the heater, whoever asks."),
 })
 
@@ -870,6 +880,16 @@ op("POST", "/work/machines/{id}/laser/test-fire", "work", "operator", "Fire a la
    example={"power_pct": 1, "seconds": 0.1})
 op("POST", "/work/machines/{id}/laser/release", "work", "admin", "Release the latch of an emergency stop of a laser machine", scope="machines:manage", errors=MACHINE_ERR + ["not_supported"], **MOP,
    desc="Only an administrator: the operator who stopped the machine cannot release it.")
+op("POST", "/work/machines/{id}/laser/objects", "work", "operator", "List the objects of a vector job of a laser machine", scope="jobs:prepare", body="ObjectsRequest",
+   errors=MACHINE_ERR + ["not_supported", "bad_plugin_request"], **MOP,
+   desc="Only for a machine of the `laser` plugin. The answer lists each object (`id`, `name`, `layer`, `strokes`, `length_mm`), the layers the operations give (`power_pct` and `speed` that an object of the layer is held to), the `limits` the overrides are checked against and the `digest` of the list. "
+        "The identity of an object is the `id` of its path cleaned, or `s` and its place; one that repeats gets `~2`, `~3`. Nothing is written and nothing is sent to a machine.",
+   example={"paths": [{"id": "logo", "layer": "cut", "points": [[0, 0], [10, 0], [10, 10]], "closed": True}], "operations": [{"layer": "cut", "mode": "cut", "power_pct": 30, "speed": 600}]})
+op("POST", "/work/machines/{id}/laser/objects/check", "work", "operator", "Check the settings of single objects of a vector job of a laser machine", scope="jobs:prepare", body="ObjectOverridesRequest",
+   errors=MACHINE_ERR + ["not_supported", "bad_plugin_request", "bad_objects"], **MOP,
+   desc="Only for a machine of the `laser` plugin. The rules are those of the contract of the objects: never more power than the layer (or the machine), never less speed than the layer or more than the machine, never more passes than the machine allows, `skip` leaves an object out, and a layer must be one of the job. "
+        "A rule that fails is `422 bad_objects` whose detail starts with its code (`PHOENIX-LASER-OBJ-...`) and names the object. The answer says `applied: false` and `forwarded: false`: the server does not apply the overrides to a vector job yet (a vector request that carries `overrides` is refused) and sends nothing to a machine.",
+   example={"overrides": [{"id": "logo", "power": 20, "passes": 2}], "on_excess": "reject"})
 op("GET", "/work/machines/{id}/tools", "work", "viewer", "What a CAM worker has built in", scope="machines:view", errors=MACHINE_ERR + ["not_supported"], **MOP,
    desc="Only for a machine of the `cam` plugin: the kinds of job and what makes each one.")
 op("GET", "/work/machines/{id}/feeders", "work", "viewer", "The feeders of a pick-and-place machine", scope="machines:view", errors=MACHINE_ERR + ["not_supported"], **MOP,

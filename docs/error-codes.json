@@ -135,6 +135,11 @@
     "status": 422
   },
   {
+    "code": "bad_objects",
+    "description": "The overrides of the objects of a laser job break a rule of the contract of the objects: the detail starts with its code (PHOENIX-LASER-OBJ-...) and names the object it failed for.",
+    "status": 422
+  },
+  {
     "code": "bad_operation",
     "description": "An operation of a vector job for a laser is not valid: its layer, its mode (cut or engrave), its power, its speed or its passes.",
     "status": 422
