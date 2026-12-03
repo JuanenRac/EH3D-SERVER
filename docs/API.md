@@ -384,6 +384,7 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `bad_mesh` | 422 | The mesh to slice is not a closed STL or 3MF the slicer can read, or has no closed outline. |
 | `bad_name` | 422 | A name is empty, too long or has characters that are not allowed. |
 | `bad_ncd` | 422 | The drilling file does not read. |
+| `bad_objects` | 422 | The overrides of the objects of a laser job break a rule of the contract of the objects: the detail starts with its code (PHOENIX-LASER-OBJ-...) and names the object it failed for. |
 | `bad_operation` | 422 | An operation of a vector job for a laser is not valid: its layer, its mode (cut or engrave), its power, its speed or its passes. |
 | `bad_params` | 422 | The parameters of a task do not fit its engine, are not an object, or the idempotency key is not valid. |
 | `bad_path` | 422 | A point of a path has a coordinate that is not a number. |

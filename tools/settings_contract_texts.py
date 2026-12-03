@@ -419,3 +419,78 @@ SETTINGS = {
 # Keys whose value the server never gives back (the contract still lists them). No key of server.cfg holds a secret today: a password, a token or a key never
 # goes into server.cfg, and the keys that name a file (tls_cert_file, design_program, ...) name it, they do not hold what is inside it.
 SECRET_KEYS: set[str] = set()
+
+# The settings of ONE OBJECT of a laser job (the section `objects` of the contract): label and short help in the eight languages (en, es, de, fr, it, ja, zh, pt).
+# The facts (kind, range, default, what may be written) are in tools/gen_settings_contract.py; they follow the contract of EH3D-PHOENIX-LASER.
+OBJECT_TEXTS = {
+    "power": (
+        ["Power of the object (%)", "Potencia del objeto (%)", "Leistung des Objekts (%)", "Puissance de l'objet (%)", "Potenza dell'oggetto (%)", "オブジェクトの出力 (%)", "对象功率 (%)", "Potência do objeto (%)"],
+        ["Power for this object only. It can only be lowered: never over the power of its layer or the limit of the machine.",
+         "Potencia solo para este objeto. Solo se puede bajar: nunca por encima de la potencia de su capa ni del límite de la máquina.",
+         "Leistung nur für dieses Objekt. Sie darf nur gesenkt werden: nie über der Leistung der Ebene und nie über der Grenze der Maschine.",
+         "Puissance pour cet objet seulement. Elle ne peut qu'être abaissée : jamais au-dessus de la puissance de sa couche ni de la limite de la machine.",
+         "Potenza solo per questo oggetto. Si può solo abbassare: mai oltre la potenza del suo livello né il limite della macchina.",
+         "このオブジェクトだけの出力です。下げることだけができます。レイヤーの出力やマシンの上限を超えることはできません。",
+         "仅用于此对象的功率。只能调低：不得超过其图层的功率或机器的上限。",
+         "Potência só para este objeto. Só se pode baixar: nunca acima da potência da sua camada nem do limite da máquina."]),
+    "speed": (
+        ["Speed of the object (mm/min)", "Velocidad del objeto (mm/min)", "Geschwindigkeit des Objekts (mm/min)", "Vitesse de l'objet (mm/min)", "Velocità dell'oggetto (mm/min)", "オブジェクトの速度 (mm/min)", "对象速度 (mm/min)", "Velocidade do objeto (mm/min)"],
+        ["Speed for this object only. It can only be raised: never under the speed of its layer and never over the limit of the machine, so it gets the same or less energy per millimetre.",
+         "Velocidad solo para este objeto. Solo se puede subir: nunca por debajo de la velocidad de su capa ni por encima del límite de la máquina, así recibe la misma energía por milímetro o menos.",
+         "Geschwindigkeit nur für dieses Objekt. Sie darf nur erhöht werden: nie unter der Geschwindigkeit der Ebene und nie über der Grenze der Maschine, damit es gleich viel oder weniger Energie pro Millimeter erhält.",
+         "Vitesse pour cet objet seulement. Elle ne peut qu'être augmentée : jamais en dessous de la vitesse de sa couche ni au-dessus de la limite de la machine, l'objet reçoit donc la même énergie par millimètre ou moins.",
+         "Velocità solo per questo oggetto. Si può solo aumentare: mai sotto la velocità del suo livello né oltre il limite della macchina, così riceve la stessa energia per millimetro o meno.",
+         "このオブジェクトだけの速度です。上げることだけができます。レイヤーの速度を下回ったり、マシンの上限を超えたりはできず、1 ミリあたりのエネルギーは同じか少なくなります。",
+         "仅用于此对象的速度。只能调高：不得低于其图层的速度，也不得超过机器的上限，因此每毫米获得的能量相同或更少。",
+         "Velocidade só para este objeto. Só se pode aumentar: nunca abaixo da velocidade da sua camada nem acima do limite da máquina, pelo que recebe a mesma energia por milímetro ou menos."]),
+    "passes": (
+        ["Passes of the object", "Pasadas del objeto", "Durchgänge des Objekts", "Passes de l'objet", "Passate dell'oggetto", "オブジェクトのパス数", "对象的加工遍数", "Passagens do objeto"],
+        ["Number of passes for this object only, from 1 to 1000 and never more than the machine allows.",
+         "Número de pasadas solo para este objeto, de 1 a 1000 y nunca más de las que admite la máquina.",
+         "Anzahl der Durchgänge nur für dieses Objekt, von 1 bis 1000 und nie mehr, als die Maschine erlaubt.",
+         "Nombre de passes pour cet objet seulement, de 1 à 1000 et jamais plus que ce que la machine admet.",
+         "Numero di passate solo per questo oggetto, da 1 a 1000 e mai più di quante ne ammette la macchina.",
+         "このオブジェクトだけのパス数です。1 から 1000 までで、マシンが許す回数を超えることはできません。",
+         "仅用于此对象的加工遍数，范围 1 到 1000，且不得超过机器允许的遍数。",
+         "Número de passagens só para este objeto, de 1 a 1000 e nunca mais do que a máquina admite."]),
+    "mode": (
+        ["Mode of the object", "Modo del objeto", "Modus des Objekts", "Mode de l'objet", "Modalità dell'oggetto", "オブジェクトのモード", "对象模式", "Modo do objeto"],
+        ["cut, engrave, or skip to leave the object out of the program.",
+         "cut (cortar), engrave (grabar) o skip (omitir: deja el objeto fuera del programa).",
+         "cut (schneiden), engrave (gravieren) oder skip (überspringen: lässt das Objekt aus dem Programm).",
+         "cut (découper), engrave (graver) ou skip (ignorer : laisse l'objet hors du programme).",
+         "cut (tagliare), engrave (incidere) o skip (saltare: lascia l'oggetto fuori dal programma).",
+         "cut（切断）、engrave（彫刻）、skip（スキップ：オブジェクトをプログラムから除外）のいずれかです。",
+         "cut（切割）、engrave（雕刻）或 skip（跳过：不把该对象放入程序）。",
+         "cut (cortar), engrave (gravar) ou skip (saltar: deixa o objeto fora do programa)."]),
+    "layer": (
+        ["Layer of the object", "Capa del objeto", "Ebene des Objekts", "Couche de l'objet", "Livello dell'oggetto", "オブジェクトのレイヤー", "对象图层", "Camada do objeto"],
+        ["The object is worked with the settings of this layer, which the job must have.",
+         "El objeto se trabaja con los ajustes de esta capa, que el trabajo debe tener.",
+         "Das Objekt wird mit den Einstellungen dieser Ebene bearbeitet, die der Auftrag haben muss.",
+         "L'objet est travaillé avec les réglages de cette couche, que le travail doit avoir.",
+         "L'oggetto viene lavorato con le impostazioni di questo livello, che il lavoro deve avere.",
+         "このオブジェクトは、ジョブに存在するこのレイヤーの設定で加工されます。",
+         "该对象使用此图层的设置加工，该图层必须存在于作业中。",
+         "O objeto é trabalhado com as definições desta camada, que o trabalho tem de ter."]),
+    "on_excess": (
+        ["When a value is over a limit", "Cuando un valor pasa un límite", "Wenn ein Wert über einer Grenze liegt", "Quand une valeur dépasse une limite", "Quando un valore supera un limite", "値が上限を超えたとき", "当数值超过限制时", "Quando um valor passa um limite"],
+        ["reject refuses the value with the code of the rule (the default); clamp brings it back to the limit and adds a note. The machine takes clamp only when its over_limit is clamp.",
+         "reject rechaza el valor con el código de la regla (por defecto); clamp lo devuelve al límite y añade una nota. La máquina admite clamp solo si su over_limit es clamp.",
+         "reject lehnt den Wert mit dem Code der Regel ab (Standard); clamp setzt ihn auf die Grenze zurück und fügt einen Hinweis hinzu. Die Maschine nimmt clamp nur an, wenn ihr over_limit clamp ist.",
+         "reject refuse la valeur avec le code de la règle (par défaut) ; clamp la ramène à la limite et ajoute une note. La machine n'accepte clamp que si son over_limit est clamp.",
+         "reject rifiuta il valore con il codice della regola (predefinito); clamp lo riporta al limite e aggiunge una nota. La macchina accetta clamp solo se il suo over_limit è clamp.",
+         "reject は規則のコードを付けて値を拒否します（既定）。clamp は値を上限に戻し、注記を追加します。マシンの over_limit が clamp のときだけ clamp を受け付けます。",
+         "reject 会带着规则代码拒绝该值（默认）；clamp 会把值拉回限制并添加说明。只有机器的 over_limit 为 clamp 时才接受 clamp。",
+         "reject recusa o valor com o código da regra (por omissão); clamp devolve-o ao limite e acrescenta uma nota. A máquina só aceita clamp se o seu over_limit for clamp."]),
+    "max_overrides": (
+        ["Most overrides in a job", "Máximo de ajustes por objeto en un trabajo", "Höchstzahl der Objekt-Einstellungen in einem Auftrag", "Nombre maximal de réglages d'objet dans un travail", "Massimo di impostazioni di oggetto in un lavoro", "ジョブ内のオブジェクト設定の最大数", "作业中对象设置的最大数量", "Máximo de ajustes de objeto num trabalho"],
+        ["From 1 to 1000. A client can only lower it, never raise it.",
+         "De 1 a 1000. Un cliente solo puede bajarlo, nunca subirlo.",
+         "Von 1 bis 1000. Ein Client darf ihn nur senken, nie erhöhen.",
+         "De 1 à 1000. Un client peut seulement l'abaisser, jamais l'augmenter.",
+         "Da 1 a 1000. Un client può solo abbassarlo, mai alzarlo.",
+         "1 から 1000 までです。クライアントは下げることだけができ、上げることはできません。",
+         "范围 1 到 1000。客户端只能调低，不能调高。",
+         "De 1 a 1000. Um cliente só o pode baixar, nunca subir."]),
+}

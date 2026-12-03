@@ -15681,6 +15681,324 @@
         }
       }
     },
+    "/work/machines/{id}/laser/objects": {
+      "post": {
+        "operationId": "post_work_machines_id_laser_objects",
+        "tags": [
+          "work"
+        ],
+        "summary": "List the objects of a vector job of a laser machine",
+        "description": "Only for a machine of the `laser` plugin. The answer lists each object (`id`, `name`, `layer`, `strokes`, `length_mm`), the layers the operations give (`power_pct` and `speed` that an object of the layer is held to), the `limits` the overrides are checked against and the `digest` of the list. The identity of an object is the `id` of its path cleaned, or `s` and its place; one that repeats gets `~2`, `~3`. Nothing is written and nothing is sent to a machine. Role operator or higher. Scope `jobs:prepare` if the token is limited by scopes.",
+        "x-role": "operator",
+        "x-scope": "jobs:prepare",
+        "x-error-codes": [
+          "bad_plugin_request",
+          "bad_request",
+          "forbidden",
+          "forbidden_scope",
+          "not_supported",
+          "unauthorized",
+          "unknown_machine"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObjectsRequest"
+              },
+              "example": {
+                "paths": [
+                  {
+                    "id": "logo",
+                    "layer": "cut",
+                    "points": [
+                      [
+                        0,
+                        0
+                      ],
+                      [
+                        10,
+                        0
+                      ],
+                      [
+                        10,
+                        10
+                      ]
+                    ],
+                    "closed": true
+                  }
+                ],
+                "operations": [
+                  {
+                    "layer": "cut",
+                    "mode": "cut",
+                    "power_pct": 30,
+                    "speed": 600
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineOperation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused with `bad_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused with `unknown_machine`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unknown_machine",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused with `bad_plugin_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_plugin_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Refused with `not_supported`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "not_supported",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/work/machines/{id}/laser/objects/check": {
+      "post": {
+        "operationId": "post_work_machines_id_laser_objects_check",
+        "tags": [
+          "work"
+        ],
+        "summary": "Check the settings of single objects of a vector job of a laser machine",
+        "description": "Only for a machine of the `laser` plugin. The rules are those of the contract of the objects: never more power than the layer (or the machine), never less speed than the layer or more than the machine, never more passes than the machine allows, `skip` leaves an object out, and a layer must be one of the job. A rule that fails is `422 bad_objects` whose detail starts with its code (`PHOENIX-LASER-OBJ-...`) and names the object. The answer says `applied: false` and `forwarded: false`: the server does not apply the overrides to a vector job yet (a vector request that carries `overrides` is refused) and sends nothing to a machine. Role operator or higher. Scope `jobs:prepare` if the token is limited by scopes.",
+        "x-role": "operator",
+        "x-scope": "jobs:prepare",
+        "x-error-codes": [
+          "bad_objects",
+          "bad_plugin_request",
+          "bad_request",
+          "forbidden",
+          "forbidden_scope",
+          "not_supported",
+          "unauthorized",
+          "unknown_machine"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObjectOverridesRequest"
+              },
+              "example": {
+                "overrides": [
+                  {
+                    "id": "logo",
+                    "power": 20,
+                    "passes": 2
+                  }
+                ],
+                "on_excess": "reject"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineOperation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused with `bad_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused with `unknown_machine`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unknown_machine",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused with `bad_objects`, `bad_plugin_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_objects",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Refused with `not_supported`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "not_supported",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/work/machines/{id}/tools": {
       "get": {
         "operationId": "get_work_machines_id_tools",
@@ -23252,6 +23570,105 @@
         ],
         "additionalProperties": false,
         "description": "At most `test_fire_max_pct` of the full power and `test_fire_max_s` seconds."
+      },
+      "ObjectsRequest": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "`layer`, `points` and `closed` as in a vector job, and optionally `id`, `name` and `part`."
+            }
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "The operations of the vector job (`layer`, `mode`, `power_pct`, `speed`, `passes`)."
+            }
+          },
+          "artifact_text": {
+            "type": "string",
+            "description": "The JSON of a vector job, instead of `paths` and `operations`."
+          }
+        },
+        "additionalProperties": false,
+        "description": "The drawing of a vector job of a laser, to list its objects."
+      },
+      "ObjectOverridesRequest": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "artifact_text": {
+            "type": "string",
+            "description": "The JSON of a vector job, instead of `paths` and `operations`."
+          },
+          "overrides": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "The identity of the object."
+                },
+                "power": {
+                  "type": "number"
+                },
+                "speed": {
+                  "type": "number"
+                },
+                "passes": {
+                  "type": "integer"
+                },
+                "mode": {
+                  "type": "string",
+                  "description": "`cut`, `engrave` or `skip`."
+                },
+                "layer": {
+                  "type": "string",
+                  "description": "The layer the object is worked with."
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "on_excess": {
+            "type": "string",
+            "description": "`reject` (the default) or `clamp`, which the machine takes only when its `over_limit` is `clamp`."
+          },
+          "max_overrides": {
+            "type": "integer"
+          },
+          "digest": {
+            "type": "string",
+            "description": "The `digest` of the list of objects the overrides were made for."
+          }
+        },
+        "required": [
+          "overrides"
+        ],
+        "additionalProperties": false,
+        "description": "The overrides to check against the drawing, the layers of the job and the limits of the machine. A key that is missing is not changed; `max_overrides` can only be lowered from 1000."
       },
       "TemperatureRequest": {
         "type": "object",

@@ -17,6 +17,8 @@ use crate::state::AppState;
 const ROUTES: &[MachineRoute] = &[
     MachineRoute::new("POST", "laser/test-fire", "operator", "jobs:start"),
     MachineRoute::new("POST", "laser/release", "admin", "machines:manage"),
+    MachineRoute::new("POST", "laser/objects", "operator", "jobs:prepare"),
+    MachineRoute::new("POST", "laser/objects/check", "operator", "jobs:prepare"),
 ];
 
 /// The laser machines of the server.
@@ -164,6 +166,8 @@ impl MachinePlugin for LaserPlugin {
         match route {
             "laser/test-fire" => self.engine.test_fire(machine, &cfg, body),
             "laser/release" => Ok(self.engine.release(machine)),
+            "laser/objects" => crate::objects::describe(body, &cfg),
+            "laser/objects/check" => crate::objects::check(body, &cfg),
             _ => Err(PluginError::NotSupported(
                 "the machine has no such operation",
             )),

@@ -55,6 +55,14 @@ pub fn routes() -> Router<Shared> {
             "/api/v1/work/machines/:id/laser/release",
             post(op_laser_release),
         )
+        .route(
+            "/api/v1/work/machines/:id/laser/objects",
+            post(op_laser_objects),
+        )
+        .route(
+            "/api/v1/work/machines/:id/laser/objects/check",
+            post(op_laser_objects_check),
+        )
         .route("/api/v1/work/machines/:id/tools", get(op_tools))
         .route(
             "/api/v1/work/machines/:id/feeders",
@@ -396,6 +404,8 @@ machine_op!(op_emergency_stop, "POST", "emergency-stop");
 machine_op!(op_release, "POST", "release");
 machine_op!(op_test_fire, "POST", "laser/test-fire");
 machine_op!(op_laser_release, "POST", "laser/release");
+machine_op!(op_laser_objects, "POST", "laser/objects");
+machine_op!(op_laser_objects_check, "POST", "laser/objects/check");
 machine_op!(op_tools, "GET", "tools");
 machine_op!(op_feeders, "GET", "feeders");
 machine_op!(op_set_feeder, "PUT", "feeders");
