@@ -257,6 +257,20 @@
           }
         },
         {
+          "name": "bambu_state.rs",
+          "tree_name": "bambu_state.rs bambu_source.rs",
+          "desc": {
+            "en": "the state of a Bambu printer, read only",
+            "es": "el estado de una Bambu, solo lectura",
+            "de": "der Zustand eines Bambu-Druckers, nur lesend",
+            "fr": "l'état d'une Bambu, en lecture seule",
+            "it": "lo stato di una Bambu, in sola lettura",
+            "ja": "Bambu プリンターの状態 (読み取り専用)",
+            "zh": "Bambu 打印机的状态（只读）",
+            "pt": "o estado de uma Bambu, só leitura"
+          }
+        },
+        {
           "name": "pnp_nodes.rs",
           "tree_name": "pnp_nodes.rs api_pnp_nodes.rs",
           "desc": {
