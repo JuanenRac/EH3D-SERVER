@@ -1,6 +1,7 @@
-//! The `bambu` plugin: Bambu Lab printers whose state the server READS and nothing else. A machine of this plugin has no job, no print, no move, no heater and no light: it
-//! declares `writes: none`, every operation that would change something answers `405 bambu_read_only` (or `501 not_supported` when the route does not exist for it) and the one
-//! route it adds, `GET /api/v1/work/machines/{id}/state`, only reads.
+//! The `bambu` plugin: Bambu Lab printers whose state the server reads (`GET /api/v1/work/machines/{id}/state`) and to which it may send a few orders and only those
+//! (`POST .../bambu/light`, `fan`, `temperature` and `print`; `src/bambu_command.rs`). A machine has no job of the queue: everything of a job is `405 bambu_read_only`, and
+//! the routes of the other plugins are `501 not_supported`. The orders are **off by default**: they need the general switch `bambu_write_enabled`, the switch of the group,
+//! the settings `enabled` and `write` of the machine and `"confirm": true` in the request. Only the simulated printer takes them; the link to a real printer is pending.
 //!
 //! The state comes from a [`MessageSource`] (`src/bambu_source.rs`), which can only hand messages out: a **simulated** print made by a seed, a **capture** read from a folder that
 //! the person who runs the server names (`EH3D_BAMBU_CAPTURE_DIR`), or the **real link** to a printer, which is pending and off (`501 bambu_network_pending`). The messages are
@@ -16,11 +17,16 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
+use crate::bambu_command::{
+    CommandSink, Group, HeatLimits, Heater, Order, Refusal, SimulatedSink, HARD_BED_MAX_C,
+    HARD_HEAT_MAX_S, HARD_NOZZLE_MAX_C,
+};
 use crate::bambu_source::{
     drain, valid_capture_name, AccessBook, CaptureLimits, CaptureSource, MessageSource,
     SimulatedSource, ENV_CAPTURE_DIR, MAX_PER_READ, MAX_SIM_STEPS,
@@ -35,7 +41,18 @@ use crate::state::AppState;
 use crate::sync::Locked;
 
 /// The routes the plugin adds under `/api/v1/work/machines/{id}/`: one read.
-const ROUTES: &[MachineRoute] = &[MachineRoute::new("GET", "state", "viewer", "machines:view")];
+const ROUTES: &[MachineRoute] = &[
+    MachineRoute::new("GET", "state", "viewer", "machines:view"),
+    MachineRoute::new("POST", "bambu/light", "operator", "jobs:start"),
+    MachineRoute::new("POST", "bambu/fan", "operator", "jobs:start"),
+    MachineRoute::new("POST", "bambu/temperature", "operator", "jobs:start"),
+    MachineRoute::new("POST", "bambu/print", "operator", "jobs:cancel"),
+];
+
+/// How often the heaters that wait to be switched off are looked at.
+const WATCH_EVERY: Duration = Duration::from_millis(200);
+/// How long after a switch off that failed it is tried again.
+const RETRY_OFF: Duration = Duration::from_secs(5);
 
 /// How many messages one reading takes from the source.
 pub const BATCH: usize = 8;
@@ -49,6 +66,10 @@ pub const SETTINGS_HELP: &[(&str, &str)] = &[
     ("steps", "how many reports the simulated print has after the whole one, 1 to 1000 (20 by default)"),
     ("min_interval_s", "the least seconds between two readings of the source, 1 to 3600 (never less than bambu_read_min_interval_s of the server)"),
     ("max_message_kb", "the largest message that is read, in kilobytes, 1 to 1024 (never more than bambu_read_max_message_kb of the server)"),
+    ("write", "true to let the machine send its orders to the printer (false by default; the switches of the security page must be on too)"),
+    ("nozzle_max_c", "the hottest the nozzle may be asked, 1 to 300 (never more than bambu_write_nozzle_max_c of the server)"),
+    ("bed_max_c", "the hottest the bed may be asked, 1 to 100 (never more than bambu_write_bed_max_c of the server)"),
+    ("heat_max_s", "the longest a heater is left on, 1 to 3600 seconds (never more than bambu_write_heat_max_s of the server)"),
 ];
 
 /// Where the messages of a machine come from.
@@ -88,6 +109,9 @@ pub struct BambuConfig {
     pub steps: usize,
     pub min_interval_s: u64,
     pub max_message_kb: u64,
+    pub write: bool,
+    /// The limits of the machine over the heaters; the hard ceilings when it names none.
+    pub heat: HeatLimits,
 }
 
 impl Default for BambuConfig {
@@ -100,6 +124,12 @@ impl Default for BambuConfig {
             steps: 20,
             min_interval_s: 1,
             max_message_kb: 1024,
+            write: false,
+            heat: HeatLimits {
+                nozzle_max_c: HARD_NOZZLE_MAX_C,
+                bed_max_c: HARD_BED_MAX_C,
+                heat_max_s: HARD_HEAT_MAX_S,
+            },
         }
     }
 }
@@ -151,6 +181,18 @@ impl BambuConfig {
         }
         if let Some(n) = whole_in(settings, "max_message_kb", 1, 1_024)? {
             c.max_message_kb = n;
+        }
+        if let Some(b) = flag_in(settings, "write")? {
+            c.write = b;
+        }
+        if let Some(n) = whole_in(settings, "nozzle_max_c", 1, HARD_NOZZLE_MAX_C)? {
+            c.heat.nozzle_max_c = n;
+        }
+        if let Some(n) = whole_in(settings, "bed_max_c", 1, HARD_BED_MAX_C)? {
+            c.heat.bed_max_c = n;
+        }
+        if let Some(n) = whole_in(settings, "heat_max_s", 1, HARD_HEAT_MAX_S)? {
+            c.heat.heat_max_s = n;
         }
         Ok(c)
     }
@@ -383,10 +425,147 @@ impl BambuEngine {
     }
 }
 
-/// The Bambu Lab printers the server reads.
+/// The orders given to one machine: its simulated printer and the heaters that wait to be switched off.
+struct Link {
+    sink: Arc<SimulatedSink>,
+    off: HashMap<Heater, Instant>,
+}
+
+#[derive(Default)]
+struct Links {
+    machines: HashMap<String, Link>,
+    watching: bool,
+}
+
+/// Gives the orders to the printers and sets a heater back to 0 when its time is over. What waits is kept in memory only.
+#[derive(Default)]
+pub struct Orders {
+    links: Mutex<Links>,
+    sequence: AtomicU64,
+}
+
+impl Orders {
+    fn next(&self) -> u64 {
+        self.sequence.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    /// Gives one order to the machine at the instant `now`. A heater that is turned on is noted to be switched off even when the message failed, since part of it may have
+    /// arrived.
+    pub fn give(&self, machine: &str, order: Order, now: Instant) -> Result<Value, Value> {
+        let message = order.message(self.next());
+        let mut links = self.links.locked();
+        let link = links
+            .machines
+            .entry(machine.to_string())
+            .or_insert_with(|| Link {
+                sink: SimulatedSink::new(),
+                off: HashMap::new(),
+            });
+        let sent = link.sink.send(&message);
+        if let Order::Temperature {
+            heater,
+            target_c,
+            seconds,
+        } = order
+        {
+            if target_c > 0 {
+                link.off
+                    .insert(heater, now + Duration::from_secs(u64::from(seconds)));
+            } else if sent.is_ok() {
+                link.off.remove(&heater);
+            }
+        }
+        match sent {
+            Ok(()) => Ok(message),
+            Err(_) => Err(message),
+        }
+    }
+
+    /// Switches off every heater whose time is over: the machine, the heater and whether the message was given. One that failed is tried again later.
+    pub fn expire(&self, now: Instant) -> Vec<(String, Heater, bool)> {
+        let mut done = Vec::new();
+        let mut links = self.links.locked();
+        for (machine, link) in links.machines.iter_mut() {
+            let due: Vec<Heater> = link
+                .off
+                .iter()
+                .filter(|(_, at)| **at <= now)
+                .map(|(heater, _)| *heater)
+                .collect();
+            for heater in due {
+                let off = Order::Temperature {
+                    heater,
+                    target_c: 0,
+                    seconds: 0,
+                };
+                let sent = link.sink.send(&off.message(self.next())).is_ok();
+                if sent {
+                    link.off.remove(&heater);
+                } else {
+                    link.off.insert(heater, now + RETRY_OFF);
+                }
+                done.push((machine.clone(), heater, sent));
+            }
+        }
+        done
+    }
+
+    /// Starts the thread that switches the heaters off, when one waits and none runs. It ends when nothing waits.
+    fn watch(self: &Arc<Self>, st: Weak<AppState>) {
+        {
+            let mut links = self.links.locked();
+            if links.watching || links.machines.values().all(|l| l.off.is_empty()) {
+                return;
+            }
+            links.watching = true;
+        }
+        let orders = Arc::clone(self);
+        std::thread::spawn(move || loop {
+            std::thread::sleep(WATCH_EVERY);
+            for (machine, heater, sent) in orders.expire(Instant::now()) {
+                if let Some(st) = st.upgrade() {
+                    st.audit.event(
+                        "bambu_heat_off",
+                        &[
+                            ("machine", &machine),
+                            ("heater", heater.word()),
+                            ("result", if sent { "sent" } else { "failed" }),
+                        ],
+                    );
+                }
+            }
+            let mut links = orders.links.locked();
+            if links.machines.values().all(|l| l.off.is_empty()) {
+                links.watching = false;
+                return;
+            }
+        });
+    }
+
+    /// What a client reads of the orders of a machine: how many are kept by the simulated printer, the last one and the heaters that wait.
+    pub fn view(&self, machine: &str, now: Instant) -> Value {
+        let links = self.links.locked();
+        let Some(link) = links.machines.get(machine) else {
+            return json!({"messages": 0, "last_message": null, "heat_off_pending": []});
+        };
+        let sent = link.sink.sent();
+        let pending: Vec<Value> = [Heater::Nozzle, Heater::Bed]
+            .iter()
+            .filter_map(|heater| {
+                link.off.get(heater).map(|at| {
+                    json!({"heater": heater.word(), "in_s": at.saturating_duration_since(now).as_secs()})
+                })
+            })
+            .collect();
+        json!({"messages": sent.len(), "last_message": sent.last(), "heat_off_pending": pending})
+    }
+}
+
+/// The Bambu Lab printers of the server.
 #[derive(Default)]
 pub struct BambuPlugin {
     engine: BambuEngine,
+    orders: Arc<Orders>,
 }
 
 impl BambuPlugin {
@@ -404,12 +583,162 @@ impl BambuPlugin {
             capture_dir(),
         )
     }
+
+    /// The groups of orders that the switches and the machine let through now. Only the simulated printer takes orders.
+    fn open_groups(st: &Arc<AppState>, cfg: &BambuConfig) -> Vec<&'static str> {
+        let hot = st.policy.get();
+        if !hot.bambu_write_enabled
+            || !cfg.enabled
+            || !cfg.write
+            || cfg.source != SourceKind::Simulated
+        {
+            return Vec::new();
+        }
+        [
+            ("light_fan", hot.bambu_write_light_fan_enabled),
+            ("temperature", hot.bambu_write_temperature_enabled),
+            ("print_control", hot.bambu_write_print_enabled),
+        ]
+        .into_iter()
+        .filter_map(|(word, on)| on.then_some(word))
+        .collect()
+    }
+
+    /// The limits in force over the heaters of a machine: nothing a machine says raises one of the server.
+    fn heat_limits(st: &Arc<AppState>, cfg: &BambuConfig) -> HeatLimits {
+        cfg.heat.stricter(HeatLimits {
+            nozzle_max_c: st.cfg.bambu_write_nozzle_max_c,
+            bed_max_c: st.cfg.bambu_write_bed_max_c,
+            heat_max_s: st.cfg.bambu_write_heat_max_s,
+        })
+    }
+
+    /// Checks one order and gives it: the switches, the machine, the body and the source, in that order.
+    fn check_order(
+        st: &Arc<AppState>,
+        cfg: &BambuConfig,
+        route: &str,
+        body: &Value,
+    ) -> PluginResult<Order> {
+        let off = |why: &str| Err(PluginError::Coded("bambu_write_off", why.to_string()));
+        let hot = st.policy.get();
+        let group = match route {
+            "bambu/light" | "bambu/fan" => Group::LightFan,
+            "bambu/temperature" => Group::Temperature,
+            "bambu/print" => Group::PrintControl,
+            _ => {
+                return Err(PluginError::NotSupported(
+                    "the machine has no such operation",
+                ))
+            }
+        };
+        if !hot.bambu_write_enabled {
+            return off("the orders to Bambu printers are off on this server (the switch bambu_write_enabled of the security page)");
+        }
+        let (on, switch) = match group {
+            Group::LightFan => (
+                hot.bambu_write_light_fan_enabled,
+                "bambu_write_light_fan_enabled",
+            ),
+            Group::Temperature => (
+                hot.bambu_write_temperature_enabled,
+                "bambu_write_temperature_enabled",
+            ),
+            Group::PrintControl => (hot.bambu_write_print_enabled, "bambu_write_print_enabled"),
+        };
+        if !on {
+            return off(&format!("the switch {switch} of the security page is off"));
+        }
+        if !cfg.enabled || !cfg.write {
+            return off(
+                "the machine takes no order (its settings enabled and write must both be true)",
+            );
+        }
+        let order = match route {
+            "bambu/light" => Order::light(body),
+            "bambu/fan" => Order::fan(body),
+            "bambu/temperature" => Order::temperature(body, Self::heat_limits(st, cfg)),
+            _ => Order::print_control(body),
+        }
+        .map_err(|refusal| match refusal {
+            Refusal::Bad(why) => PluginError::Bad(why),
+            Refusal::NotConfirmed => PluginError::Coded(
+                "bambu_confirm_required",
+                "say \"confirm\": true to send the order".into(),
+            ),
+            Refusal::OverTemperature(why) => PluginError::Coded("temperature_over_limit", why),
+            Refusal::HeatTooLong(why) => PluginError::Coded("bambu_heat_too_long", why),
+        })?;
+        match cfg.source {
+            SourceKind::Simulated => Ok(order),
+            SourceKind::Capture => Err(PluginError::Coded(
+                "bambu_write_no_link",
+                "a capture is only read: there is no printer to give an order to".into(),
+            )),
+            SourceKind::Network => Err(PluginError::Coded(
+                "bambu_network_pending",
+                "the real link to a printer is not built: nothing is sent to a printer".into(),
+            )),
+        }
+    }
+
+    /// Does one order and writes it in the audit, given or refused.
+    fn order(
+        &self,
+        st: &Arc<AppState>,
+        machine: &str,
+        route: &str,
+        body: &Value,
+        by: &str,
+    ) -> PluginResult<Value> {
+        let cfg = Self::config(st, machine)?;
+        let audit = |what: &str, result: &str| {
+            st.audit.event(
+                "bambu_order",
+                &[
+                    ("machine", machine),
+                    ("by", by),
+                    ("route", route),
+                    ("order", what),
+                    ("result", result),
+                ],
+            );
+        };
+        let order = match Self::check_order(st, &cfg, route, body) {
+            Ok(order) => order,
+            Err(e) => {
+                audit("", e.code());
+                return Err(e);
+            }
+        };
+        let given = self.orders.give(machine, order, Instant::now());
+        self.orders.watch(Arc::downgrade(st));
+        match given {
+            Ok(message) => {
+                audit(&order.describe(), "sent");
+                Ok(json!({
+                    "machine": machine,
+                    "sent": true,
+                    "evidence": "simulator",
+                    "message": message,
+                    "orders": self.orders.view(machine, Instant::now()),
+                }))
+            }
+            Err(_) => {
+                audit(&order.describe(), "bambu_write_failed");
+                Err(PluginError::Coded(
+                    "bambu_write_failed",
+                    "the order could not be given to the printer".into(),
+                ))
+            }
+        }
+    }
 }
 
 fn read_only() -> PluginError {
     PluginError::Coded(
         "bambu_read_only",
-        "a machine of the plugin bambu only reads the state of its printer: it takes no job and sends the printer nothing".into(),
+        "a machine of the plugin bambu takes no job: it starts, resumes and uploads nothing".into(),
     )
 }
 
@@ -419,7 +748,7 @@ impl MachinePlugin for BambuPlugin {
     }
 
     fn title(&self) -> &'static str {
-        "Bambu Lab printers, read only: the state of a printer (heaters, job, layers, fans, lights, AMS, alerts) from a simulated print or a capture; it sends the printer nothing"
+        "Bambu Lab printers: the state of a printer (heaters, job, layers, fans, lights, AMS, alerts) from a simulated print or a capture, and a few orders that are off by default (light, fan, temperatures, hold, stop)"
     }
 
     fn capabilities(&self) -> Value {
@@ -429,9 +758,14 @@ impl MachinePlugin for BambuPlugin {
         }
         json!({
             "requests": [],
-            "writes": "none",
-            "read_only": true,
-            "routes": [{"method": "GET", "path": "state", "role": "viewer", "scope": "machines:view"}],
+            "writes": "limited",
+            "writes_default": "off",
+            "read_only": false,
+            "orders": ["light", "fan", "temperature", "pause", "stop"],
+            "routes": ROUTES
+                .iter()
+                .map(|r| json!({"method": r.method, "path": r.path, "role": r.role, "scope": r.scope}))
+                .collect::<Vec<_>>(),
             "pause": "none",
             "confirm": false,
             "stop": false,
@@ -473,9 +807,19 @@ impl MachinePlugin for BambuPlugin {
         let eff = Self::effective(st, &cfg);
         // only whether the private file has an entry for the machine: nothing of what is in it
         let configured = AccessBook::from_env().is_ok_and(|book| book.has(machine));
+        let open = Self::open_groups(st, &cfg);
+        let limits = Self::heat_limits(st, &cfg);
         json!({
-            "read_only": true,
-            "writes": "none",
+            "read_only": open.is_empty(),
+            "writes": if open.is_empty() { "none" } else { "limited" },
+            "write": cfg.write,
+            "open_groups": open,
+            "limits": {
+                "nozzle_max_c": limits.nozzle_max_c,
+                "bed_max_c": limits.bed_max_c,
+                "heat_max_s": limits.heat_max_s,
+            },
+            "orders": self.orders.view(machine, Instant::now()),
             "enabled": cfg.enabled,
             "reader_on": st.policy.get().bambu_read_enabled,
             "source": cfg.source.word(),
@@ -495,13 +839,11 @@ impl MachinePlugin for BambuPlugin {
         st: &Arc<AppState>,
         machine: &str,
         route: &str,
-        _body: &Value,
-        _by: &str,
+        body: &Value,
+        by: &str,
     ) -> PluginResult<Value> {
         if route != "state" {
-            return Err(PluginError::NotSupported(
-                "the machine has no such operation",
-            ));
+            return self.order(st, machine, route, body, by);
         }
         let cfg = Self::config(st, machine)?;
         if !st.policy.get().bambu_read_enabled {
@@ -519,6 +861,10 @@ impl MachinePlugin for BambuPlugin {
         let eff = Self::effective(st, &cfg);
         let mut answer = self.engine.read(machine, &eff, Instant::now())?;
         answer["machine"] = json!(machine);
+        if !Self::open_groups(st, &cfg).is_empty() {
+            answer["read_only"] = json!(false);
+            answer["writes"] = json!("limited");
+        }
         Ok(answer)
     }
 
@@ -577,6 +923,54 @@ impl MachinePlugin for BambuPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_heater_is_switched_off_when_its_time_is_over_and_a_new_order_moves_the_time() {
+        let orders = Orders::default();
+        let t0 = Instant::now();
+        let bed = |target_c, seconds| Order::Temperature {
+            heater: Heater::Bed,
+            target_c,
+            seconds,
+        };
+        orders.give("m", bed(60, 10), t0).unwrap();
+        assert!(orders.expire(t0 + Duration::from_secs(9)).is_empty());
+        orders
+            .give("m", bed(50, 10), t0 + Duration::from_secs(8))
+            .unwrap();
+        assert!(orders.expire(t0 + Duration::from_secs(17)).is_empty());
+        assert_eq!(
+            orders.expire(t0 + Duration::from_secs(18)),
+            vec![("m".to_string(), Heater::Bed, true)]
+        );
+        let view = orders.view("m", t0);
+        assert_eq!(view["last_message"]["print"]["param"], "M140 S0\n");
+        assert_eq!(view["heat_off_pending"], json!([]));
+        // a target of 0 takes the wait away
+        orders.give("m", bed(60, 10), t0).unwrap();
+        orders.give("m", bed(0, 0), t0).unwrap();
+        assert!(orders.expire(t0 + Duration::from_secs(100)).is_empty());
+    }
+
+    #[test]
+    fn a_switch_off_that_fails_is_tried_again() {
+        let orders = Orders::default();
+        let t0 = Instant::now();
+        let order = Order::Temperature {
+            heater: Heater::Nozzle,
+            target_c: 200,
+            seconds: 1,
+        };
+        orders.give("m", order, t0).unwrap();
+        orders.links.locked().machines["m"].sink.break_link();
+        let later = t0 + Duration::from_secs(1);
+        assert_eq!(
+            orders.expire(later),
+            vec![("m".to_string(), Heater::Nozzle, false)]
+        );
+        assert!(orders.expire(later).is_empty());
+        assert_eq!(orders.expire(later + RETRY_OFF).len(), 1);
+    }
 
     fn eff(cfg: &BambuConfig, floor: u64, ceiling_kb: u64) -> Effective {
         Effective::new(cfg, floor, ceiling_kb, None)
@@ -793,15 +1187,23 @@ mod tests {
     }
 
     #[test]
-    fn the_plugin_takes_no_job_and_declares_no_write() {
+    fn the_plugin_takes_no_job_and_declares_its_few_orders() {
         let plugin = BambuPlugin::default();
         let caps = plugin.capabilities();
-        assert_eq!(caps["writes"], "none");
+        assert_eq!(caps["writes"], "limited");
+        assert_eq!(caps["writes_default"], "off");
+        assert_eq!(
+            caps["orders"],
+            json!(["light", "fan", "temperature", "pause", "stop"])
+        );
         assert_eq!(caps["requests"], json!([]));
         assert_eq!(caps["evidence"], "simulator");
         assert_eq!(caps["network"], "pending");
-        assert!(plugin.routes().iter().all(|r| r.method == "GET"));
-        assert_eq!(plugin.routes().len(), 1);
+        assert!(plugin
+            .routes()
+            .iter()
+            .all(|r| (r.method == "GET") == (r.path == "state")));
+        assert_eq!(plugin.routes().len(), 5);
         assert!(plugin.manages_machines());
         for (key, _) in SETTINGS_HELP {
             assert!(

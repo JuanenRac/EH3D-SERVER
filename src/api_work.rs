@@ -64,6 +64,19 @@ pub fn routes() -> Router<Shared> {
             post(op_laser_objects_check),
         )
         .route("/api/v1/work/machines/:id/state", get(op_state))
+        .route(
+            "/api/v1/work/machines/:id/bambu/light",
+            post(op_bambu_light),
+        )
+        .route("/api/v1/work/machines/:id/bambu/fan", post(op_bambu_fan))
+        .route(
+            "/api/v1/work/machines/:id/bambu/temperature",
+            post(op_bambu_temperature),
+        )
+        .route(
+            "/api/v1/work/machines/:id/bambu/print",
+            post(op_bambu_print),
+        )
         .route("/api/v1/work/machines/:id/tools", get(op_tools))
         .route(
             "/api/v1/work/machines/:id/feeders",
@@ -408,6 +421,10 @@ machine_op!(op_laser_release, "POST", "laser/release");
 machine_op!(op_laser_objects, "POST", "laser/objects");
 machine_op!(op_laser_objects_check, "POST", "laser/objects/check");
 machine_op!(op_state, "GET", "state");
+machine_op!(op_bambu_light, "POST", "bambu/light");
+machine_op!(op_bambu_fan, "POST", "bambu/fan");
+machine_op!(op_bambu_temperature, "POST", "bambu/temperature");
+machine_op!(op_bambu_print, "POST", "bambu/print");
 machine_op!(op_tools, "GET", "tools");
 machine_op!(op_feeders, "GET", "feeders");
 machine_op!(op_set_feeder, "PUT", "feeders");

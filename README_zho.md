@@ -217,7 +217,7 @@ EH3D-SERVER/
 │   ├── plugins.rs work.rs feed.rs api_work.rs                                                           机床插件、作业队列、事件、通知
 │   ├── laser.rs pnp.rs pcb.rs plugin_*.rs                                                               模拟的激光、贴片和电路板机床
 │   ├── printers.rs api_printers.rs printer_readers.rs printer_status.rs                                 监视的 3D 打印机（只读）
-│   ├── bambu_state.rs bambu_source.rs                                                                   Bambu 打印机的状态（只读）
+│   ├── bambu_state.rs bambu_source.rs bambu_command.rs                                                  Bambu 打印机的状态（只读）
 │   ├── pnp_nodes.rs api_pnp_nodes.rs                                                                    贴片机的节点
 │   ├── cnc.rs gerber.rs cam.rs                                                                          模拟的 CNC 机床以及 Gerber 和 CAM 工作进程
 │   ├── mdns.rs compat.rs                                                                                mDNS 发布与兼容密钥

@@ -76,6 +76,18 @@ bambu_read_enabled = false
 bambu_read_min_interval_s = 5
 # The largest message of the report of a printer that is read, in kilobytes (1 to 1024): a machine can ask for less, never for more, and a client can only lower it.
 bambu_read_max_message_kb = 256
+# ---- the orders of those machines (docs/MACHINE_PLUGINS.md): the chamber light, the part cooling fan, the targets of nozzle and bed, hold and stop. Never a job, a move, an
+# extrusion, a file or a line of G-code of a client. Each switch is off by default; the general one and the one of the group must both be on, and the machine needs write = true.
+# Only the simulated printer is served: the link to a real printer is not built.
+bambu_write_enabled = false
+bambu_write_light_fan_enabled = false
+bambu_write_temperature_enabled = false
+bambu_write_print_enabled = false
+# The hottest the nozzle (1 to 300) and the bed (1 to 100) may be asked, in degrees; a client can only lower them.
+bambu_write_nozzle_max_c = 220
+bambu_write_bed_max_c = 60
+# The seconds after which the server sets a heater it turned on back to 0 (1 to 3600); a client can only lower it.
+bambu_write_heat_max_s = 600
 # ---- the nodes of the pick-and-place machines (feeders and heads), docs/MACHINE_PLUGINS.md
 # Let the server keep a list of the nodes, ask them for their status and show it in /api/v1/pnp/nodes and in the fleet. Off: the routes answer 501 and no connection to a node is opened.
 pnp_nodes_enabled = false

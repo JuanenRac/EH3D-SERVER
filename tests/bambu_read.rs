@@ -207,8 +207,9 @@ async fn the_plugin_is_listed_as_read_only_and_as_a_simulator_that_takes_no_requ
         .expect("the plugin is listed");
     assert_eq!(p["manages_machines"], true);
     let caps = &p["capabilities"];
-    assert_eq!(caps["writes"], "none");
-    assert_eq!(caps["read_only"], true);
+    assert_eq!(caps["writes"], "limited");
+    assert_eq!(caps["writes_default"], "off");
+    assert_eq!(caps["read_only"], false);
     assert_eq!(caps["requests"], json!([]));
     assert_eq!(caps["evidence"], "simulator");
     assert_eq!(caps["network"], "pending");

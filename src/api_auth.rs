@@ -367,6 +367,26 @@ async fn policy(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
             json!(h.bambu_read_enabled),
             h.is_safe("bambu_read_enabled"),
         ),
+        switch(
+            "bambu_write_enabled",
+            json!(h.bambu_write_enabled),
+            h.is_safe("bambu_write_enabled"),
+        ),
+        switch(
+            "bambu_write_light_fan_enabled",
+            json!(h.bambu_write_light_fan_enabled),
+            h.is_safe("bambu_write_light_fan_enabled"),
+        ),
+        switch(
+            "bambu_write_temperature_enabled",
+            json!(h.bambu_write_temperature_enabled),
+            h.is_safe("bambu_write_temperature_enabled"),
+        ),
+        switch(
+            "bambu_write_print_enabled",
+            json!(h.bambu_write_print_enabled),
+            h.is_safe("bambu_write_print_enabled"),
+        ),
     ];
     let attention: Vec<String> = switches
         .iter()

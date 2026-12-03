@@ -162,6 +162,10 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/work/machines/:id` | GET | viewer + `machines:view` | Read a machine of a plugin |
 | `/api/v1/work/machines/:id` | PUT | admin + `machines:manage` | Change a machine made through the plugins |
 | `/api/v1/work/machines/:id` | DELETE | admin + `machines:manage` | Remove a machine made through the plugins |
+| `/api/v1/work/machines/:id/bambu/fan` | POST | operator + `jobs:start` | Set the part cooling fan of a Bambu Lab printer |
+| `/api/v1/work/machines/:id/bambu/light` | POST | operator + `jobs:start` | Switch the chamber light of a Bambu Lab printer |
+| `/api/v1/work/machines/:id/bambu/print` | POST | operator + `jobs:cancel` | Hold or stop the print of a Bambu Lab printer |
+| `/api/v1/work/machines/:id/bambu/temperature` | POST | operator + `jobs:start` | Set the target of the nozzle or the bed of a Bambu Lab printer for a limited time |
 | `/api/v1/work/machines/:id/compat/key` | GET | admin + `machines:manage` | Whether a 3D printer has a key for the compatibility routes |
 | `/api/v1/work/machines/:id/compat/key` | POST | admin + `machines:manage` | Make the key of a 3D printer for the compatibility routes |
 | `/api/v1/work/machines/:id/compat/key` | DELETE | admin + `machines:manage` | Take the compatibility key of a 3D printer away |
@@ -178,7 +182,7 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/work/machines/:id/layer` | GET | viewer + `machines:view` | The layer a 3D printer is at |
 | `/api/v1/work/machines/:id/position` | GET | viewer + `machines:view` | Where a CNC machine is |
 | `/api/v1/work/machines/:id/release` | POST | admin + `machines:manage` | Release the latch of an emergency stop of a CNC machine or a 3D printer |
-| `/api/v1/work/machines/:id/state` | GET | viewer + `machines:view` | The state of a Bambu Lab printer, read only |
+| `/api/v1/work/machines/:id/state` | GET | viewer + `machines:view` | The state of a Bambu Lab printer |
 | `/api/v1/work/machines/:id/temperatures` | GET | viewer + `machines:view` | The heaters of a 3D printer |
 | `/api/v1/work/machines/:id/temperatures` | PUT | operator + `jobs:start` | Set the target of a heater of a 3D printer |
 | `/api/v1/work/machines/:id/tools` | GET | viewer + `machines:view` | What a CAM worker has built in |
