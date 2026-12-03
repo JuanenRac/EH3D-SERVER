@@ -813,7 +813,7 @@ op("POST", "/work/jobs", "work", "operator", "Prepare a job on a machine of any 
    errors=["unknown_machine", "bad_plugin_request", "bad_app", "queue_full", "plugin_failed", "bad_gcode", "no_work", "too_big", "outside_course",
            "laser_power_limit", "laser_feed_limit", "laser_estop_latched", "pnp_feeder_short", "out_of_travel", "machine_alarm", "spindle_limit",
            "bad_gerber", "bad_rules", "missing_layer", "unit_unknown", "input_too_large", "bad_params", "enclosure_open", "air_assist_off", "focus_not_checked",
-           "test_fire_refused", "bad_operation", "bad_placement_list", "temperature_over_limit", "program_over_limit", "printer_latched", "printer_disconnected"],
+           "test_fire_refused", "bad_operation", "bad_placement_list", "temperature_over_limit", "program_over_limit", "printer_latched", "printer_disconnected", "bambu_read_only"],
    desc="The plugin of the machine checks the request and makes the job ready (`queued`); nothing moves until a person starts it. At most `work_queue_max` jobs wait. "
         "A laser job is held to the power, the feed and the bed of its machine (`laser_power_limit`, `laser_feed_limit`, `outside_course`) and nothing is prepared on a laser that an emergency stop latched until an administrator releases it (`laser_estop_latched`); "
         "a placement job needs its parts in the feeders of the machine (`pnp_feeder_short`).",
@@ -904,6 +904,12 @@ op("PUT", "/work/machines/{id}/temperatures", "work", "operator", "Set the targe
    desc="Refused above the limit of the heater (the profile of the model, or the limit set for the machine).", example={"heater": "bed", "target_c": 60})
 op("GET", "/work/machines/{id}/layer", "work", "viewer", "The layer a 3D printer is at", scope="machines:view", errors=MACHINE_ERR + ["not_supported", "printer_disconnected"], **MOP,
    desc="The layer, the layers of the program when the printer says them, the height and an estimate of the time left.")
+op("GET", "/work/machines/{id}/state", "work", "viewer", "The state of a Bambu Lab printer, read only", scope="machines:view", errors=MACHINE_ERR + ["not_supported", "bambu_off", "bambu_source", "bambu_network_pending"], **MOP,
+   desc="Only for a machine of the `bambu` plugin, which only reads: it takes no job and sends the printer nothing (`capabilities.writes` is `none`; an operation that would write is `405 bambu_read_only`). "
+        "The answer has the normalized `state` (`eh3d.bambu.state/1`: what the printer is doing, its heaters, the job, the fans, the lights, the AMS and the alerts; what the printer did not say is `null`), "
+        "`evidence` (`simulator` for a simulated print, `capture` for a file that was saved; nothing has run against a real printer), `source`, `health` (`ok`, `ended`, `no_report` or `source_error`), `fresh` (false when the interval between two readings is not over and the state is the one the machine already had), "
+        "`next_read_in_s`, `age_s` and `read` (messages read, reports, messages that failed with their stable words, fields dropped). It is `409 bambu_off` while the switch `bambu_read_enabled` of the security page or the setting `enabled` of the machine is off, "
+        "`501 bambu_network_pending` for the source `network` (the real link is not built) and `502 bambu_source` when a capture cannot be opened. The address, the serial number and the access code of a printer are never in an answer.")
 op("POST", "/work/farm/jobs", "work", "operator", "Share a print among the free 3D printers", scope="jobs:prepare", body="FarmJobRequest", ok=(201, "FarmJobs", "application/json"),
    errors=["farm_no_free_printer", "unknown_machine", "bad_plugin_request", "bad_app", "queue_full", "bad_gcode", "no_work", "too_big", "out_of_travel", "temperature_over_limit", "program_over_limit", "not_supported"],
    desc="Each copy goes to the first free 3D printer that accepts it (not running, not latched and with no job waiting) and WAITS in its queue for a person to start it with `POST /work/jobs/{id}/start`; the server starts nothing by itself here (a printer with `auto_start_queue` set starts its own queue, as it always does). A printer that refuses the job because of the limits of its model is skipped and told in `tried`. `409 farm_no_free_printer` when no copy could be placed.",

@@ -63,6 +63,7 @@ pub fn routes() -> Router<Shared> {
             "/api/v1/work/machines/:id/laser/objects/check",
             post(op_laser_objects_check),
         )
+        .route("/api/v1/work/machines/:id/state", get(op_state))
         .route("/api/v1/work/machines/:id/tools", get(op_tools))
         .route(
             "/api/v1/work/machines/:id/feeders",
@@ -406,6 +407,7 @@ machine_op!(op_test_fire, "POST", "laser/test-fire");
 machine_op!(op_laser_release, "POST", "laser/release");
 machine_op!(op_laser_objects, "POST", "laser/objects");
 machine_op!(op_laser_objects_check, "POST", "laser/objects/check");
+machine_op!(op_state, "GET", "state");
 machine_op!(op_tools, "GET", "tools");
 machine_op!(op_feeders, "GET", "feeders");
 machine_op!(op_set_feeder, "PUT", "feeders");

@@ -37,6 +37,8 @@ pub struct Hot {
     pub slice_enabled: bool,
     /// Whether the server reaches a real Bambu Lab printer over the LAN (MQTT over TLS with a pinned certificate); off, only the simulated printer is served.
     pub bambu_lan_enabled: bool,
+    /// Whether the machines of the plugin `bambu` may read the state of a Bambu Lab printer (they never write to it); off, the route of the state answers 409.
+    pub bambu_read_enabled: bool,
     /// Whether notices are sent to phones. Read for each notice.
     pub push_enabled: bool,
     /// Whether the logins are kept on the disk (only the hash of each token, the user, the role, the application and the expiry) so that they outlive a restart.
@@ -63,6 +65,7 @@ pub const KEYS: &[&str] = &[
     "compat_write",
     "slice_enabled",
     "bambu_lan_enabled",
+    "bambu_read_enabled",
     "push_enabled",
     "persist_sessions",
     "login_ip_limit",
@@ -120,6 +123,7 @@ impl Hot {
             compat_write: c.compat_write,
             slice_enabled: c.slice_enabled,
             bambu_lan_enabled: c.bambu_lan_enabled,
+            bambu_read_enabled: c.bambu_read_enabled,
             push_enabled: c.push_enabled,
             persist_sessions: c.persist_sessions,
             login_ip_limit: c.login_ip_limit,
@@ -146,6 +150,7 @@ impl Hot {
             "compat_write" => json!(self.compat_write),
             "slice_enabled" => json!(self.slice_enabled),
             "bambu_lan_enabled" => json!(self.bambu_lan_enabled),
+            "bambu_read_enabled" => json!(self.bambu_read_enabled),
             "push_enabled" => json!(self.push_enabled),
             "persist_sessions" => json!(self.persist_sessions),
             "login_ip_limit" => json!(self.login_ip_limit),
@@ -173,6 +178,7 @@ impl Hot {
             "compat_write" => !self.compat_write,
             "slice_enabled" => !self.slice_enabled,
             "bambu_lan_enabled" => !self.bambu_lan_enabled,
+            "bambu_read_enabled" => !self.bambu_read_enabled,
             "push_enabled" => !self.push_enabled,
             "persist_sessions" => !self.persist_sessions,
             "login_ip_limit" => self.login_ip_limit > 0,
@@ -200,6 +206,7 @@ impl Hot {
             "compat_write" => self.compat_write = flag(value, key)?,
             "slice_enabled" => self.slice_enabled = flag(value, key)?,
             "bambu_lan_enabled" => self.bambu_lan_enabled = flag(value, key)?,
+            "bambu_read_enabled" => self.bambu_read_enabled = flag(value, key)?,
             "push_enabled" => self.push_enabled = flag(value, key)?,
             "persist_sessions" => self.persist_sessions = flag(value, key)?,
             "login_ip_limit" => self.login_ip_limit = whole(value, key, 0, 1_000)? as u32,
@@ -346,6 +353,7 @@ mod tests {
             "compat_write",
             "slice_enabled",
             "bambu_lan_enabled",
+            "bambu_read_enabled",
             "persist_sessions",
         ] {
             assert!(

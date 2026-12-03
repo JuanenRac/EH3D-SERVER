@@ -53,6 +53,7 @@ pub mod objects;
 pub mod panic;
 pub mod pcb;
 pub mod plan;
+pub mod plugin_bambu;
 pub mod plugin_cad;
 pub mod plugin_cam;
 pub mod plugin_cnc;

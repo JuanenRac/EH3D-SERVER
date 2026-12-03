@@ -13,6 +13,7 @@
 //! * `gerber` and `cam`: workers that move nothing and make reports (`src/gerber.rs`, `src/cam.rs`): the reading and checking of Gerber and drill files, and the
 //!   G-code for drilling and outlines with the report of a program.
 //! * `printer3d`: 3D printers (`src/printer3d.rs`), with the simulator and the drivers `moonraker` and `octoprint`.
+//! * `bambu`: Bambu Lab printers whose state the server only READS (`src/plugin_bambu.rs`): no job, no write, one route (`GET .../state`).
 //!
 //! A plugin is a value of a type that implements [`MachinePlugin`] and is added to [`Registry::standard`]; see `docs/MACHINE_PLUGINS.md`.
 
@@ -305,6 +306,7 @@ pub fn in_memory(kind: &str) -> bool {
             | "printer3d"
             | "vision"
             | "cad"
+            | "bambu"
     )
 }
 
@@ -328,6 +330,7 @@ impl Registry {
                 Arc::new(crate::plugin_printer3d::Printer3dPlugin::default()),
                 Arc::new(crate::plugin_vision::VisionPlugin::default()),
                 Arc::new(crate::plugin_cad::CadPlugin::default()),
+                Arc::new(crate::plugin_bambu::BambuPlugin::default()),
             ],
         }
     }
@@ -871,6 +874,7 @@ mod tests {
             "printer3d",
             "vision",
             "cad",
+            "bambu",
         ] {
             assert!(r.get(kind).is_some(), "{kind}");
             assert!(in_memory(kind));
@@ -878,6 +882,6 @@ mod tests {
         }
         assert!(!in_memory("bungard"));
         assert!(r.get("nothing").is_none());
-        assert_eq!(r.all().len(), 11);
+        assert_eq!(r.all().len(), 12);
     }
 }

@@ -55,6 +55,13 @@ pub struct ServerConfig {
     pub printer_stale_s: u64,
     /// How many seconds a connection to a Moonraker printer and each of its answers may take (1 to 30); a Bambu printer uses `bambu_lan_timeout_s`.
     pub printer_timeout_s: u64,
+    /// Whether the machines of the plugin `bambu` may read the state of a Bambu Lab printer (never write to it). Off by default: with it off the route of the state of such a
+    /// machine answers 409 and nothing is read. It is a switch of the security page and takes effect at once; each machine also has its own `enabled`.
+    pub bambu_read_enabled: bool,
+    /// The least seconds between two readings of the source of a machine of the plugin `bambu` (1 to 3600). A machine can ask for more, never for less.
+    pub bambu_read_min_interval_s: u64,
+    /// The largest message of the report of a printer that is read, in kilobytes (1 to 1024). A machine can ask for less, never for more, and a client can only lower it.
+    pub bambu_read_max_message_kb: u64,
     /// Whether the server keeps a list of the nodes of the pick-and-place machines (feeders and heads), asks them for their status and shows it (`/api/v1/pnp/nodes`, the
     /// fleet). Off by default: with it off the routes answer 501 and the server opens no connection to any node. Read when the server starts.
     pub pnp_nodes_enabled: bool,
@@ -311,6 +318,9 @@ impl Default for ServerConfig {
             printer_poll_s: 5,
             printer_stale_s: 90,
             printer_timeout_s: 5,
+            bambu_read_enabled: false,
+            bambu_read_min_interval_s: 5,
+            bambu_read_max_message_kb: 256,
             pnp_nodes_enabled: false,
             pnp_nodes_max: 32,
             pnp_node_poll_s: 1,
@@ -679,6 +689,13 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
             "printer_poll_s" => c.printer_poll_s = number(&key, value, 1, 3_600).map_err(at)?,
             "printer_stale_s" => c.printer_stale_s = number(&key, value, 5, 3_600).map_err(at)?,
             "printer_timeout_s" => c.printer_timeout_s = number(&key, value, 1, 30).map_err(at)?,
+            "bambu_read_enabled" => c.bambu_read_enabled = flag(&key, value).map_err(at)?,
+            "bambu_read_min_interval_s" => {
+                c.bambu_read_min_interval_s = number(&key, value, 1, 3_600).map_err(at)?
+            }
+            "bambu_read_max_message_kb" => {
+                c.bambu_read_max_message_kb = number(&key, value, 1, 1_024).map_err(at)?
+            }
             "pnp_nodes_enabled" => c.pnp_nodes_enabled = flag(&key, value).map_err(at)?,
             "pnp_nodes_max" => c.pnp_nodes_max = number(&key, value, 1, 200).map_err(at)? as u32,
             "pnp_node_poll_s" => c.pnp_node_poll_s = number(&key, value, 1, 3_600).map_err(at)?,
@@ -825,6 +842,36 @@ mod tests {
             .unwrap()
             .slice_phoenix_bin
             .is_none());
+    }
+
+    #[test]
+    fn the_reader_of_bambu_machines_is_off_unless_the_file_turns_it_on_and_is_checked() {
+        let c = parse("").unwrap();
+        assert!(!c.bambu_read_enabled);
+        assert_eq!(
+            (c.bambu_read_min_interval_s, c.bambu_read_max_message_kb),
+            (5, 256)
+        );
+        let c = parse(
+            "bambu_read_enabled = on\nbambu_read_min_interval_s = 30\nbambu_read_max_message_kb = 64\n",
+        )
+        .unwrap();
+        assert!(c.bambu_read_enabled);
+        assert_eq!(
+            (c.bambu_read_min_interval_s, c.bambu_read_max_message_kb),
+            (30, 64)
+        );
+        for bad in [
+            "bambu_read_enabled = maybe",
+            "bambu_read_min_interval_s = 0",
+            "bambu_read_min_interval_s = 3601",
+            "bambu_read_max_message_kb = 0",
+            "bambu_read_max_message_kb = 1025",
+            "bambu_read_max_message_kb = big",
+        ] {
+            let e = parse(bad).unwrap_err();
+            assert!(e.contains("bambu_read_"), "{bad}: {e}");
+        }
     }
 
     #[test]

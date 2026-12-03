@@ -93,7 +93,8 @@ async fn the_plugins_and_their_machines_are_listed_and_managed_by_an_administrat
             "cam",
             "printer3d",
             "vision",
-            "cad"
+            "cad",
+            "bambu"
         ]
     );
     // only an administrator makes machines

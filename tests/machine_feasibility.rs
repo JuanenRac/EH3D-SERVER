@@ -9,7 +9,7 @@ use common::{admin, call, Server};
 use serde_json::{json, Value};
 
 /// The kinds of plugin that make their machines through `/api/v1/work/machines`, and whether each one is a model of a machine (so it must say it is only a simulator).
-const KINDS: [(&str, bool); 10] = [
+const KINDS: [(&str, bool); 11] = [
     ("laser", true),
     ("pnp", true),
     ("cnc", true),
@@ -19,6 +19,7 @@ const KINDS: [(&str, bool); 10] = [
     ("gerber", true),
     ("vision", true),
     ("cad", true),
+    ("bambu", true),
     ("demo", false),
 ];
 
@@ -100,11 +101,12 @@ async fn every_simulated_machine_configuration_starts_answers_and_says_it_is_a_s
                 );
             }
         }
-        // every request it takes is told, and every setting it takes has a help text
+        // every request it takes is told (a plugin that only reads declares `writes: none` and takes none), and every setting it takes has a help text
         assert!(
-            capabilities["requests"]
-                .as_array()
-                .is_some_and(|r| !r.is_empty()),
+            capabilities["writes"] == "none"
+                || capabilities["requests"]
+                    .as_array()
+                    .is_some_and(|r| !r.is_empty()),
             "{kind}: no requests"
         );
         for (key, help) in capabilities["settings"].as_object().into_iter().flatten() {
