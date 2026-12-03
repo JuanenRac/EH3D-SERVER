@@ -22,6 +22,8 @@ pub mod audit;
 pub mod auth;
 pub mod bambu;
 pub mod bambu_mqtt;
+pub mod bambu_source;
+pub mod bambu_state;
 pub mod bgcode;
 pub mod cam;
 pub mod catalogs;
