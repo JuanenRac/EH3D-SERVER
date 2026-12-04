@@ -9,7 +9,6 @@ use std::time::Duration;
 use axum::http::{Method, StatusCode};
 use common::{admin, call, scoped_token, server_with, user, Server};
 use eh3d_server::config::ServerConfig;
-use eh3d_server::plugins::MachinePlugin;
 use serde_json::{json, Value};
 
 const SWITCHES: [&str; 4] = [
