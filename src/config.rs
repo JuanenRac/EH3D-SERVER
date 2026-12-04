@@ -910,7 +910,10 @@ mod tests {
             (30, 64)
         );
         // an older file with less than the floor still reads, and gets the floor
-        for old in ["bambu_read_min_interval_s = 1", "bambu_read_min_interval_s = 4"] {
+        for old in [
+            "bambu_read_min_interval_s = 1",
+            "bambu_read_min_interval_s = 4",
+        ] {
             assert_eq!(parse(old).unwrap().bambu_read_min_interval_s, 5, "{old}");
         }
         for bad in [

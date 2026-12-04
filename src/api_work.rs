@@ -597,10 +597,8 @@ async fn create_job(
     let hold = b.hold;
     let created = {
         let app = app.clone();
-        run(move || {
-            state.work_create_with(&by, &machine, name.as_deref(), &app, &request, hold)
-        })
-        .await?
+        run(move || state.work_create_with(&by, &machine, name.as_deref(), &app, &request, hold))
+            .await?
     };
     crate::api::note(
         &s,
