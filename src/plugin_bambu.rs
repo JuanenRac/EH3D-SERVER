@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::bambu_command::{
@@ -425,19 +426,73 @@ impl BambuEngine {
     }
 }
 
+/// The file of the data folder that keeps the heaters that wait to be switched off, so that a restart of the server does not forget one.
+pub const HEAT_OFF_FILE: &str = "bambu-heat-off.json";
+
+/// When a heater is switched off: by the clock of this run, and by the clock of the computer for the next one.
+#[derive(Debug, Clone, Copy)]
+struct Wait {
+    at: Instant,
+    due_unix: u64,
+    seconds: u32,
+}
+
+/// One heater that waits, as it is written in [`HEAT_OFF_FILE`].
+#[derive(Debug, Serialize, Deserialize)]
+struct Pending {
+    machine: String,
+    heater: String,
+    seconds: u32,
+    due_unix: u64,
+}
+
 /// The orders given to one machine: its simulated printer and the heaters that wait to be switched off.
 struct Link {
     sink: Arc<SimulatedSink>,
-    off: HashMap<Heater, Instant>,
+    off: HashMap<Heater, Wait>,
+}
+
+impl Link {
+    fn new() -> Link {
+        Link {
+            sink: SimulatedSink::new(),
+            off: HashMap::new(),
+        }
+    }
 }
 
 #[derive(Default)]
 struct Links {
     machines: HashMap<String, Link>,
     watching: bool,
+    /// Where what waits is written; none until [`Orders::restore`] names it.
+    file: Option<PathBuf>,
 }
 
-/// Gives the orders to the printers and sets a heater back to 0 when its time is over. What waits is kept in memory only.
+impl Links {
+    /// Writes what waits.
+    fn keep(&self) -> std::io::Result<()> {
+        let Some(file) = &self.file else {
+            return Ok(());
+        };
+        let mut pending: Vec<Pending> = self
+            .machines
+            .iter()
+            .flat_map(|(machine, link)| {
+                link.off.iter().map(move |(heater, wait)| Pending {
+                    machine: machine.clone(),
+                    heater: heater.word().to_string(),
+                    seconds: wait.seconds,
+                    due_unix: wait.due_unix,
+                })
+            })
+            .collect();
+        pending.sort_by(|a, b| (&a.machine, &a.heater).cmp(&(&b.machine, &b.heater)));
+        crate::store::write_json(file, &pending)
+    }
+}
+
+/// Gives the orders to the printers and sets a heater back to 0 when its time is over. What waits is written in the data folder before the heater is turned on.
 #[derive(Default)]
 pub struct Orders {
     links: Mutex<Links>,
@@ -449,19 +504,49 @@ impl Orders {
         self.sequence.fetch_add(1, Ordering::SeqCst) + 1
     }
 
-    /// Gives one order to the machine at the instant `now`. A heater that is turned on is noted to be switched off even when the message failed, since part of it may have
-    /// arrived.
+    /// Reads what was waiting when the server stopped and keeps writing it there. A heater keeps the time it had left, never more than the order gave it (a clock that went
+    /// back does not make it longer); one whose time passed is due at once.
+    pub fn restore(&self, file: PathBuf, now: Instant, unix_now: u64) -> std::io::Result<()> {
+        let pending: Vec<Pending> = crate::store::read_json(&file)?.unwrap_or_default();
+        let mut links = self.links.locked();
+        links.file = Some(file);
+        for p in pending {
+            let heater = match p.heater.as_str() {
+                "nozzle" => Heater::Nozzle,
+                "bed" => Heater::Bed,
+                _ => continue,
+            };
+            let left = p
+                .due_unix
+                .saturating_sub(unix_now)
+                .min(u64::from(p.seconds))
+                .min(HARD_HEAT_MAX_S);
+            links
+                .machines
+                .entry(p.machine)
+                .or_insert_with(Link::new)
+                .off
+                .insert(
+                    heater,
+                    Wait {
+                        at: now + Duration::from_secs(left),
+                        due_unix: p.due_unix,
+                        seconds: p.seconds,
+                    },
+                );
+        }
+        Ok(())
+    }
+
+    /// Gives one order to the machine at the instant `now`. A heater that is turned on is written down to be switched off **before** the message is given, and stays so even
+    /// when the message failed, since part of it may have arrived. When it cannot be written down, nothing is given.
     pub fn give(&self, machine: &str, order: Order, now: Instant) -> Result<Value, Value> {
         let message = order.message(self.next());
         let mut links = self.links.locked();
-        let link = links
+        links
             .machines
             .entry(machine.to_string())
-            .or_insert_with(|| Link {
-                sink: SimulatedSink::new(),
-                off: HashMap::new(),
-            });
-        let sent = link.sink.send(&message);
+            .or_insert_with(Link::new);
         if let Order::Temperature {
             heater,
             target_c,
@@ -469,10 +554,39 @@ impl Orders {
         } = order
         {
             if target_c > 0 {
-                link.off
-                    .insert(heater, now + Duration::from_secs(u64::from(seconds)));
-            } else if sent.is_ok() {
-                link.off.remove(&heater);
+                let wait = Wait {
+                    at: now + Duration::from_secs(u64::from(seconds)),
+                    due_unix: crate::jobs::now().saturating_add(u64::from(seconds)),
+                    seconds,
+                };
+                let before = links
+                    .machines
+                    .get_mut(machine)
+                    .and_then(|l| l.off.insert(heater, wait));
+                if links.keep().is_err() {
+                    if let Some(link) = links.machines.get_mut(machine) {
+                        match before {
+                            Some(old) => link.off.insert(heater, old),
+                            None => link.off.remove(&heater),
+                        };
+                    }
+                    return Err(message);
+                }
+            }
+        }
+        let Some(link) = links.machines.get_mut(machine) else {
+            return Err(message);
+        };
+        let sent = link.sink.send(&message);
+        if let Order::Temperature {
+            heater,
+            target_c: 0,
+            ..
+        } = order
+        {
+            if sent.is_ok() && link.off.remove(&heater).is_some() {
+                // a heater that stays written down is only switched off once more
+                let _ = links.keep();
             }
         }
         match sent {
@@ -486,13 +600,13 @@ impl Orders {
         let mut done = Vec::new();
         let mut links = self.links.locked();
         for (machine, link) in links.machines.iter_mut() {
-            let due: Vec<Heater> = link
+            let due: Vec<(Heater, Wait)> = link
                 .off
                 .iter()
-                .filter(|(_, at)| **at <= now)
-                .map(|(heater, _)| *heater)
+                .filter(|(_, wait)| wait.at <= now)
+                .map(|(heater, wait)| (*heater, *wait))
                 .collect();
-            for heater in due {
+            for (heater, wait) in due {
                 let off = Order::Temperature {
                     heater,
                     target_c: 0,
@@ -502,15 +616,24 @@ impl Orders {
                 if sent {
                     link.off.remove(&heater);
                 } else {
-                    link.off.insert(heater, now + RETRY_OFF);
+                    link.off.insert(
+                        heater,
+                        Wait {
+                            at: now + RETRY_OFF,
+                            ..wait
+                        },
+                    );
                 }
                 done.push((machine.clone(), heater, sent));
             }
         }
+        if done.iter().any(|(_, _, sent)| *sent) {
+            let _ = links.keep();
+        }
         done
     }
 
-    /// Starts the thread that switches the heaters off, when one waits and none runs. It ends when nothing waits.
+    /// Starts the thread that switches the heaters off, when one waits and none runs. It ends when nothing waits or the server is gone.
     fn watch(self: &Arc<Self>, st: Weak<AppState>) {
         {
             let mut links = self.links.locked();
@@ -522,17 +645,19 @@ impl Orders {
         let orders = Arc::clone(self);
         std::thread::spawn(move || loop {
             std::thread::sleep(WATCH_EVERY);
+            let Some(st) = st.upgrade() else {
+                orders.links.locked().watching = false;
+                return;
+            };
             for (machine, heater, sent) in orders.expire(Instant::now()) {
-                if let Some(st) = st.upgrade() {
-                    st.audit.event(
-                        "bambu_heat_off",
-                        &[
-                            ("machine", &machine),
-                            ("heater", heater.word()),
-                            ("result", if sent { "sent" } else { "failed" }),
-                        ],
-                    );
-                }
+                st.audit.event(
+                    "bambu_heat_off",
+                    &[
+                        ("machine", &machine),
+                        ("heater", heater.word()),
+                        ("result", if sent { "sent" } else { "failed" }),
+                    ],
+                );
             }
             let mut links = orders.links.locked();
             if links.machines.values().all(|l| l.off.is_empty()) {
@@ -552,8 +677,8 @@ impl Orders {
         let pending: Vec<Value> = [Heater::Nozzle, Heater::Bed]
             .iter()
             .filter_map(|heater| {
-                link.off.get(heater).map(|at| {
-                    json!({"heater": heater.word(), "in_s": at.saturating_duration_since(now).as_secs()})
+                link.off.get(heater).map(|wait| {
+                    json!({"heater": heater.word(), "in_s": wait.at.saturating_duration_since(now).as_secs()})
                 })
             })
             .collect();
@@ -783,6 +908,16 @@ impl MachinePlugin for BambuPlugin {
         true
     }
 
+    fn restore(&self, st: &Arc<AppState>) -> std::io::Result<()> {
+        self.orders.restore(
+            st.cfg.data_dir.join(HEAT_OFF_FILE),
+            Instant::now(),
+            crate::jobs::now(),
+        )?;
+        self.orders.watch(Arc::downgrade(st));
+        Ok(())
+    }
+
     fn check_settings(&self, settings: &Value) -> PluginResult<()> {
         BambuConfig::from_settings(settings)
             .map(|_| ())
@@ -970,6 +1105,89 @@ mod tests {
         );
         assert!(orders.expire(later).is_empty());
         assert_eq!(orders.expire(later + RETRY_OFF).len(), 1);
+    }
+
+    fn heat_file(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("eh3d-bambu-heat-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join(HEAT_OFF_FILE)
+    }
+
+    fn nozzle(seconds: u32) -> Order {
+        Order::Temperature {
+            heater: Heater::Nozzle,
+            target_c: 200,
+            seconds,
+        }
+    }
+
+    #[test]
+    fn a_heater_that_waits_survives_a_restart_with_the_time_it_had_left() {
+        let file = heat_file("left");
+        let t0 = Instant::now();
+        let first = Orders::default();
+        first.restore(file.clone(), t0, 0).unwrap();
+        let unix = crate::jobs::now();
+        first.give("m", nozzle(600), t0).unwrap();
+        drop(first);
+        // 100 s later another run finds it
+        let second = Orders::default();
+        second.restore(file.clone(), t0, unix + 100).unwrap();
+        assert_eq!(
+            second.view("m", t0)["heat_off_pending"][0]["heater"],
+            "nozzle"
+        );
+        assert!(second.expire(t0 + Duration::from_secs(490)).is_empty());
+        assert_eq!(
+            second.expire(t0 + Duration::from_secs(501)),
+            vec![("m".to_string(), Heater::Nozzle, true)]
+        );
+        // once switched off it is not written any more
+        let third = Orders::default();
+        third.restore(file.clone(), t0, unix).unwrap();
+        assert_eq!(third.view("m", t0)["heat_off_pending"], json!([]));
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
+    }
+
+    #[test]
+    fn after_a_restart_a_late_heater_is_due_at_once_and_a_clock_that_went_back_makes_none_longer() {
+        let file = heat_file("late");
+        let t0 = Instant::now();
+        let first = Orders::default();
+        first.restore(file.clone(), t0, 0).unwrap();
+        let unix = crate::jobs::now();
+        first.give("m", nozzle(60), t0).unwrap();
+        let late = Orders::default();
+        late.restore(file.clone(), t0, unix + 10_000).unwrap();
+        assert_eq!(late.expire(t0).len(), 1);
+        first.give("m", nozzle(60), t0).unwrap();
+        let back = Orders::default();
+        back.restore(file.clone(), t0, 0).unwrap();
+        assert_eq!(back.expire(t0 + Duration::from_secs(60)).len(), 1);
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
+    }
+
+    #[test]
+    fn a_heater_that_cannot_be_written_down_is_not_turned_on() {
+        let file = heat_file("unwritable");
+        let t0 = Instant::now();
+        let orders = Orders::default();
+        // the folder of the file is a file: nothing can be written there
+        std::fs::write(file.parent().unwrap().join("taken"), b"x").unwrap();
+        orders
+            .restore(
+                file.parent().unwrap().join("taken").join(HEAT_OFF_FILE),
+                t0,
+                0,
+            )
+            .ok();
+        orders.links.locked().file = Some(file.parent().unwrap().join("taken").join(HEAT_OFF_FILE));
+        assert!(orders.give("m", nozzle(60), t0).is_err());
+        assert_eq!(orders.view("m", t0)["messages"], 0);
+        assert_eq!(orders.view("m", t0)["heat_off_pending"], json!([]));
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
     }
 
     fn eff(cfg: &BambuConfig, floor: u64, ceiling_kb: u64) -> Effective {

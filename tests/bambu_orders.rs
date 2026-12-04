@@ -9,6 +9,7 @@ use std::time::Duration;
 use axum::http::{Method, StatusCode};
 use common::{admin, call, scoped_token, server_with, user, Server};
 use eh3d_server::config::ServerConfig;
+use eh3d_server::plugins::MachinePlugin;
 use serde_json::{json, Value};
 
 const SWITCHES: [&str; 4] = [
@@ -247,17 +248,17 @@ async fn the_messages_are_written_by_the_server_and_every_refusal_has_its_code()
         ),
         (
             "temperature",
-            json!({"heater": "nozzle", "target_c": 221, "confirm": true}),
+            json!({"heater": "nozzle", "target_c": 301, "confirm": true}),
             "temperature_over_limit",
         ),
         (
             "temperature",
-            json!({"heater": "bed", "target_c": 61, "confirm": true}),
+            json!({"heater": "bed", "target_c": 101, "confirm": true}),
             "temperature_over_limit",
         ),
         (
             "temperature",
-            json!({"heater": "bed", "target_c": 50, "seconds": 601, "confirm": true}),
+            json!({"heater": "bed", "target_c": 50, "seconds": 1801, "confirm": true}),
             "bambu_heat_too_long",
         ),
     ] {
@@ -288,6 +289,7 @@ async fn the_ceilings_can_only_be_made_stricter() {
     let s = server_with("bambu-orders-limits", |c| {
         all_on(c);
         c.bambu_write_nozzle_max_c = 200;
+        c.bambu_write_bed_max_c = 60;
     });
     let boss = admin(&s).await;
     make(
@@ -379,6 +381,40 @@ async fn a_capture_and_the_real_link_take_no_order() {
         );
     }
     assert_eq!(detail(&s, &boss, "net").await["writes"], "none");
+}
+
+#[test]
+fn the_ceilings_by_default_are_those_of_the_printers() {
+    let c = ServerConfig::default();
+    assert_eq!(
+        (
+            c.bambu_write_nozzle_max_c,
+            c.bambu_write_bed_max_c,
+            c.bambu_write_heat_max_s
+        ),
+        (300, 100, 1800)
+    );
+}
+
+#[tokio::test]
+async fn a_heater_that_waits_is_still_switched_off_after_a_restart_of_the_server() {
+    let s = server_with("bambu-orders-restart", all_on);
+    let boss = admin(&s).await;
+    make(&s, &boss, "b1", ready()).await;
+    let heat = json!({"heater": "bed", "target_c": 60, "seconds": 600, "confirm": true});
+    let (status, answer) = send(&s, Some(&boss), "b1", "temperature", heat).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let kept = std::fs::read_to_string(s.dir.join("bambu-heat-off.json")).unwrap();
+    assert!(kept.contains("b1") && kept.contains("bed"), "{kept}");
+    // another server on the same data folder, as after a restart
+    let mut cfg = ServerConfig {
+        data_dir: s.dir.clone(),
+        ..ServerConfig::default()
+    };
+    all_on(&mut cfg);
+    let again = eh3d_server::state::AppState::open(cfg).unwrap();
+    let detail = again.plugins.get("bambu").unwrap().detail(&again, "b1");
+    assert_eq!(detail["orders"]["heat_off_pending"][0]["heater"], "bed");
 }
 
 #[tokio::test]
