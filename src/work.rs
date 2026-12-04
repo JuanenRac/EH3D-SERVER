@@ -305,6 +305,9 @@ pub struct WorkJob {
     /// Who authorised which hash, when somebody did.
     #[serde(default)]
     pub authorization: Option<WorkAuthorization>,
+    /// The queue never starts this job by itself, whatever the machine is set to: only a person does.
+    #[serde(default)]
+    pub held: bool,
     /// What the plugin drew of the job when it prepared it; kept in memory only.
     #[serde(skip)]
     pub view: Value,
@@ -321,14 +324,18 @@ impl WorkJob {
     }
 
     pub fn summary(&self) -> Value {
-        json!({
+        let mut v = json!({
             "id": self.id, "machine": self.machine, "plugin": self.plugin, "app": self.app,
             "name": self.name, "owner": crate::auth::display_owner(&self.owner), "by": self.by, "state": self.state,
             "created": self.created, "started": self.started, "finished": self.finished,
             "done": self.done, "total": self.total, "percent": self.percent(), "message": self.message,
             "toolpath_sha256": self.toolpath_sha256,
             "authorization": self.authorization,
-        })
+        });
+        if self.held {
+            v["held"] = json!(true);
+        }
+        v
     }
 
     pub fn full(&self) -> Value {
@@ -755,6 +762,19 @@ impl AppState {
         app: &str,
         request: &Value,
     ) -> Result<WorkJob, Fail> {
+        self.work_create_with(who, machine, name, app, request, false)
+    }
+
+    /// As [`Self::work_create`]; with `held` the queue never starts the job by itself.
+    pub fn work_create_with(
+        self: &Arc<Self>,
+        who: &Identity,
+        machine: &str,
+        name: Option<&str>,
+        app: &str,
+        request: &Value,
+        held: bool,
+    ) -> Result<WorkJob, Fail> {
         let plugin = self.work_find(machine).ok_or(WError::UnknownMachine)?;
         if self.work.jobs.locked().queued_count() >= self.cfg.work_queue_max {
             return Err(WError::QueueFull.into());
@@ -798,6 +818,7 @@ impl AppState {
             }],
             toolpath_sha256: toolpath_hash(plugin.kind(), machine, &request),
             authorization: None,
+            held,
             view: prepared.view,
             decile: 0,
         };
@@ -1256,7 +1277,11 @@ impl AppState {
             let book = self.work.jobs.locked();
             let mut seen: Vec<String> = Vec::new();
             let mut out = Vec::new();
-            for j in book.list().iter().filter(|j| j.state == WorkState::Queued) {
+            for j in book
+                .list()
+                .iter()
+                .filter(|j| j.state == WorkState::Queued && !j.held)
+            {
                 if seen.contains(&j.machine) || book.active_on(&j.machine).is_some() {
                     continue;
                 }
@@ -1405,6 +1430,7 @@ mod tests {
             history: Vec::new(),
             toolpath_sha256: String::new(),
             authorization: None,
+            held: false,
             view: Value::Null,
             decile: 0,
         }

@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **A job can be created so that nothing starts it by itself:** `POST /api/v1/work/jobs` takes `"hold": true`. The job is checked as any other, waits in the queue with `held: true` and is never taken by the automatic queue of a machine (`auto_start_queue`); a person starts it. The phones use it for a file chosen on the phone.
+
+- **The least time between two readings of a Bambu printer can be set from a client, with a fixed floor of 5 seconds:** `bambu_read_min_interval_s` is now written with `PUT /api/v1/settings/values` (administrator) and takes 5 to 3600. A value under 5 is refused; a `server.cfg` that already says 1 to 4 still starts and is read as 5. It takes effect after a restart.
+
 ## [0.3.3] - Bambu orders and read-only connection, off by default, and per-object laser settings
 
 - **A vector job of a laser machine applies the settings of single objects (changes what is burnt; simulator only, nothing tried on a laser):** `overrides` in the vector request or its artifact (power, speed, passes, mode, layer), which were refused until now, are checked against the drawing, the layers and the limits of the machine and applied to the program. An object is never given more power or less speed than the operation that works it. What breaks a rule or has the `digest` of another drawing is `422 bad_objects`, and the view of the job says what was applied and what was brought back to a limit.

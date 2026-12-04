@@ -440,6 +440,9 @@ impl Default for ServerConfig {
     }
 }
 
+/// The least seconds between two readings of a Bambu printer that the server ever takes, whatever the file or a client says.
+pub const BAMBU_READ_FLOOR_S: u64 = 5;
+
 fn number(key: &str, value: &str, low: u64, high: u64) -> Result<u64, String> {
     let n: u64 = value
         .parse()
@@ -712,7 +715,12 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
             "printer_timeout_s" => c.printer_timeout_s = number(&key, value, 1, 30).map_err(at)?,
             "bambu_read_enabled" => c.bambu_read_enabled = flag(&key, value).map_err(at)?,
             "bambu_read_min_interval_s" => {
-                c.bambu_read_min_interval_s = number(&key, value, 1, 3_600).map_err(at)?
+                // a file from before the floor may say 1 to 4: the server still starts and holds the floor
+                let value = match value.parse::<u64>() {
+                    Ok(n) if (1..BAMBU_READ_FLOOR_S).contains(&n) => "5",
+                    _ => value,
+                };
+                c.bambu_read_min_interval_s = number(&key, value, 5, 3_600).map_err(at)?
             }
             "bambu_read_max_message_kb" => {
                 c.bambu_read_max_message_kb = number(&key, value, 1, 1_024).map_err(at)?
@@ -901,6 +909,10 @@ mod tests {
             (c.bambu_read_min_interval_s, c.bambu_read_max_message_kb),
             (30, 64)
         );
+        // an older file with less than the floor still reads, and gets the floor
+        for old in ["bambu_read_min_interval_s = 1", "bambu_read_min_interval_s = 4"] {
+            assert_eq!(parse(old).unwrap().bambu_read_min_interval_s, 5, "{old}");
+        }
         for bad in [
             "bambu_read_enabled = maybe",
             "bambu_read_min_interval_s = 0",

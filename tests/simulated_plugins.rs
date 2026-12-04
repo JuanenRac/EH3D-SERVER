@@ -1788,3 +1788,55 @@ async fn a_pick_and_place_machine_has_routes_for_its_feeders_and_takes_a_dry_run
     let (status, _) = act(&s, &operator, &id, "cancel").await;
     assert_eq!(status, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn a_held_job_is_checked_and_waits_for_a_person_even_when_the_queue_starts_by_itself() {
+    let s = common::server("sim-printer-hold");
+    let boss = admin(&s).await;
+    let operator = user(&s, &boss, "oper1", "operator").await;
+    make_machine(
+        &s,
+        &boss,
+        "h1",
+        "printer3d",
+        json!({"model": "bambu_a1", "sim_rate": 0, "step_ms": 20, "auto_start_queue": true}),
+    )
+    .await;
+    let send = |request: Value| {
+        let (s, operator) = (&s, &operator);
+        async move {
+            call(
+                s,
+                Method::POST,
+                "/api/v1/work/jobs",
+                Some(operator),
+                Some(json!({"machine": "h1", "request": request, "name": "part", "hold": true})),
+            )
+            .await
+        }
+    };
+    // what the plugin does not take is refused as always, and nothing is queued
+    let (status, body) = send(json!({"kind": "print"})).await;
+    assert!(status.is_client_error(), "{status} {body}");
+    let (status, job) = send(json!({"kind": "print", "text": "G28\nG1 X10 Y10 F600\n"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{job}");
+    assert_eq!(
+        (job["state"].clone(), job["held"].clone()),
+        (json!("queued"), json!(true))
+    );
+    let id = job["id"].as_str().unwrap().to_string();
+    for _ in 0..3 {
+        s.state.work_refresh_all();
+    }
+    let (_, now) = call(
+        &s,
+        Method::GET,
+        &format!("/api/v1/work/jobs/{id}"),
+        Some(&operator),
+        None,
+    )
+    .await;
+    assert_eq!(now["state"], "queued", "{now}");
+    let (status, body) = act(&s, &operator, &id, "start").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}

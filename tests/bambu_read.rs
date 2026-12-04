@@ -972,9 +972,10 @@ fn the_contract_has_the_switch_off_and_the_limits_that_can_only_be_made_stricter
             interval["max"].clone(),
             interval["default"].clone()
         ),
-        (json!(1), json!(3600), json!(5))
+        (json!(5), json!(3600), json!(5))
     );
-    assert_eq!(interval["write"]["via"], "file");
+    assert_eq!(interval["write"]["via"], "api");
+    assert_eq!(interval["write"]["mode"], "any");
     let size = find("bambu_read_max_message_kb");
     assert_eq!(
         (

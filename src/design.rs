@@ -359,6 +359,7 @@ fn prepare(s: &Shared, who: &Identity, b: NewDesignJob) -> Result<WorkJob, ApiEr
         native: String::new(),
         toolpath_sha256: String::new(),
         authorization: None,
+        held: false,
         done: 0,
         total: 1,
         message: String::new(),
