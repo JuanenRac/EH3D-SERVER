@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.3.3] - Bambu orders and read-only connection, off by default, and per-object laser settings
+
 - **A vector job of a laser machine applies the settings of single objects (changes what is burnt; simulator only, nothing tried on a laser):** `overrides` in the vector request or its artifact (power, speed, passes, mode, layer), which were refused until now, are checked against the drawing, the layers and the limits of the machine and applied to the program. An object is never given more power or less speed than the operation that works it. What breaks a rule or has the `digest` of another drawing is `422 bad_objects`, and the view of the job says what was applied and what was brought back to a limit.
 
 - **A machine of the `bambu` plugin can read a real printer over the LAN, read only (off by default; tried only against a broker in memory, never against a real printer):** with `source: network`, `bambu_read_enabled`, `bambu_lan_enabled`, the setting `enabled` of the machine and its entry in the private file, the server connects with MQTT over TLS, subscribes to the report of the printer and publishes nothing but the question for its whole state. The entry says whether the certificate is pinned by its fingerprint (the default) or taken unchecked. Address, serial number and access code are never in a log, an answer or an error. Orders still reach the simulated printer only. The state route now answers `409 bambu_lan_off` or `502 bambu_source` where it answered `501 bambu_network_pending`, and `capabilities.network` is `read_only`.
