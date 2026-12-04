@@ -184,6 +184,11 @@ pub trait MachinePlugin: Send + Sync {
         false
     }
 
+    /// Takes up again, when the server starts, what the plugin had left to do when it stopped.
+    fn restore(&self, _st: &Arc<AppState>) -> std::io::Result<()> {
+        Ok(())
+    }
+
     /// Checks the settings of a machine of this kind that is made or changed.
     fn check_settings(&self, _settings: &Value) -> PluginResult<()> {
         Ok(())

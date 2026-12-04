@@ -207,8 +207,9 @@ async fn the_plugin_is_listed_as_read_only_and_as_a_simulator_that_takes_no_requ
         .expect("the plugin is listed");
     assert_eq!(p["manages_machines"], true);
     let caps = &p["capabilities"];
-    assert_eq!(caps["writes"], "none");
-    assert_eq!(caps["read_only"], true);
+    assert_eq!(caps["writes"], "limited");
+    assert_eq!(caps["writes_default"], "off");
+    assert_eq!(caps["read_only"], false);
     assert_eq!(caps["requests"], json!([]));
     assert_eq!(caps["evidence"], "simulator");
     assert_eq!(caps["network"], "pending");
@@ -921,6 +922,10 @@ fn the_code_of_the_reader_cannot_log_connect_or_send() {
             "fs::write",
             "remove_file",
         ] {
+            // the plugin writes its orders, given or refused, in the audit; the state and the sources never do
+            if forbidden == "audit" && name == "src/plugin_bambu.rs" {
+                continue;
+            }
             assert!(!code.contains(forbidden), "{name} has {forbidden}");
         }
     }
@@ -1002,6 +1007,13 @@ fn the_contract_has_the_switch_off_and_the_limits_that_can_only_be_made_stricter
             "bambu_read_enabled",
             "bambu_read_max_message_kb",
             "bambu_read_min_interval_s",
+            "bambu_write_bed_max_c",
+            "bambu_write_enabled",
+            "bambu_write_heat_max_s",
+            "bambu_write_light_fan_enabled",
+            "bambu_write_nozzle_max_c",
+            "bambu_write_print_enabled",
+            "bambu_write_temperature_enabled",
         ]
     );
     for key in &bambu {

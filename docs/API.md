@@ -409,11 +409,16 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `bad_template` | 422 | The template of a token is not phoenix, cam, client or custom. |
 | `bad_tool` | 422 | A tool has values out of range. |
 | `bad_upload` | 422 | The declaration of an upload or one of its parts does not fit (hash, empty part, a part past the declared size). |
+| `bambu_confirm_required` | 409 | An order to a Bambu Lab printer needs "confirm": true in its body. |
+| `bambu_heat_too_long` | 422 | The time asked for a heater is longer than the limit (bambu_write_heat_max_s of the server or heat_max_s of the machine). |
 | `bambu_lan_off` | 409 | The LAN link to a real Bambu Lab printer is off on this server (the switch bambu_lan_enabled of server.cfg), so only the simulated printer (host sim) is reached. |
 | `bambu_network_pending` | 501 | The source of a machine of the plugin bambu is the real link to a printer, which is not built yet: nothing is read from a printer. |
 | `bambu_off` | 409 | The machine of the plugin bambu cannot be read: the switch bambu_read_enabled of the security page is off or the setting enabled of the machine is false. |
-| `bambu_read_only` | 405 | A machine of the plugin bambu only reads the state of its printer: it takes no job and sends the printer no order (it declares writes: none). |
+| `bambu_read_only` | 405 | A machine of the plugin bambu takes no job: it starts, resumes and uploads nothing. Its few orders have routes of their own. |
 | `bambu_source` | 502 | The source of the messages of a machine of the plugin bambu cannot be opened: no capture folder, a capture that is missing, too large or does not read. |
+| `bambu_write_failed` | 502 | The order could not be given to the printer. |
+| `bambu_write_no_link` | 409 | The source of the machine is a capture: there is no printer to give an order to. |
+| `bambu_write_off` | 409 | Orders to this printer are off: the switch bambu_write_enabled, the switch of the group or the setting enabled or write of the machine. |
 | `bgcode_unsupported` | 422 | A binary G-code file uses something the server does not read: another version of the format, or G-code packed with MeatPack. |
 | `blob_damaged` | 500 | The bytes of an artifact are missing or are not what their hash says. |
 | `both_sources` | 422 | The job brings the work as data and as files; it must be one of them. |

@@ -151,3 +151,14 @@ Three keys are new in the contract: `bambu_read_enabled` (a switch of the securi
 
 A key that holds a secret is marked `"secret": true` (`SECRET_KEYS` in the same file): the server never gives its value back and the audit writes it as `***`. No key of `server.cfg`
 holds a secret today; a password, a token or a key never goes into the file.
+
+## Orders to Bambu printers
+
+Seven keys are new in the contract: the switches `bambu_write_enabled`, `bambu_write_light_fan_enabled`, `bambu_write_temperature_enabled` and `bambu_write_print_enabled` (security page, off by default) and the ceilings `bambu_write_nozzle_max_c`, `bambu_write_bed_max_c` and `bambu_write_heat_max_s` (`write.mode = tighten_only`). The section `bambu_write` of the contract has the routes, their switches and the words of their error codes in the eight languages. A client:
+
+* shows the switches with the other switches of the security page and the ceilings with the limits it may only lower;
+* offers a control only for the groups in `detail.open_groups`, with the ranges of `detail.limits`, and asks the person before it sends `"confirm": true`;
+* sends `POST /work/machines/{id}/bambu/light`, `fan`, `temperature` or `print` and shows the words of the code it gets back;
+* offers no start, resume, move, extrusion, file or G-code control, because the server has none.
+
+`capabilities.writes` of the plugin is now `limited` (with `writes_default: off`) and `read_only` is `false`; `writes` and `read_only` of a machine say what is open at that moment. This replaces what the section on the reading of Bambu printers says about controls.

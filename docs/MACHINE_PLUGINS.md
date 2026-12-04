@@ -268,7 +268,7 @@ A job is `{"kind": "check" | "report", "project": {...}}` or `{"kind": ..., "art
 
 ### `bambu`
 
-Bambu Lab printers (A1, A1 mini, P1S and the rest of the family in LAN mode) whose state the server **only reads**. A machine of this plugin has no job, no print, no move, no heater and no light: its capabilities say `writes: none` and `requests: []`, every operation that would change something is `405 bambu_read_only` (a job to prepare, start, hold, resume or stop) or `501 not_supported` (a route the plugin does not have, such as `emergency-stop`, `temperatures` or `layer`), and the one route it adds does not write: `GET /work/machines/{id}/state` (viewer, `machines:view`). It is a **simulator** until a real printer is read: `capabilities.evidence` and the `detail` of each machine say `simulator`, and nothing has run against a real A1, P1S or other Bambu printer. The machines are made with `POST /work/machines` (`"plugin": "bambu"`, administrator). The settings are checked, and a key that is not one of these is refused (there is no key for an address, a serial number or an access code):
+Bambu Lab printers (A1, A1 mini, P1S and the rest of the family in LAN mode) whose state the server reads and to which it may send **a few orders and only those**, all off by default. A machine of this plugin has no job of the queue: its capabilities say `requests: []` and every operation of a job (prepare, start, hold, resume or stop) is `405 bambu_read_only`; a route the plugin does not have, such as `emergency-stop`, `temperatures` or `layer`, is `501 not_supported`. Reading is `GET /work/machines/{id}/state` (viewer, `machines:view`); the orders are listed below. It is a **simulator** until a real printer is reached: `capabilities.evidence` and the `detail` of each machine say `simulator`, and nothing has run against a real A1, P1S or other Bambu printer through the server. The machines are made with `POST /work/machines` (`"plugin": "bambu"`, administrator). The settings are checked, and a key that is not one of these is refused (there is no key for an address, a serial number or an access code):
 
 | Setting | Meaning |
 |---|---|
@@ -279,6 +279,10 @@ Bambu Lab printers (A1, A1 mini, P1S and the rest of the family in LAN mode) who
 | `steps` | how many reports the simulated print has after the whole one, 1 to 1000 (20 by default) |
 | `min_interval_s` | the least seconds between two readings of the source, 1 to 3600; never less than `bambu_read_min_interval_s` of the server |
 | `max_message_kb` | the largest message that is read, in kilobytes, 1 to 1024; never more than `bambu_read_max_message_kb` of the server |
+| `write` | `true` to let the machine send its orders (false by default); the switches of the orders must be on too |
+| `nozzle_max_c` | the hottest the nozzle may be asked, 1 to 300; never more than `bambu_write_nozzle_max_c` of the server |
+| `bed_max_c` | the hottest the bed may be asked, 1 to 100; never more than `bambu_write_bed_max_c` of the server |
+| `heat_max_s` | the longest a heater is left on, 1 to 3600 seconds; never more than `bambu_write_heat_max_s` of the server |
 
 **Off by default, and only stricter from below.** Two switches have to be on for a machine to be read: `bambu_read_enabled` (the security page of Studio, `PUT /auth/policy`, off by default and as strict as recommended while off, it takes effect at once) and the `enabled` setting of the machine (off by default); with either off the state route is `409 bambu_off`. `bambu_read_min_interval_s` (5 by default) and `bambu_read_max_message_kb` (256 by default) are in `server.cfg` and in the settings contract: a machine can only ask for a longer interval and a smaller message than the server says, and a client can only lower the size of a message (`write.mode = tighten_only`; the interval is set in the file). A reading that comes before the interval is over answers the state the machine already has (`fresh: false`, with `next_read_in_s`) and does not touch the source.
 
@@ -290,7 +294,20 @@ Bambu Lab printers (A1, A1 mini, P1S and the rest of the family in LAN mode) who
 
 **Private data.** The address, the serial number, the access code and the fingerprint of a printer are read only from the file that the environment variable `EH3D_BAMBU_PRINTERS_FILE` names (`{"printers": {"<id of the machine>": {"host", "serial", "access_code", "fingerprint"}}}`, up to 16 KiB and 64 printers), outside the repository. They are never in the settings of a machine, in the contract, in an answer, in the audit or in a log, and the types that hold them show nothing of them: the `detail` of a machine says only `access.configured`, whether the file has an entry for it. The file is not needed for the simulated print or a capture.
 
-Not served, and refused whatever the caller: printing a file, pausing, resuming or cancelling a print, moving an axis, heating, the light, a line of G-code, a firmware command. `detail` has `read_only`, `writes`, `enabled`, `reader_on` (the switch of the server), `source`, `network` (`pending`), `min_interval_s`, `max_message_kb` and `access`.
+**The orders.** Each is a `POST` under `/work/machines/{id}/bambu/` for an operator, and its body must say `"confirm": true`:
+
+| Route | Body | Group switch | Scope |
+|---|---|---|---|
+| `light` | `{"mode": "on" or "off"}` (the chamber light) | `bambu_write_light_fan_enabled` | `jobs:start` |
+| `fan` | `{"percent": 0 to 100}` (the part cooling fan only) | `bambu_write_light_fan_enabled` | `jobs:start` |
+| `temperature` | `{"heater": "nozzle" or "bed", "target_c", "seconds"}` | `bambu_write_temperature_enabled` | `jobs:start` |
+| `print` | `{"action": "pause" or "stop"}` | `bambu_write_print_enabled` | `jobs:cancel` |
+
+An order needs the general switch `bambu_write_enabled`, the switch of its group, and the settings `enabled` and `write` of the machine (`409 bambu_write_off`); without the confirmation it is `409 bambu_confirm_required`, and a key the order does not take is `422 bad_plugin_request`. A target over the ceiling is `422 temperature_over_limit` and a time over the limit `422 bambu_heat_too_long`; the limits in force are the lowest of the server (`bambu_write_nozzle_max_c`, 300 by default, `bambu_write_bed_max_c`, 100, `bambu_write_heat_max_s`, 1800) and of the machine. The server writes every message itself from checked values; the lines of G-code are `M106 P1 S<0-255>`, `M104 S<t>` and `M140 S<t>`. A heater that was turned on is set back to 0 when its time is over (`seconds`, or the longest allowed), even if the switches were turned off meanwhile, and a switch off that fails is tried again. The switch offs that wait are written in the data folder (`bambu-heat-off.json`) before the heater is turned on (when that cannot be written, nothing is sent), and a server that starts again takes them up: each keeps the time it had left, never more than the order gave it, and one whose time passed is done at once. Every order, given or refused, is a line of the audit (`bambu_order`), and so is every automatic switch off (`bambu_heat_off`). The `detail` of the machine has `write`, `open_groups`, `limits` and `orders` (the messages the simulated printer keeps, the last one and the heaters that wait).
+
+**Only the simulated printer takes orders.** A machine whose source is a `capture` answers `409 bambu_write_no_link` and one whose source is `network` `501 bambu_network_pending`: no connection to a printer is opened and nothing is published. The link that gives orders over MQTT with TLS and a pinned certificate is still to do.
+
+Not served, whatever the caller and the switches: starting or resuming a print, printing, uploading, reading or deleting a file, moving or homing an axis, extruding, a line of G-code of the client, a firmware command. The auxiliary and chamber fans are not served either. `detail` has also `read_only`, `writes` (`none` while no group is open, else `limited`), `enabled`, `reader_on`, `source`, `network` (`pending`), `min_interval_s`, `max_message_kb` and `access`.
 
 ## The machines
 

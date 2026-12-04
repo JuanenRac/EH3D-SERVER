@@ -70,6 +70,9 @@ pub const TIGHTEN_ONLY: &[&str] = &[
     "printers_max",
     "pnp_nodes_max",
     "bambu_read_max_message_kb",
+    "bambu_write_nozzle_max_c",
+    "bambu_write_bed_max_c",
+    "bambu_write_heat_max_s",
     "events_clients_max",
 ];
 

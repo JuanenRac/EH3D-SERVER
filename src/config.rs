@@ -62,6 +62,20 @@ pub struct ServerConfig {
     pub bambu_read_min_interval_s: u64,
     /// The largest message of the report of a printer that is read, in kilobytes (1 to 1024). A machine can ask for less, never for more, and a client can only lower it.
     pub bambu_read_max_message_kb: u64,
+    /// The general switch of the orders a machine of the plugin `bambu` may send (light, fan, temperatures, hold and stop). Off by default; each group has its own switch too.
+    pub bambu_write_enabled: bool,
+    /// Whether those machines may switch the chamber light and set the part cooling fan. Off by default.
+    pub bambu_write_light_fan_enabled: bool,
+    /// Whether those machines may set the target of the nozzle and of the bed, under the ceilings below and switched off by itself. Off by default.
+    pub bambu_write_temperature_enabled: bool,
+    /// Whether those machines may hold and stop a print (never start one). Off by default.
+    pub bambu_write_print_enabled: bool,
+    /// The hottest the nozzle may be asked by those machines, in degrees (1 to 300). A machine can ask for less, never for more.
+    pub bambu_write_nozzle_max_c: u64,
+    /// The hottest the bed may be asked, in degrees (1 to 100).
+    pub bambu_write_bed_max_c: u64,
+    /// The longest a heater is left on by one order before the server sets its target back to 0, in seconds (1 to 3600).
+    pub bambu_write_heat_max_s: u64,
     /// Whether the server keeps a list of the nodes of the pick-and-place machines (feeders and heads), asks them for their status and shows it (`/api/v1/pnp/nodes`, the
     /// fleet). Off by default: with it off the routes answer 501 and the server opens no connection to any node. Read when the server starts.
     pub pnp_nodes_enabled: bool,
@@ -321,6 +335,13 @@ impl Default for ServerConfig {
             bambu_read_enabled: false,
             bambu_read_min_interval_s: 5,
             bambu_read_max_message_kb: 256,
+            bambu_write_enabled: false,
+            bambu_write_light_fan_enabled: false,
+            bambu_write_temperature_enabled: false,
+            bambu_write_print_enabled: false,
+            bambu_write_nozzle_max_c: 300,
+            bambu_write_bed_max_c: 100,
+            bambu_write_heat_max_s: 1800,
             pnp_nodes_enabled: false,
             pnp_nodes_max: 32,
             pnp_node_poll_s: 1,
@@ -695,6 +716,25 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
             }
             "bambu_read_max_message_kb" => {
                 c.bambu_read_max_message_kb = number(&key, value, 1, 1_024).map_err(at)?
+            }
+            "bambu_write_enabled" => c.bambu_write_enabled = flag(&key, value).map_err(at)?,
+            "bambu_write_light_fan_enabled" => {
+                c.bambu_write_light_fan_enabled = flag(&key, value).map_err(at)?
+            }
+            "bambu_write_temperature_enabled" => {
+                c.bambu_write_temperature_enabled = flag(&key, value).map_err(at)?
+            }
+            "bambu_write_print_enabled" => {
+                c.bambu_write_print_enabled = flag(&key, value).map_err(at)?
+            }
+            "bambu_write_nozzle_max_c" => {
+                c.bambu_write_nozzle_max_c = number(&key, value, 1, 300).map_err(at)?
+            }
+            "bambu_write_bed_max_c" => {
+                c.bambu_write_bed_max_c = number(&key, value, 1, 100).map_err(at)?
+            }
+            "bambu_write_heat_max_s" => {
+                c.bambu_write_heat_max_s = number(&key, value, 1, 3_600).map_err(at)?
             }
             "pnp_nodes_enabled" => c.pnp_nodes_enabled = flag(&key, value).map_err(at)?,
             "pnp_nodes_max" => c.pnp_nodes_max = number(&key, value, 1, 200).map_err(at)? as u32,

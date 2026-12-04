@@ -298,6 +298,10 @@ impl AppState {
             pnp_nodes,
             printers,
         });
+        // what a plugin had left to do (a heater that waits to be switched off) is taken up again
+        for plugin in state.plugins.all() {
+            plugin.restore(&state)?;
+        }
         // the tasks that were queued when the server stopped go on, and what waited long enough is cleaned
         state.tasks_pump();
         state.start_work_thread();

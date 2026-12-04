@@ -185,6 +185,33 @@ def build_objects(problems: list[str], langs: list[str]) -> dict:
     }
 
 
+def build_bambu_write(problems: list[str], langs: list[str]) -> dict:
+    """The section `bambu_write`: the orders a machine of the plugin bambu may be given, their switches and the words of their error codes."""
+    for code, words in T.BAMBU_ORDER_TEXTS.items():
+        if len(words) != 8 or not all(words):
+            problems.append(f"bambu_write.{code}: needs eight texts")
+
+    def order(path: str, group: str, scope: str, body: dict) -> dict:
+        return {"method": "POST", "path": f"/api/v1/work/machines/{{id}}/bambu/{path}", "role": "operator", "scope": scope,
+                "switches": ["bambu_write_enabled", group], "machine_settings": ["enabled", "write"], "body": {**body, "confirm": "true"}}
+
+    return {
+        "plugin": "bambu",
+        "default": "off",
+        "orders": [
+            order("light", "bambu_write_light_fan_enabled", "jobs:start", {"mode": "on | off"}),
+            order("fan", "bambu_write_light_fan_enabled", "jobs:start", {"percent": "whole, 0 to 100"}),
+            order("temperature", "bambu_write_temperature_enabled", "jobs:start", {"heater": "nozzle | bed", "target_c": "whole, 0 to the ceiling", "seconds": "whole, 1 to the limit; optional"}),
+            order("print", "bambu_write_print_enabled", "jobs:cancel", {"action": "pause | stop"}),
+        ],
+        "limits": {"nozzle_max_c": "bambu_write_nozzle_max_c", "bed_max_c": "bambu_write_bed_max_c", "heat_max_s": "bambu_write_heat_max_s",
+                   "machine_settings": ["nozzle_max_c", "bed_max_c", "heat_max_s"], "rule": "the lowest wins; a client can only tighten"},
+        "never": ["start a job", "resume", "move an axis", "extrude", "upload, read or delete a file", "a line of G-code of the client"],
+        "codes": {code: dict(zip(langs, words)) for code, words in T.BAMBU_ORDER_TEXTS.items()},
+        "evidence": "simulator",
+    }
+
+
 def build() -> tuple[dict, list[str]]:
     problems: list[str] = []
     config, policy = read("src/config.rs"), read("src/policy.rs")
@@ -315,6 +342,7 @@ def build() -> tuple[dict, list[str]]:
         "groups": [{"id": group, "label": dict(zip(langs, labels))} for group, labels in T.GROUPS.items() if any(v[0] == group for v in texts.values())],
         "settings": settings,
         "objects": build_objects(problems, langs),
+        "bambu_write": build_bambu_write(problems, langs),
     }
     return doc, problems
 

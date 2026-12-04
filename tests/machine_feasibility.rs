@@ -102,11 +102,12 @@ async fn every_simulated_machine_configuration_starts_answers_and_says_it_is_a_s
             }
         }
         // every request it takes is told (a plugin that only reads declares `writes: none` and takes none), and every setting it takes has a help text
+        // (a plugin with only orders of its own tells them in `orders`)
         assert!(
             capabilities["writes"] == "none"
-                || capabilities["requests"]
-                    .as_array()
-                    .is_some_and(|r| !r.is_empty()),
+                || ["requests", "orders"]
+                    .iter()
+                    .any(|key| capabilities[*key].as_array().is_some_and(|r| !r.is_empty())),
             "{kind}: no requests"
         );
         for (key, help) in capabilities["settings"].as_object().into_iter().flatten() {

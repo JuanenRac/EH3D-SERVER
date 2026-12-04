@@ -217,7 +217,7 @@ EH3D-SERVER/
 │   ├── plugins.rs work.rs feed.rs api_work.rs                                                           マシンプラグイン、ジョブキュー、イベント、通知
 │   ├── laser.rs pnp.rs pcb.rs plugin_*.rs                                                               シミュレートされたレーザー・ピックアンドプレース・基板マシン
 │   ├── printers.rs api_printers.rs printer_readers.rs printer_status.rs                                 監視する 3D プリンター (読み取り専用)
-│   ├── bambu_state.rs bambu_source.rs                                                                   Bambu プリンターの状態 (読み取り専用)
+│   ├── bambu_state.rs bambu_source.rs bambu_command.rs                                                  Bambu プリンターの状態 (読み取り専用)
 │   ├── pnp_nodes.rs api_pnp_nodes.rs                                                                    ピックアンドプレース機のノード
 │   ├── cnc.rs gerber.rs cam.rs                                                                          シミュレートされたCNCマシンとGerber・CAMワーカー
 │   ├── mdns.rs compat.rs                                                                                mDNS の告知と互換キー
