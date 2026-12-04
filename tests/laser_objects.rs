@@ -1,6 +1,6 @@
 //! The settings of one object of a laser job end to end through the real router: the section `objects` of the contract of the settings, the route that lists the
 //! objects of a vector job and the route that checks the overrides against the rules (who may call them, the code and the object of the first rule that fails, the limits
-//! that can only be hardened). The server does not apply the overrides to a job and sends nothing to a machine; the data here is made up and nothing was tried on a laser.
+//! that can only be hardened). The check route applies nothing; a vector job applies the overrides it carries; the data here is made up and nothing was tried on a laser.
 
 mod common;
 
@@ -373,8 +373,8 @@ async fn clamp_is_taken_only_by_a_machine_that_clamps_and_says_what_it_brought_b
 }
 
 #[tokio::test]
-async fn a_vector_job_that_carries_overrides_is_refused_and_never_cut_without_them() {
-    let s = common::server("laser-objects-refuse");
+async fn a_vector_job_applies_its_overrides_and_refuses_what_the_rules_refuse() {
+    let s = common::server("laser-objects-apply");
     let boss = admin(&s).await;
     let operator = user(&s, &boss, "oper1", "operator").await;
     laser(&s, &boss, "l1", json!({"sim_rate": 0})).await;
@@ -395,13 +395,26 @@ async fn a_vector_job_that_carries_overrides_is_refused_and_never_cut_without_th
         Method::POST,
         "/api/v1/work/jobs",
         Some(&operator),
+        Some(json!({"machine": "l1", "request": request.clone(), "name": "run", "app": "studio"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{r}");
+    request["overrides"] = json!([{"id": "logo", "power": 100}]);
+    let (status, r) = call(
+        &s,
+        Method::POST,
+        "/api/v1/work/jobs",
+        Some(&operator),
         Some(json!({"machine": "l1", "request": request, "name": "run", "app": "studio"})),
     )
     .await;
     assert_eq!(
         (status, r["error"].as_str()),
-        (StatusCode::UNPROCESSABLE_ENTITY, Some("bad_operation")),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("bad_objects")),
         "{r}"
     );
-    assert!(r["detail"].as_str().unwrap().contains("overrides"));
+    assert!(r["detail"]
+        .as_str()
+        .unwrap()
+        .starts_with("PHOENIX-LASER-OBJ-"));
 }

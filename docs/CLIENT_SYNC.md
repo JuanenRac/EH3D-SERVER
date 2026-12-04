@@ -124,7 +124,7 @@ the whole set of overrides of a job (`on_excess`, `max_overrides`), each with it
 * lists the objects of a job with `POST /work/machines/{id}/laser/objects` (`id`, `name`, `layer`, `strokes`, `length_mm`, the `layers` with the power and the speed an object of each is held to, the `limits` and the `digest` of the list) and keeps the overrides it makes together with that `digest`;
 * shows what the rules would refuse before it sends (power above the layer or the machine, speed under the layer or over the machine, passes over the machine, a layer the job does not have, an unknown object), and sends the overrides to `POST /work/machines/{id}/laser/objects/check`, whose `422 bad_objects` has the code first in its detail and names the object;
 * only hardens the limits: `max_overrides` is lowered, never raised past 1000, `on_excess` is `reject` unless `limits.on_excess` of the list says `clamp` too;
-* says that nothing was applied: the answer has `applied: false` and `forwarded: false` (the server does not apply the overrides to a vector job yet, and a vector request that carries `overrides` is refused).
+* sends the same `overrides` (with `on_excess`, `max_overrides` and `digest`) in the vector request of the job, which applies them when it is prepared and answers `view.objects` (`applied`, `skipped`, `notes`); the check route itself applies nothing (`applied: false`, `forwarded: false`). A job whose overrides break a rule, or whose `digest` is another, is refused with `422 bad_objects`.
 
 ### What the clients take from the machines that read a Bambu Lab printer
 

@@ -7008,7 +7008,7 @@
       "line_chars": 512,
       "overrides": 1000
     },
-    "applies": "The server checks the overrides against the drawing, the layers of the job and the limits of the machine and says what is wrong; it does not apply them to a job and sends nothing to a machine yet (applied and forwarded are false). A vector request that carries overrides is refused (bad_operation)."
+    "applies": "The server checks the overrides against the drawing, the layers of the job and the limits of the machine and says what is wrong; the route only checks (applied and forwarded are false). A vector job that carries overrides applies them when it is prepared, never with more power or less speed than the operation that works the object."
   },
   "bambu_write": {
     "plugin": "bambu",
