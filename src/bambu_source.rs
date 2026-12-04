@@ -4,9 +4,7 @@
 //! * [`SimulatedSource`]: a print from the start to its end made up by a seed, the same for the same seed (the tests and the demo). Its evidence is `simulator`.
 //! * [`CaptureSource`]: the messages of a file somebody saved, read from a folder that the person who runs the server names (`EH3D_BAMBU_CAPTURE_DIR`), with the size of the
 //!   file and the number of messages held to limits. Its evidence is `capture`.
-//! * [`NetworkSource`]: the real link to a printer (MQTT over TLS with the certificate pinned). It is **pending and off**: it is not wired, [`NetworkSource::open`] always refuses
-//!   and no connection to a printer is made from here. The server already has the pieces for the link (`src/bambu_mqtt.rs` for the packets, `src/tls_pin.rs` for the pinned TLS
-//!   and `BambuReader` of `src/printer_readers.rs`, which the list of printers uses behind `bambu_lan_enabled`); joining them to this contract is still to do.
+//! * [`crate::bambu_net::NetworkSource`]: the real link to a printer, which only reads. Off by default. Its evidence is `network`.
 //!
 //! **The private data of a printer** (its address, its serial number, its access code and the fingerprint of its certificate) is read only from a file or the environment of the
 //! computer the server runs on, outside the repository: [`AccessBook`] reads the file that `EH3D_BAMBU_PRINTERS_FILE` names. No value of it is ever printed, logged, put in an answer
@@ -39,18 +37,21 @@ const ACCESS_MAX_PRINTERS: usize = 64;
 /// Why a source gave no message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceError {
-    /// The real link is not built: nothing is read from a printer.
-    NetworkPending,
     /// The link broke (a timeout, a closed connection).
     LinkLost,
+    /// The certificate the printer showed is not the pinned one, or none is pinned: nothing was sent.
+    Untrusted,
+    /// The printer refused the access code or the subscription.
+    Refused,
 }
 
 impl SourceError {
     /// The stable word of the failure.
     pub fn word(self) -> &'static str {
         match self {
-            SourceError::NetworkPending => "bambu-network-pending",
             SourceError::LinkLost => "bambu-link-lost",
+            SourceError::Untrusted => "bambu-link-untrusted",
+            SourceError::Refused => "bambu-link-refused",
         }
     }
 }
@@ -71,6 +72,11 @@ pub trait MessageSource: Send {
 
     /// The next message (the bytes of one MQTT payload), `Ok(None)` when there are no more, or the failure of the link. A message is handed out once.
     fn next_message(&mut self) -> Result<Option<Vec<u8>>, SourceError>;
+
+    /// Whether more messages may come later: for such a source `Ok(None)` means none for now, not the end.
+    fn live(&self) -> bool {
+        false
+    }
 }
 
 /// What a read of a source found.
@@ -122,7 +128,7 @@ pub fn drain(
                 }
             }
             Ok(None) => {
-                out.ended = true;
+                out.ended = !source.live();
                 break;
             }
             Err(e) => {
@@ -475,33 +481,6 @@ impl MessageSource for CaptureSource {
     }
 }
 
-// ---- the real link, pending -----------------------------------------------------------------------------------------------------------
-
-/// The real link to a printer: MQTT over TLS on the port of the broker, the certificate pinned by its fingerprint, the subscription to `device/<serial>/report`, and nothing
-/// published but what MQTT needs and the one request for the whole state. **It is pending and off**: this type never opens a connection. [`NetworkSource::open`] refuses
-/// with [`SourceError::NetworkPending`] whatever it is given, and a machine whose source is `network` answers `501 bambu_network_pending`.
-#[derive(Debug)]
-pub struct NetworkSource {
-    _pending: (),
-}
-
-impl NetworkSource {
-    /// Always refuses: the link is not wired.
-    pub fn open(_access: &Access) -> Result<NetworkSource, SourceError> {
-        Err(SourceError::NetworkPending)
-    }
-}
-
-impl MessageSource for NetworkSource {
-    fn evidence(&self) -> &'static str {
-        "network"
-    }
-
-    fn next_message(&mut self) -> Result<Option<Vec<u8>>, SourceError> {
-        Err(SourceError::NetworkPending)
-    }
-}
-
 // ---- the private data of the printers -------------------------------------------------------------------------------------------------
 
 /// Why the file with the private data of the printers was not read. The words are fixed: nothing of the file is part of them.
@@ -538,12 +517,13 @@ impl fmt::Display for AccessError {
 impl std::error::Error for AccessError {}
 
 /// How to reach one printer. The fields are private and `Debug` shows none of them; the real link is the only reader of them, through the accessors.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Access {
     host: String,
     serial: String,
     access_code: String,
     fingerprint: Option<String>,
+    unchecked: bool,
 }
 
 impl fmt::Debug for Access {
@@ -579,7 +559,15 @@ impl Access {
             }
             Some(_) => return Err(AccessError::BadEntry),
         };
+        // what is done with the certificate is said in so many words; taking any of them goes with no fingerprint
+        let unchecked = match v.get("certificate") {
+            None | Some(Value::Null) => false,
+            Some(Value::String(word)) if word == "pinned" => false,
+            Some(Value::String(word)) if word == "unchecked" && fingerprint.is_none() => true,
+            Some(_) => return Err(AccessError::BadEntry),
+        };
         Ok(Access {
+            unchecked,
             host: host.to_string(),
             serial: serial.to_string(),
             access_code: code.to_string(),
@@ -600,6 +588,11 @@ impl Access {
     /// The access code of the printer. For the real link only.
     pub fn access_code(&self) -> &str {
         &self.access_code
+    }
+
+    /// Whether the entry says that any certificate of the printer is taken. For the real link only.
+    pub fn unchecked_certificate(&self) -> bool {
+        self.unchecked
     }
 
     /// The fingerprint of the certificate of the printer, when one is pinned. For the real link only.
@@ -956,18 +949,34 @@ mod tests {
     }
 
     #[test]
-    fn the_real_link_is_pending_and_never_opens() {
-        let book = AccessBook::from_bytes(
-            br#"{"printers":{"a1":{"host":"printer.invalid","serial":"TESTSERIAL001","access_code":"test-only-code"}}}"#,
-        )
-        .unwrap();
-        let access = book.get("a1").unwrap();
-        assert_eq!(
-            NetworkSource::open(access).unwrap_err(),
-            SourceError::NetworkPending
+    fn what_to_do_with_the_certificate_is_said_in_so_many_words() {
+        let entry = |extra: &str| {
+            let text = format!(
+                r#"{{"printers":{{"a1":{{"host":"printer.invalid","serial":"TESTSERIAL001","access_code":"test-only-code"{extra}}}}}}}"#
+            );
+            AccessBook::from_bytes(text.as_bytes()).map(|b| b.get("a1").unwrap().clone())
+        };
+        assert!(!entry("").unwrap().unchecked_certificate());
+        assert!(!entry(r#","certificate":"pinned""#)
+            .unwrap()
+            .unchecked_certificate());
+        assert!(entry(r#","certificate":"unchecked""#)
+            .unwrap()
+            .unchecked_certificate());
+        let both = format!(
+            r#","certificate":"unchecked","fingerprint":"{}""#,
+            "a".repeat(64)
         );
-        assert_eq!(SourceError::NetworkPending.word(), "bambu-network-pending");
+        for bad in [
+            r#","certificate":"none""#,
+            r#","certificate":false"#,
+            both.as_str(),
+        ] {
+            assert_eq!(entry(bad).unwrap_err(), AccessError::BadEntry, "{bad}");
+        }
         assert_eq!(SourceError::LinkLost.to_string(), "bambu-link-lost");
+        assert_eq!(SourceError::Untrusted.word(), "bambu-link-untrusted");
+        assert_eq!(SourceError::Refused.word(), "bambu-link-refused");
     }
 
     #[test]

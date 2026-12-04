@@ -258,7 +258,7 @@
         },
         {
           "name": "bambu_state.rs",
-          "tree_name": "bambu_state.rs bambu_source.rs bambu_command.rs",
+          "tree_name": "bambu_state.rs bambu_source.rs bambu_net.rs bambu_command.rs",
           "desc": {
             "en": "the state of a Bambu printer, read only",
             "es": "el estado de una Bambu, solo lectura",

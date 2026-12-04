@@ -276,7 +276,7 @@
   },
   {
     "code": "bambu_network_pending",
-    "description": "The source of a machine of the plugin bambu is the real link to a printer, which is not built yet: nothing is read from a printer.",
+    "description": "The source of a machine of the plugin bambu is the real link to a printer, which only reads: orders to a real printer are not built and nothing is sent.",
     "status": 501
   },
   {
@@ -291,7 +291,7 @@
   },
   {
     "code": "bambu_source",
-    "description": "The source of the messages of a machine of the plugin bambu cannot be opened: no capture folder, a capture that is missing, too large or does not read.",
+    "description": "The source of the messages of a machine of the plugin bambu cannot be opened: no capture folder, a capture that is missing, too large or does not read, or no usable entry of the private file for the real link.",
     "status": 502
   },
   {

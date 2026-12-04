@@ -23,6 +23,7 @@ pub mod auth;
 pub mod bambu;
 pub mod bambu_command;
 pub mod bambu_mqtt;
+pub mod bambu_net;
 pub mod bambu_source;
 pub mod bambu_state;
 pub mod bgcode;

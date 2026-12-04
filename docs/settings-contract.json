@@ -7160,14 +7160,14 @@
         "pt": "Uma captura é apenas lida: não há impressora a quem dar ordens."
       },
       "bambu_network_pending": {
-        "en": "The link to a real printer is not built yet.",
-        "es": "El enlace con una impresora real aún no existe.",
-        "de": "Die Verbindung zu einem echten Drucker fehlt noch.",
-        "fr": "La liaison avec une vraie imprimante n'existe pas encore.",
-        "it": "Il collegamento a una stampante reale non esiste ancora.",
-        "ja": "実機との接続はまだ作られていません。",
-        "zh": "与真实打印机的连接尚未实现。",
-        "pt": "A ligação a uma impressora real ainda não existe."
+        "en": "The link to a real printer only reads: no order is sent to it.",
+        "es": "El enlace con una impresora real solo lee: no se le envía ninguna orden.",
+        "de": "Die Verbindung zu einem echten Drucker liest nur: Es wird kein Befehl gesendet.",
+        "fr": "La liaison avec une vraie imprimante ne fait que lire : aucun ordre ne lui est envoyé.",
+        "it": "Il collegamento a una stampante reale legge soltanto: non le viene inviato alcun ordine.",
+        "ja": "実機との接続は読み取り専用です。命令は送られません。",
+        "zh": "与真实打印机的连接只读：不会向其发送任何指令。",
+        "pt": "A ligação a uma impressora real só lê: não lhe é enviada nenhuma ordem."
       },
       "bambu_write_failed": {
         "en": "The order could not be given to the printer.",

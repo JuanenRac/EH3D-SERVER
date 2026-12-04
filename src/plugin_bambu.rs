@@ -1,10 +1,10 @@
 //! The `bambu` plugin: Bambu Lab printers whose state the server reads (`GET /api/v1/work/machines/{id}/state`) and to which it may send a few orders and only those
 //! (`POST .../bambu/light`, `fan`, `temperature` and `print`; `src/bambu_command.rs`). A machine has no job of the queue: everything of a job is `405 bambu_read_only`, and
 //! the routes of the other plugins are `501 not_supported`. The orders are **off by default**: they need the general switch `bambu_write_enabled`, the switch of the group,
-//! the settings `enabled` and `write` of the machine and `"confirm": true` in the request. Only the simulated printer takes them; the link to a real printer is pending.
+//! the settings `enabled` and `write` of the machine and `"confirm": true` in the request. Only the simulated printer takes them: the link to a real printer only reads.
 //!
 //! The state comes from a [`MessageSource`] (`src/bambu_source.rs`), which can only hand messages out: a **simulated** print made by a seed, a **capture** read from a folder that
-//! the person who runs the server names (`EH3D_BAMBU_CAPTURE_DIR`), or the **real link** to a printer, which is pending and off (`501 bambu_network_pending`). The messages are
+//! the person who runs the server names (`EH3D_BAMBU_CAPTURE_DIR`), or the **real link** to a printer (`src/bambu_net.rs`), which only reads and is off by default (the switch `bambu_lan_enabled`). The messages are
 //! applied to a [`BambuState`] (`src/bambu_state.rs`), held to hard limits, and the answer is its normalized document (`eh3d.bambu.state/1`).
 //!
 //! Three things bound the reading and none of them can be loosened from a client: the switch `bambu_read_enabled` of the security page (off by default), the setting `enabled` of
@@ -28,6 +28,7 @@ use crate::bambu_command::{
     CommandSink, Group, HeatLimits, Heater, Order, Refusal, SimulatedSink, HARD_BED_MAX_C,
     HARD_HEAT_MAX_S, HARD_NOZZLE_MAX_C,
 };
+use crate::bambu_net::{NetTarget, NetworkSource};
 use crate::bambu_source::{
     drain, valid_capture_name, AccessBook, CaptureLimits, CaptureSource, MessageSource,
     SimulatedSource, ENV_CAPTURE_DIR, MAX_PER_READ, MAX_SIM_STEPS,
@@ -61,7 +62,7 @@ pub const BATCH: usize = 8;
 /// The settings of a machine: key and what it takes. There is no key for an address, a serial number or an access code.
 pub const SETTINGS_HELP: &[(&str, &str)] = &[
     ("enabled", "true to let the machine read the state of its printer (false by default; the switch bambu_read_enabled of the security page must be on too)"),
-    ("source", "where the messages come from: simulated (the default), capture (a file of the capture folder) or network (the real link, which is pending: it answers 501)"),
+    ("source", "where the messages come from: simulated (the default), capture (a file of the capture folder) or network (the real link, which only reads; it needs the switch bambu_lan_enabled and the private file)"),
     ("capture", "the name of the file of the capture folder that is replayed when the source is capture: letters, figures, _, - and ., up to 64"),
     ("seed", "the seed of the simulated print, 0 to 4294967295 (0 by default)"),
     ("steps", "how many reports the simulated print has after the whole one, 1 to 1000 (20 by default)"),
@@ -210,6 +211,8 @@ pub struct Effective {
     pub steps: usize,
     pub interval: Duration,
     pub max_message_bytes: usize,
+    /// The printer of the real link, when the source is the network and all that it needs is there.
+    pub net: Option<NetTarget>,
 }
 
 impl Effective {
@@ -231,6 +234,7 @@ impl Effective {
             steps: cfg.steps,
             interval: Duration::from_secs(seconds),
             max_message_bytes: (kb as usize) * 1024,
+            net: None,
         }
     }
 
@@ -253,7 +257,7 @@ pub fn capture_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Opens the source of a machine. Nothing here connects to a printer.
+/// Opens the source of a machine. Nothing is connected until a message is asked for.
 fn open_source(eff: &Effective) -> PluginResult<Box<dyn MessageSource>> {
     match eff.source {
         SourceKind::Simulated => Ok(Box::new(SimulatedSource::print_job(eff.seed, eff.steps))),
@@ -269,16 +273,20 @@ fn open_source(eff: &Effective) -> PluginResult<Box<dyn MessageSource>> {
                 .map_err(|e| PluginError::Coded("bambu_source", e.to_string()))?;
             Ok(Box::new(source))
         }
-        SourceKind::Network => Err(PluginError::Coded(
-            "bambu_network_pending",
-            "the real link to a printer is not built: nothing is read from a printer".into(),
-        )),
+        SourceKind::Network => match &eff.net {
+            Some(target) => Ok(Box::new(NetworkSource::new(target.clone()))),
+            None => Err(PluginError::Coded(
+                "bambu_source",
+                "the private data of the printer of this machine is not there".into(),
+            )),
+        },
     }
 }
 
 /// One machine being read: its state, its source and what the source said so far.
 struct Reader {
     signature: String,
+    net: Option<NetTarget>,
     evidence: &'static str,
     state: BambuState,
     source: Box<dyn MessageSource>,
@@ -298,6 +306,7 @@ impl Reader {
     fn new(signature: String, source: Box<dyn MessageSource>) -> Reader {
         Reader {
             signature,
+            net: None,
             evidence: source.evidence(),
             state: BambuState::new(),
             source,
@@ -317,12 +326,13 @@ impl Reader {
     /// Takes the next messages of the source into the state.
     fn pull(&mut self, eff: &Effective, now: Instant) {
         let limits = ReportLimits::default().with_message_bytes(eff.max_message_bytes);
-        let found = drain(
-            self.source.as_mut(),
-            &mut self.state,
-            &limits,
-            BATCH.min(MAX_PER_READ),
-        );
+        // a real printer keeps talking between two readings: all that waits is taken, so that the state is not old
+        let most = if self.source.live() {
+            MAX_PER_READ
+        } else {
+            BATCH.min(MAX_PER_READ)
+        };
+        let found = drain(self.source.as_mut(), &mut self.state, &limits, most);
         self.pulls += 1;
         self.last_pull = Some(now);
         self.messages += found.messages as u64;
@@ -390,10 +400,10 @@ impl Reader {
     }
 }
 
-/// The readers of the machines, one for each.
+/// The readers of the machines, one for each: a printer that is slow to answer holds up its own machine and no other.
 #[derive(Default)]
 pub struct BambuEngine {
-    readers: Mutex<HashMap<String, Reader>>,
+    readers: Mutex<HashMap<String, Arc<Mutex<Reader>>>>,
 }
 
 impl BambuEngine {
@@ -401,15 +411,24 @@ impl BambuEngine {
     /// it already has is answered and the source is not touched. Settings that change the source start the reading again.
     pub fn read(&self, machine: &str, eff: &Effective, now: Instant) -> PluginResult<Value> {
         let signature = eff.signature();
-        let mut readers = self.readers.locked();
-        let same = matches!(readers.get(machine), Some(r) if r.signature == signature);
-        if !same {
-            let source = open_source(eff)?;
-            readers.insert(machine.to_string(), Reader::new(signature, source));
-        }
-        let reader = readers
-            .get_mut(machine)
-            .ok_or(PluginError::UnknownMachine)?;
+        let reader = {
+            let mut readers = self.readers.locked();
+            // a reader that is busy being read is the one asked for before: it is not waited for here
+            let same = readers.get(machine).is_some_and(|r| match r.try_lock() {
+                Ok(r) => r.signature == signature && r.net == eff.net,
+                Err(_) => true,
+            });
+            if !same {
+                let mut made = Reader::new(signature, open_source(eff)?);
+                made.net = eff.net.clone();
+                readers.insert(machine.to_string(), Arc::new(Mutex::new(made)));
+            }
+            readers
+                .get(machine)
+                .cloned()
+                .ok_or(PluginError::UnknownMachine)?
+        };
+        let mut reader = reader.locked();
         let due = match reader.last_pull {
             None => true,
             Some(t) => now.saturating_duration_since(t) >= eff.interval,
@@ -729,6 +748,32 @@ impl BambuPlugin {
         .collect()
     }
 
+    /// What the real link needs for this machine: the switch of the LAN link and the entry of the private file, which says what to do with the certificate.
+    fn net_target(st: &Arc<AppState>, machine: &str) -> PluginResult<NetTarget> {
+        if !st.policy.get().bambu_lan_enabled {
+            return Err(PluginError::Coded(
+                "bambu_lan_off",
+                "the LAN link to a real printer is off on this server (the switch bambu_lan_enabled of the security page)".into(),
+            ));
+        }
+        let missing = |why: &str| PluginError::Coded("bambu_source", why.to_string());
+        let book = AccessBook::from_env()
+            .map_err(|e| PluginError::Coded("bambu_source", e.word().to_string()))?;
+        let access = book.get(machine).ok_or_else(|| {
+            missing("the private file of the printers has no entry for this machine")
+        })?;
+        if !access.unchecked_certificate() && access.fingerprint().is_none() {
+            return Err(missing(
+                "the entry of this machine pins no certificate: give its fingerprint, or say \"certificate\": \"unchecked\"",
+            ));
+        }
+        Ok(NetTarget {
+            access: access.clone(),
+            port: st.cfg.bambu_lan_port,
+            timeout: Duration::from_secs(st.cfg.bambu_lan_timeout_s),
+        })
+    }
+
     /// The limits in force over the heaters of a machine: nothing a machine says raises one of the server.
     fn heat_limits(st: &Arc<AppState>, cfg: &BambuConfig) -> HeatLimits {
         cfg.heat.stricter(HeatLimits {
@@ -802,7 +847,8 @@ impl BambuPlugin {
             )),
             SourceKind::Network => Err(PluginError::Coded(
                 "bambu_network_pending",
-                "the real link to a printer is not built: nothing is sent to a printer".into(),
+                "orders to a real printer are not built: the link only reads and nothing is sent"
+                    .into(),
             )),
         }
     }
@@ -897,7 +943,7 @@ impl MachinePlugin for BambuPlugin {
             "progress": "none",
             "settings": settings,
             "sources": ["simulated", "capture", "network"],
-            "network": "pending",
+            "network": "read_only",
             "state_schema": STATE_SCHEMA,
             "limits": {"messages_per_read": BATCH, "max_simulated_steps": MAX_SIM_STEPS},
             "evidence": "simulator",
@@ -958,7 +1004,7 @@ impl MachinePlugin for BambuPlugin {
             "enabled": cfg.enabled,
             "reader_on": st.policy.get().bambu_read_enabled,
             "source": cfg.source.word(),
-            "network": "pending",
+            "network": if st.policy.get().bambu_lan_enabled { "read_only" } else { "off" },
             "min_interval_s": eff.interval.as_secs(),
             "max_message_kb": eff.max_message_bytes / 1024,
             "access": {"configured": configured},
@@ -981,6 +1027,10 @@ impl MachinePlugin for BambuPlugin {
             return self.order(st, machine, route, body, by);
         }
         let cfg = Self::config(st, machine)?;
+        // a line to a printer is let go of as soon as a switch says no
+        if !st.policy.get().bambu_read_enabled || !cfg.enabled {
+            self.engine.forget(machine);
+        }
         if !st.policy.get().bambu_read_enabled {
             return Err(PluginError::Coded(
                 "bambu_off",
@@ -993,7 +1043,12 @@ impl MachinePlugin for BambuPlugin {
                 "the machine is not enabled to read (its setting enabled is false)".into(),
             ));
         }
-        let eff = Self::effective(st, &cfg);
+        let mut eff = Self::effective(st, &cfg);
+        if cfg.source == SourceKind::Network {
+            eff.net = Some(Self::net_target(st, machine).inspect_err(|_| {
+                self.engine.forget(machine);
+            })?);
+        }
         let mut answer = self.engine.read(machine, &eff, Instant::now())?;
         answer["machine"] = json!(machine);
         if !Self::open_groups(st, &cfg).is_empty() {
@@ -1357,14 +1412,40 @@ mod tests {
         let err = engine.read("m2", &e, t0).unwrap_err();
         assert!(matches!(err, PluginError::Coded("bambu_source", _)));
         assert!(!err.detail().contains("eh3d-bambu-no-such-folder"));
-        // the real link is pending
+        // the real link with no private data opens nothing
         let net = BambuConfig::from_settings(&json!({"source": "network"})).unwrap();
         let err = engine.read("m3", &eff(&net, 1, 1024), t0).unwrap_err();
-        assert!(matches!(
-            err,
-            PluginError::Coded("bambu_network_pending", _)
-        ));
-        assert_eq!(err.status(), 501);
+        assert!(matches!(err, PluginError::Coded("bambu_source", _)));
+    }
+
+    #[test]
+    fn a_printer_on_the_network_is_read_into_the_state() {
+        use crate::bambu_net::tests::{broker, target, Seen};
+        let seen = Seen::default();
+        let server = broker(1, seen.clone());
+        let pin = format!(r#","fingerprint":"{}""#, server.fingerprint);
+        let net = BambuConfig::from_settings(&json!({"source": "network"})).unwrap();
+        let mut e = eff(&net, 1, 1024);
+        e.net = Some(target(&server, "test-code", &pin));
+        let engine = BambuEngine::default();
+        let t0 = Instant::now();
+        let answer = engine.read("p1", &e, t0).unwrap();
+        assert_eq!(answer["evidence"], "network");
+        assert_eq!(answer["health"], "ok");
+        assert_eq!(answer["read"]["ended"], false);
+        assert_eq!(answer["state"]["job"]["progress_pct"], 42.0);
+        let later = engine.read("p1", &e, t0 + Duration::from_secs(2)).unwrap();
+        assert_eq!(later["read"]["pulls"], 2);
+        assert_eq!(later["health"], "ok");
+        for private in [
+            "test-code",
+            "TESTSERIAL001",
+            "127.0.0.1",
+            &server.fingerprint,
+        ] {
+            assert!(!answer.to_string().contains(private), "{private}");
+        }
+        assert_eq!(seen.locked().len(), 1);
     }
 
     #[test]
@@ -1416,7 +1497,7 @@ mod tests {
         );
         assert_eq!(caps["requests"], json!([]));
         assert_eq!(caps["evidence"], "simulator");
-        assert_eq!(caps["network"], "pending");
+        assert_eq!(caps["network"], "read_only");
         assert!(plugin
             .routes()
             .iter()

@@ -217,7 +217,7 @@ EH3D-SERVER/
 │   ├── plugins.rs work.rs feed.rs api_work.rs                                                           plugins de machine, file de travaux, événements, notifications
 │   ├── laser.rs pnp.rs pcb.rs plugin_*.rs                                                               les machines simulées de laser, de placement et de carte
 │   ├── printers.rs api_printers.rs printer_readers.rs printer_status.rs                                 les imprimantes 3D surveillées, en lecture seule
-│   ├── bambu_state.rs bambu_source.rs bambu_command.rs                                                  l'état d'une Bambu, en lecture seule
+│   ├── bambu_state.rs bambu_source.rs bambu_net.rs bambu_command.rs                                     l'état d'une Bambu, en lecture seule
 │   ├── pnp_nodes.rs api_pnp_nodes.rs                                                                    les nœuds des machines pick and place
 │   ├── cnc.rs gerber.rs cam.rs                                                                          la machine CNC simulée et les workers Gerber et FAO
 │   ├── mdns.rs compat.rs                                                                                annonce mDNS et clés de compatibilité
