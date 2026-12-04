@@ -3833,19 +3833,24 @@
       "key": "bambu_read_min_interval_s",
       "group": "printer_status",
       "type": "integer",
-      "min": 1,
+      "min": 5,
       "max": 3600,
       "default": 5,
       "unit": "seconds",
       "apply": "restart",
       "write": {
-        "via": "file",
-        "method": null,
-        "path": null,
-        "file": "server.cfg"
+        "via": "api",
+        "method": "PUT",
+        "path": "/api/v1/settings/values",
+        "body": {
+          "key": "bambu_read_min_interval_s",
+          "value": "<value>"
+        },
+        "file": "server.cfg",
+        "mode": "any"
       },
-      "role": null,
-      "scope": null,
+      "role": "admin",
+      "scope": "admin:policy",
       "confirm_when_looser": false,
       "secret": false,
       "risk": "none",
@@ -3860,24 +3865,24 @@
         "pt": "Segundos entre leituras da Bambu"
       },
       "help": {
-        "en": "The least seconds between two readings of the source of a Bambu machine (1 to 3600); a machine can ask for more, never for less.",
-        "es": "Los segundos mínimos entre dos lecturas de la fuente de una máquina Bambu (1 a 3600); una máquina puede pedir más, nunca menos.",
-        "de": "Die wenigsten Sekunden zwischen zwei Abfragen der Quelle einer Bambu-Maschine (1 bis 3600); eine Maschine darf mehr verlangen, nie weniger.",
-        "fr": "Le nombre minimal de secondes entre deux lectures de la source d'une machine Bambu (1 à 3600) ; une machine peut demander plus, jamais moins.",
-        "it": "I secondi minimi tra due letture della fonte di una macchina Bambu (da 1 a 3600); una macchina può chiederne di più, mai di meno.",
-        "ja": "Bambu マシンのソースを 2 回読み取る間の最小秒数です (1〜3600)。マシン側でより長くすることはできますが、短くはできません。",
-        "zh": "两次读取 Bambu 机床数据源之间的最少秒数（1 至 3600）；机床可以要求更长，不能更短。",
-        "pt": "Os segundos mínimos entre duas leituras da fonte de uma máquina Bambu (1 a 3600); uma máquina pode pedir mais, nunca menos."
+        "en": "The least seconds between two readings of the source of a Bambu machine (5 to 3600, never under 5); a machine can ask for more, never for less.",
+        "es": "Los segundos mínimos entre dos lecturas de la fuente de una máquina Bambu (5 a 3600, nunca menos de 5); una máquina puede pedir más, nunca menos.",
+        "de": "Die wenigsten Sekunden zwischen zwei Abfragen der Quelle einer Bambu-Maschine (5 bis 3600, nie unter 5); eine Maschine darf mehr verlangen, nie weniger.",
+        "fr": "Le nombre minimal de secondes entre deux lectures de la source d'une machine Bambu (5 à 3600, jamais moins de 5) ; une machine peut demander plus, jamais moins.",
+        "it": "I secondi minimi tra due letture della fonte di una macchina Bambu (da 5 a 3600, mai meno di 5); una macchina può chiederne di più, mai di meno.",
+        "ja": "Bambu マシンのソースを 2 回読み取る間の最小秒数です (5〜3600、5 未満にはできません)。マシン側でより長くすることはできますが、短くはできません。",
+        "zh": "两次读取 Bambu 机床数据源之间的最少秒数（5 至 3600，不能低于 5）；机床可以要求更长，不能更短。",
+        "pt": "Os segundos mínimos entre duas leituras da fonte de uma máquina Bambu (5 a 3600, nunca menos de 5); uma máquina pode pedir mais, nunca menos."
       },
       "warning": {
-        "en": "Set in server.cfg; it takes effect after the server restarts.",
-        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor.",
-        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers.",
-        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur.",
-        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server.",
-        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。",
-        "zh": "在 server.cfg 中设置；服务器重启后生效。",
-        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor."
+        "en": "Changed from a client or in server.cfg; it takes effect after the server restarts.",
+        "es": "Se cambia desde un cliente o en server.cfg; se aplica tras reiniciar el servidor.",
+        "de": "Wird aus einem Programm oder in server.cfg geändert und wirkt nach einem Neustart des Servers.",
+        "fr": "Modifié depuis un client ou dans server.cfg ; effectif après le redémarrage du serveur.",
+        "it": "Si cambia da un client o in server.cfg; ha effetto dopo il riavvio del server.",
+        "ja": "クライアントまたは server.cfg で変更し、サーバーの再起動後に反映されます。",
+        "zh": "可在客户端或 server.cfg 中修改；服务器重启后生效。",
+        "pt": "Altera-se num cliente ou em server.cfg; aplica-se após reiniciar o servidor."
       }
     },
     {

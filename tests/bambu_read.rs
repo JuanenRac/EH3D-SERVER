@@ -14,7 +14,7 @@ use std::sync::OnceLock;
 use axum::http::{Method, StatusCode};
 use common::{admin, call, scoped_token, server_with, user, Server};
 use eh3d_server::bambu_source::{ENV_CAPTURE_DIR, ENV_PRINTERS_FILE};
-use eh3d_server::settings_write::{FILE_ONLY, TIGHTEN_ONLY};
+use eh3d_server::settings_write::{TIGHTEN_ONLY, WRITABLE};
 use serde_json::{json, Value};
 
 /// What the private file of the printers holds in these tests (made up; none of it may be seen anywhere).
@@ -972,9 +972,10 @@ fn the_contract_has_the_switch_off_and_the_limits_that_can_only_be_made_stricter
             interval["max"].clone(),
             interval["default"].clone()
         ),
-        (json!(1), json!(3600), json!(5))
+        (json!(5), json!(3600), json!(5))
     );
-    assert_eq!(interval["write"]["via"], "file");
+    assert_eq!(interval["write"]["via"], "api");
+    assert_eq!(interval["write"]["mode"], "any");
     let size = find("bambu_read_max_message_kb");
     assert_eq!(
         (
@@ -1046,7 +1047,7 @@ fn the_contract_has_the_switch_off_and_the_limits_that_can_only_be_made_stricter
     }
     // the lists of the writer say the same
     assert!(TIGHTEN_ONLY.contains(&"bambu_read_max_message_kb"));
-    assert!(FILE_ONLY.contains(&"bambu_read_min_interval_s"));
+    assert!(WRITABLE.contains(&"bambu_read_min_interval_s"));
     assert!(eh3d_server::policy::KEYS.contains(&"bambu_read_enabled"));
 }
 
@@ -1075,12 +1076,14 @@ async fn a_client_can_lower_the_size_of_a_message_and_cannot_raise_it_nor_write_
         422,
         "setting_not_stricter",
     );
-    // the interval and the switch are not written by a client
+    // the interval is never written under its floor, and the switch is not written by this route
     error_of(
         &values_put(&s, &boss, "bambu_read_min_interval_s", json!(1)).await,
         422,
-        "setting_not_writable",
+        "bad_setting",
     );
+    let (status, answer) = values_put(&s, &boss, "bambu_read_min_interval_s", json!(30)).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
     error_of(
         &values_put(&s, &boss, "bambu_read_enabled", json!(true)).await,
         422,

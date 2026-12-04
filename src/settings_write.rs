@@ -32,6 +32,8 @@ pub const WRITABLE: &[&str] = &[
     // how often something is asked or said
     "events_ping_s",
     "printer_poll_s",
+    // the least seconds between two readings of a Bambu printer: it never goes under the floor of `config::BAMBU_READ_FLOOR_S`
+    "bambu_read_min_interval_s",
     // a service of the server that touches no machine
     "tasks_enabled",
 ];
@@ -131,8 +133,6 @@ pub const FILE_ONLY: &[&str] = &[
     // limits and times where a lower value is not simply a stricter one (0 or a short time can mean "keep nothing" or "cut it off"), and what protects data
     "printer_stale_s",
     "printer_timeout_s",
-    // the least seconds between two readings of a Bambu printer: a HIGHER value is the stricter one, so a client does not write it
-    "bambu_read_min_interval_s",
     "tasks_selftest",
     "idempotency_ttl_s",
     "upload_ttl_s",
@@ -300,6 +300,17 @@ pub fn write(
         );
     }
     let new_value = text_of(key, value)?;
+    // the reader of the file raises an old value to the floor; a client is told no instead
+    if key == "bambu_read_min_interval_s"
+        && value
+            .as_u64()
+            .is_some_and(|n| n < config::BAMBU_READ_FLOOR_S)
+    {
+        return Err(WriteError::Bad(format!(
+            "{key} must be from {} to 3600",
+            config::BAMBU_READ_FLOOR_S
+        )));
+    }
     // a link keeps pointing at the file that is changed
     let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let old_text = read(&path)?;
@@ -508,6 +519,26 @@ mod tests {
         // the value in force is accepted again and writes nothing
         let w = write(&path, &running, "max_tasks", &json!(40)).unwrap();
         assert!(!w.changed);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_client_sets_the_interval_of_the_bambu_readings_but_never_under_the_floor() {
+        let dir = std::env::temp_dir().join(format!("eh3d-floor-unit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("server.cfg");
+        std::fs::write(&path, "bambu_read_min_interval_s = 30\n").unwrap();
+        let running = config::parse("bambu_read_min_interval_s = 30\n").unwrap();
+        for low in [0, 1, 4] {
+            let refused = write(&path, &running, "bambu_read_min_interval_s", &json!(low));
+            assert!(matches!(refused, Err(WriteError::Bad(_))), "{low}");
+        }
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "bambu_read_min_interval_s = 30\n"
+        );
+        let w = write(&path, &running, "bambu_read_min_interval_s", &json!(5)).unwrap();
+        assert_eq!((w.to, w.changed), (json!(5), true));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

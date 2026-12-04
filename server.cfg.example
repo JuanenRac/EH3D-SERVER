@@ -73,7 +73,7 @@ printer_timeout_s = 5
 # The address, the serial number and the access code of a printer are never put here: they are read from the file that the environment variable EH3D_BAMBU_PRINTERS_FILE names.
 # A machine whose source is network reads a real printer only when bambu_lan_enabled (above) is on too; its entry in that file pins the certificate (fingerprint) or says certificate = unchecked.
 bambu_read_enabled = false
-# The least seconds between two readings of the source of a machine (1 to 3600): a machine can ask for more, never for less.
+# The least seconds between two readings of the source of a machine (5 to 3600, never under 5; an older value under 5 is read as 5): a machine can ask for more, never for less. An administrator may also set it from a client.
 bambu_read_min_interval_s = 5
 # The largest message of the report of a printer that is read, in kilobytes (1 to 1024): a machine can ask for less, never for more, and a client can only lower it.
 bambu_read_max_message_kb = 256

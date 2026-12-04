@@ -567,6 +567,9 @@ struct NewJob {
     name: Option<String>,
     #[serde(default)]
     app: Option<String>,
+    /// The queue must not start this job by itself, also on a machine set to do so (a file chosen on a phone).
+    #[serde(default)]
+    hold: bool,
 }
 
 fn job_view(s: &AppState, job: &crate::work::WorkJob, full: bool) -> Value {
@@ -591,9 +594,11 @@ async fn create_job(
     };
     let state = s.clone();
     let (machine, name, request, by) = (b.machine, b.name, b.request, who.clone());
+    let hold = b.hold;
     let created = {
         let app = app.clone();
-        run(move || state.work_create(&by, &machine, name.as_deref(), &app, &request)).await?
+        run(move || state.work_create_with(&by, &machine, name.as_deref(), &app, &request, hold))
+            .await?
     };
     crate::api::note(
         &s,

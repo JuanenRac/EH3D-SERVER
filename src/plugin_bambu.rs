@@ -722,7 +722,9 @@ impl BambuPlugin {
     fn effective(st: &Arc<AppState>, cfg: &BambuConfig) -> Effective {
         Effective::new(
             cfg,
-            st.cfg.bambu_read_min_interval_s,
+            st.cfg
+                .bambu_read_min_interval_s
+                .max(crate::config::BAMBU_READ_FLOOR_S),
             st.cfg.bambu_read_max_message_kb,
             capture_dir(),
         )
