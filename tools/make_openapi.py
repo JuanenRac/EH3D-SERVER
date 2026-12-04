@@ -888,7 +888,7 @@ op("POST", "/work/machines/{id}/laser/objects", "work", "operator", "List the ob
 op("POST", "/work/machines/{id}/laser/objects/check", "work", "operator", "Check the settings of single objects of a vector job of a laser machine", scope="jobs:prepare", body="ObjectOverridesRequest",
    errors=MACHINE_ERR + ["not_supported", "bad_plugin_request", "bad_objects"], **MOP,
    desc="Only for a machine of the `laser` plugin. The rules are those of the contract of the objects: never more power than the layer (or the machine), never less speed than the layer or more than the machine, never more passes than the machine allows, `skip` leaves an object out, and a layer must be one of the job. "
-        "A rule that fails is `422 bad_objects` whose detail starts with its code (`PHOENIX-LASER-OBJ-...`) and names the object. The answer says `applied: false` and `forwarded: false`: the server does not apply the overrides to a vector job yet (a vector request that carries `overrides` is refused) and sends nothing to a machine.",
+        "A rule that fails is `422 bad_objects` whose detail starts with its code (`PHOENIX-LASER-OBJ-...`) and names the object. The answer says `applied: false` and `forwarded: false`: this route only checks and sends nothing to a machine; a vector job that carries `overrides` applies them when it is prepared.",
    example={"overrides": [{"id": "logo", "power": 20, "passes": 2}], "on_excess": "reject"})
 op("GET", "/work/machines/{id}/tools", "work", "viewer", "What a CAM worker has built in", scope="machines:view", errors=MACHINE_ERR + ["not_supported"], **MOP,
    desc="Only for a machine of the `cam` plugin: the kinds of job and what makes each one.")

@@ -812,7 +812,7 @@ pub const MAX_POINTS: usize = 100_000;
 const OPERATION_MEMBERS: [&str; 5] = ["layer", "mode", "power_pct", "speed", "passes"];
 
 /// What PHOENIX-LASER can do to a layer and the server does not: a vector request that asks for one of these is refused, never cut without it.
-const NOT_APPLIED: [&str; 15] = [
+const NOT_APPLIED: [&str; 14] = [
     "kerf",
     "kerf_mm",
     "tabs",
@@ -827,7 +827,6 @@ const NOT_APPLIED: [&str; 15] = [
     "hatch_spacing_mm",
     "sublayers",
     "overscan_mm",
-    "overrides",
 ];
 
 /// Whether a member asks for something: `null`, `false`, zero and an empty text, list or object do not.
@@ -864,6 +863,12 @@ fn nothing_left_out(
             }
         }
     }
+    // the settings of single objects are of the job: written in a path or in an operation they would be left out
+    for object in paths.iter().chain(operations) {
+        if object.get("overrides").is_some_and(asks) {
+            return Err(not_applied("overrides"));
+        }
+    }
     for operation in operations.iter().filter_map(Value::as_object) {
         for (name, value) in operation {
             if !OPERATION_MEMBERS.contains(&name.as_str()) && asks(value) {
@@ -872,6 +877,89 @@ fn nothing_left_out(
         }
     }
     Ok(())
+}
+
+/// The settings of single objects that a vector job carries, checked against its drawing, its layers and the limits of the machine.
+struct PerObject {
+    /// For each path, what is changed for its object.
+    paths: Vec<Option<crate::objects::Override>>,
+    notes: Vec<Value>,
+    count: usize,
+    skipped: usize,
+}
+
+/// The `overrides` of the request or of its artifact (`None` when neither asks for any), held to the rules of `src/objects.rs`: what the rules refuse refuses the job.
+fn per_object(
+    levels: &[&Value],
+    paths: &[Value],
+    operations: &[Value],
+    cfg: &LaserConfig,
+) -> Result<Option<PerObject>, LaserError> {
+    use crate::objects;
+    let refused = |detail: String| LaserError {
+        code: "bad_objects",
+        detail,
+    };
+    let given = |name: &str| -> Result<Option<&Value>, LaserError> {
+        let mut found = levels
+            .iter()
+            .filter_map(|l| l.get(name))
+            .filter(|v| asks(v));
+        let first = found.next();
+        if found.any(|other| Some(other) != first) {
+            return Err(refused(format!(
+                "the request and its artifact name different values of {name}"
+            )));
+        }
+        Ok(first)
+    };
+    let Some(overrides) = given("overrides")? else {
+        return Ok(None);
+    };
+    let mut body = serde_json::Map::new();
+    body.insert("overrides".to_string(), overrides.clone());
+    for name in ["on_excess", "max_overrides"] {
+        if let Some(value) = given(name)? {
+            body.insert(name.to_string(), value.clone());
+        }
+    }
+    let limits = objects::Limits::of(cfg);
+    let asked = objects::parse_request(&Value::Object(body), limits.may_clamp)
+        .map_err(|e| refused(e.message()))?;
+    if paths.len() > objects::MAX_PATHS {
+        return Err(refused(format!(
+            "paths is a list of 1 to {} paths",
+            objects::MAX_PATHS
+        )));
+    }
+    let (list, places) = objects::list_with_places(paths);
+    if let Some(digest) = given("digest")? {
+        if digest.as_str() != Some(objects::digest(&list).as_str()) {
+            return Err(refused(
+                "the digest is not the one of this drawing: the overrides were made for another list of objects".to_string(),
+            ));
+        }
+    }
+    let outcome = objects::resolve(&asked, &list, &objects::layers(operations), &limits)
+        .map_err(|e| refused(e.message()))?;
+    let by_id: std::collections::HashMap<&str, &objects::Override> = outcome
+        .overrides
+        .iter()
+        .map(|o| (o.id.as_str(), o))
+        .collect();
+    Ok(Some(PerObject {
+        paths: places
+            .iter()
+            .map(|&at| by_id.get(list[at].id.as_str()).map(|o| (*o).clone()))
+            .collect(),
+        notes: outcome.notes.iter().map(objects::Note::to_json).collect(),
+        count: outcome.overrides.len(),
+        skipped: outcome
+            .overrides
+            .iter()
+            .filter(|o| o.mode == Some("skip"))
+            .count(),
+    }))
 }
 
 /// The cosine under which two moves one after the other turn back on themselves.
@@ -974,7 +1062,15 @@ fn cfg_inside(cfg: &LaserConfig, point: (f64, f64)) -> bool {
 /// dynamic power) or `m3` (constant power); any other value is refused, and so is a request that asks for kerf, bridges, perforation, hatch or sub-layers, which the
 /// server does not apply. The program goes through the same reading as any other (the power limit, the feed limit, the bed), so a vector job is never looser than a
 /// G-code one.
+///
+/// `overrides` (with `on_excess`, `max_overrides` and `digest`) change the settings of single objects (`src/objects.rs`): an object is never given more power or less
+/// speed than the operation that works it, whatever its override says.
 pub fn vector_program(request: &Value, cfg: &LaserConfig) -> Result<String, LaserError> {
+    vector_job(request, cfg).map(|(text, _)| text)
+}
+
+/// [`vector_program`], and what was done with the settings of single objects when the request had them.
+fn vector_job(request: &Value, cfg: &LaserConfig) -> Result<(String, Option<Value>), LaserError> {
     let wrong = |code: &'static str, why: &str| LaserError {
         code,
         detail: why.to_string(),
@@ -1028,6 +1124,15 @@ pub fn vector_program(request: &Value, cfg: &LaserConfig) -> Result<String, Lase
     };
     let levels: Vec<&Value> = std::iter::once(request).chain(in_artifact).collect();
     nothing_left_out(&levels, paths, operations)?;
+    let objects = per_object(&levels, paths, operations, cfg)?;
+    let of = |place: usize| {
+        objects
+            .as_ref()
+            .and_then(|o| o.paths.get(place))
+            .and_then(Option::as_ref)
+    };
+    // the paths whose settings were taken up by an operation
+    let mut worked = vec![false; paths.len()];
     let mut text = String::from("G21\nG90\n");
     let mut points = 0usize;
     for op in operations {
@@ -1063,10 +1168,17 @@ pub fn vector_program(request: &Value, cfg: &LaserConfig) -> Result<String, Lase
                 as usize,
         };
         let mut used = 0usize;
-        for path in paths
-            .iter()
-            .filter(|p| p.get("layer").and_then(Value::as_str) == Some(layer))
-        {
+        let wanted = layer.trim().to_lowercase();
+        for (place, path) in paths.iter().enumerate() {
+            let change = of(place);
+            // an object moved to another layer is worked by the operations of that one only
+            let here = match change.and_then(|c| c.layer.as_deref()) {
+                Some(moved) => moved == wanted,
+                None => path.get("layer").and_then(Value::as_str) == Some(layer),
+            };
+            if !here {
+                continue;
+            }
             let pts: Vec<(f64, f64)> = path
                 .get("points")
                 .and_then(Value::as_array)
@@ -1087,6 +1199,16 @@ pub fn vector_program(request: &Value, cfg: &LaserConfig) -> Result<String, Lase
                 })?;
             let closed = path.get("closed").and_then(Value::as_bool).unwrap_or(false);
             used += 1;
+            worked[place] = true;
+            if change.is_some_and(|c| c.mode == Some("skip")) {
+                continue;
+            }
+            // never more power nor less speed than the operation, also for a stroke that lies on another layer than the first of its object
+            let pct = change.and_then(|c| c.power).map_or(pct, |w| w.min(pct));
+            let speed = change.and_then(|c| c.speed).map_or(speed, |v| v.max(speed));
+            let passes = change
+                .and_then(|c| c.passes)
+                .map_or(passes, |n| n.min(100) as usize);
             points += pts.len() * passes;
             if points > MAX_POINTS {
                 return Err(wrong(
@@ -1119,14 +1241,45 @@ pub fn vector_program(request: &Value, cfg: &LaserConfig) -> Result<String, Lase
                 text.push_str("M5\n");
             }
         }
-        if used == 0 {
+        // a layer whose objects were all moved away has nothing to do, which is not a mistake
+        let moved_away = paths.iter().enumerate().any(|(place, p)| {
+            p.get("layer").and_then(Value::as_str) == Some(layer)
+                && of(place).is_some_and(|c| c.layer.is_some())
+        });
+        if used == 0 && !moved_away {
             return Err(wrong(
                 "bad_operation",
                 "no path is on the layer of an operation",
             ));
         }
     }
-    Ok(text)
+    let Some(objects) = objects else {
+        return Ok((text, None));
+    };
+    // an override that no operation took up would be left out in silence
+    if objects
+        .paths
+        .iter()
+        .zip(&worked)
+        .any(|(change, done)| !done && change.as_ref().is_some_and(|c| c.mode != Some("skip")))
+    {
+        return Err(wrong(
+            "bad_operation",
+            "an object with overrides is on a layer that no operation works",
+        ));
+    }
+    if !text.contains("\nG1 ") {
+        return Err(wrong(
+            "bad_operation",
+            "the overrides leave nothing to burn",
+        ));
+    }
+    let applied = serde_json::json!({
+        "applied": objects.count,
+        "skipped": objects.skipped,
+        "notes": objects.notes,
+    });
+    Ok((text, Some(applied)))
 }
 
 // ---- the machines and their jobs -----------------------------------------------------------------------------------------------------
@@ -1247,6 +1400,7 @@ impl LaserEngine {
             return Err(estop_latched());
         }
         cfg.guard(kind != "test_fire")?;
+        let mut objects: Option<Value> = None;
         let (kind_name, analysis): (&'static str, Analysis) =
             match kind {
                 "gcode" => {
@@ -1297,10 +1451,11 @@ impl LaserEngine {
                     }
                     ("test_fire", made)
                 }
-                "vector" => (
-                    "vector",
-                    analyze(&vector_program(request, cfg)?, &limits, start, 100.0)?,
-                ),
+                "vector" => {
+                    let (program, applied) = vector_job(request, cfg)?;
+                    objects = applied;
+                    ("vector", analyze(&program, &limits, start, 100.0)?)
+                }
                 "rearm" => {
                     return Err(PluginError::Bad(
                         "the latch of an emergency stop is released with POST .../laser/release (administrator)".into(),
@@ -1312,7 +1467,10 @@ impl LaserEngine {
                 )),
             };
         let native_id = crate::ids::new(crate::ids::Kind::Work);
-        let view = view_of(kind_name, &analysis, &limits);
+        let mut view = view_of(kind_name, &analysis, &limits);
+        if let Some(applied) = objects {
+            view["objects"] = applied;
+        }
         let cumulative: Vec<f64> = analysis.steps.iter().map(|s| s.t).collect();
         self.jobs.locked().insert(
             native_id.clone(),
@@ -2213,6 +2371,78 @@ mod tests {
             vector_program(&both, &cfg).unwrap_err().code,
             "bad_operation"
         );
+    }
+
+    fn two_objects() -> Value {
+        json!({
+            "kind": "vector",
+            "paths": [
+                {"id": "logo", "layer": "cut", "points": [[1, 1], [11, 1]]},
+                {"id": "text", "layer": "cut", "points": [[1, 5], [11, 5]]},
+                {"id": "frame", "layer": "mark", "points": [[1, 9], [11, 9]]},
+            ],
+            "operations": [
+                {"layer": "cut", "mode": "cut", "power_pct": 40, "speed": 600},
+                {"layer": "mark", "mode": "engrave", "power_pct": 10, "speed": 3000},
+            ],
+        })
+    }
+
+    #[test]
+    fn the_settings_of_one_object_change_only_that_object() {
+        let cfg = engine_cfg();
+        let plain = vector_program(&two_objects(), &cfg).unwrap();
+        let mut r = two_objects();
+        r["overrides"] = json!([{"id": "logo", "power": 20, "speed": 900, "passes": 3}]);
+        let text = vector_program(&r, &cfg).unwrap();
+        let burns = |t: &str, w: &str| t.matches(w).count();
+        let full = format!("M4 S{}\n", num(cfg.max_s * 40.0 / 100.0));
+        let half = format!("M4 S{}\n", num(cfg.max_s * 20.0 / 100.0));
+        assert_eq!((burns(&plain, &full), burns(&plain, &half)), (2, 0));
+        assert_eq!((burns(&text, &full), burns(&text, &half)), (1, 3));
+        assert_eq!((burns(&text, "F900"), burns(&text, "F600")), (3, 1));
+        // moved to another layer it is worked with the settings of that one; skipped it is not burnt
+        r["overrides"] = json!([{"id": "logo", "layer": "mark"}, {"id": "text", "mode": "skip"}]);
+        let moved = vector_program(&r, &cfg).unwrap();
+        assert_eq!((burns(&moved, "F3000"), burns(&moved, "F600")), (2, 0));
+        assert_eq!(burns(&moved, "M4 S"), 2);
+    }
+
+    #[test]
+    fn the_settings_of_one_object_never_pass_the_layer_or_the_machine() {
+        let cfg = engine_cfg();
+        for overrides in [
+            json!([{"id": "logo", "power": 41}]),
+            json!([{"id": "logo", "speed": 599}]),
+            json!([{"id": "logo", "passes": 101}]),
+            json!([{"id": "nothing", "power": 1}]),
+            json!([{"id": "logo", "gain": 1}]),
+        ] {
+            let mut r = two_objects();
+            r["overrides"] = overrides.clone();
+            let e = vector_program(&r, &cfg).unwrap_err();
+            assert_eq!(e.code, "bad_objects", "{overrides}");
+        }
+        let mut r = two_objects();
+        r["overrides"] = json!([{"id": "logo", "power": 5}]);
+        r["digest"] = json!("0".repeat(64));
+        assert_eq!(vector_program(&r, &cfg).unwrap_err().code, "bad_objects");
+        // a later stroke of an object on a weaker layer keeps the power of that layer
+        let mut r = two_objects();
+        r["paths"][1] =
+            json!({"id": "logo", "part": 1, "layer": "mark", "points": [[1, 5], [11, 5]]});
+        r["overrides"] = json!([{"id": "logo", "power": 30}]);
+        let text = vector_program(&r, &cfg).unwrap();
+        assert!(text.contains(&format!("M4 S{}\n", num(cfg.max_s * 10.0 / 100.0))));
+        assert!(text.contains(&format!("M4 S{}\n", num(cfg.max_s * 30.0 / 100.0))));
+        // all skipped leaves nothing to burn
+        let mut r = two_objects();
+        r["overrides"] = json!([{"id": "logo", "mode": "skip"}, {"id": "text", "mode": "skip"}, {"id": "frame", "mode": "skip"}]);
+        assert_eq!(vector_program(&r, &cfg).unwrap_err().code, "bad_operation");
+        // written in a path or an operation they are refused, not left out
+        let mut r = two_objects();
+        r["paths"][0]["overrides"] = json!([{"id": "logo", "power": 5}]);
+        assert_eq!(vector_program(&r, &cfg).unwrap_err().code, "bad_operation");
     }
 
     #[test]

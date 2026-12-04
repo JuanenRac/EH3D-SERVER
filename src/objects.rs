@@ -4,7 +4,7 @@
 //!
 //! An object is a path of a vector job (`{layer, points, closed}`); a path may carry `id`, `name` and `part`. Its identity is the `id` cleaned (letters, figures, `_`, `-` and
 //! `.`; anything else becomes `_`; at most 64 characters) or `s` and its place when it has none; an identity that two objects would share gets `~2`, `~3`; a path with `part`
-//! above 0 is one more stroke of the last object with the same `id`. The rules are only checked here: the server does not apply the overrides to the program of a job yet.
+//! above 0 is one more stroke of the last object with the same `id`. The rules are here; the program of a vector job applies what they let through (`src/laser.rs`).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -306,6 +306,12 @@ fn path_length(path: &Value) -> f64 {
 
 /// The objects of the paths of a vector job, in the order they appear.
 pub fn list(paths: &[Value]) -> Vec<ObjectInfo> {
+    list_with_places(paths).0
+}
+
+/// [`list`], and for each path the place in that list of the object it is a stroke of.
+pub fn list_with_places(paths: &[Value]) -> (Vec<ObjectInfo>, Vec<usize>) {
+    let mut places: Vec<usize> = Vec::with_capacity(paths.len());
     let mut out: Vec<ObjectInfo> = Vec::new();
     let mut used: HashMap<String, usize> = HashMap::new();
     let mut last_of: HashMap<String, usize> = HashMap::new();
@@ -319,6 +325,7 @@ pub fn list(paths: &[Value]) -> Vec<ObjectInfo> {
         let part = path.get("part").and_then(Value::as_u64).unwrap_or(0);
         let length = path_length(path);
         if let Some(&at) = last_of.get(&base).filter(|_| part > 0) {
+            places.push(at);
             out[at].strokes += 1;
             out[at].length_mm = ((out[at].length_mm + length) * 1000.0).round() / 1000.0;
             continue;
@@ -343,6 +350,7 @@ pub fn list(paths: &[Value]) -> Vec<ObjectInfo> {
             .trim()
             .to_lowercase();
         last_of.insert(base, out.len());
+        places.push(out.len());
         out.push(ObjectInfo {
             id,
             name,
@@ -351,7 +359,7 @@ pub fn list(paths: &[Value]) -> Vec<ObjectInfo> {
             length_mm: length,
         });
     }
-    out
+    (out, places)
 }
 
 /// The digest of the identities of a list of objects: a client that keeps overrides keeps it with them and asks again when it changes.
@@ -837,7 +845,7 @@ pub fn check(body: &Value, cfg: &LaserConfig) -> Result<Value, PluginError> {
         "ok": true,
         "applied": false,
         "forwarded": false,
-        "pending": "The server checks the overrides against the rules; a vector job does not apply them yet and a vector request that carries `overrides` is refused.",
+        "pending": "This route only checks. A vector job that carries the same `overrides` applies them when it is prepared.",
         "on_excess": request.on_excess.word(),
         "count": outcome.overrides.len(),
         "digest": now,
