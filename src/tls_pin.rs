@@ -2,7 +2,8 @@
 //! unless the certificate the server shows has it. This is how the server reaches a Bambu Lab printer in LAN mode, which shows a certificate that it signed itself, so there is
 //! no authority to ask and no name that could be checked.
 //!
-//! Nothing here turns the verification off. The certificate is not taken because it is there: its fingerprint is compared with the pinned one in constant time, a connection with
+//! [`connect`] never turns the verification off (the one way to, [`connect_unchecked`], is a separate function that only the reader of a Bambu machine calls, and only when the
+//! private file of the server says so). The certificate is not taken because it is there: its fingerprint is compared with the pinned one in constant time, a connection with
 //! no fingerprint pinned (or a pinned one that is not 64 hexadecimal digits) is refused before any byte of the conversation is written, and the proof that the server holds the
 //! key of that certificate (the signature of the handshake) is checked by the library with its normal algorithms. What is not checked, on purpose, is the chain of authorities,
 //! the name and the dates of the certificate: a certificate that is pinned is the identity, and a printer that is on the LAN has none of them.
@@ -50,6 +51,8 @@ impl PinError {
 /// The checks of the certificate, which also write down the fingerprint of the certificate that was shown.
 struct PinVerifier {
     pinned: Option<String>,
+    /// Any certificate is taken ([`connect_unchecked`] only).
+    unchecked: bool,
     shown: Arc<Mutex<Option<String>>>,
     algorithms: WebPkiSupportedAlgorithms,
 }
@@ -71,6 +74,9 @@ impl ServerCertVerifier for PinVerifier {
     ) -> Result<ServerCertVerified, TlsError> {
         let fingerprint = hex::encode(Sha256::digest(end_entity.as_ref()));
         *self.shown.locked() = Some(fingerprint.clone());
+        if self.unchecked {
+            return Ok(ServerCertVerified::assertion());
+        }
         match trust_check(self.pinned.as_deref(), &fingerprint) {
             Ok(()) => Ok(ServerCertVerified::assertion()),
             Err(_) => Err(TlsError::General(
@@ -143,6 +149,26 @@ pub fn connect(
     pinned: Option<&str>,
     timeout: Duration,
 ) -> Result<PinnedStream, PinError> {
+    connect_with(host, port, pinned, false, timeout)
+}
+
+/// Connects over TLS and takes **whatever certificate** the server shows: whoever answers at that address is believed. Only for a printer whose entry in the private file says
+/// `"certificate": "unchecked"` in so many words; the traffic is still encrypted and the server still has to hold the key of the certificate it shows.
+pub fn connect_unchecked(
+    host: &str,
+    port: u16,
+    timeout: Duration,
+) -> Result<PinnedStream, PinError> {
+    connect_with(host, port, None, true, timeout)
+}
+
+fn connect_with(
+    host: &str,
+    port: u16,
+    pinned: Option<&str>,
+    unchecked: bool,
+    timeout: Duration,
+) -> Result<PinnedStream, PinError> {
     let pinned = match pinned {
         None => None,
         Some(text) => Some(
@@ -154,6 +180,7 @@ pub fn connect(
     let shown = Arc::new(Mutex::new(None));
     let verifier = Arc::new(PinVerifier {
         pinned: pinned.clone(),
+        unchecked,
         shown: shown.clone(),
         algorithms: provider.signature_verification_algorithms,
     });
@@ -174,7 +201,7 @@ pub fn connect(
         if let Err(e) = connection.complete_io(&mut socket) {
             // a certificate that was shown and is not the pinned one is a refusal of trust and not of the network
             let seen = shown.locked().clone();
-            if let Some(seen) = seen {
+            if let Some(seen) = seen.filter(|_| !unchecked) {
                 if let Err(why) = trust_check(pinned.as_deref(), &seen) {
                     return Err(PinError::Untrusted(why));
                 }
@@ -189,7 +216,9 @@ pub fn connect(
         PinError::Down("the server finished the handshake with no certificate".into())
     })?;
     // the handshake only finishes when the verifier said yes; the pin is checked once more here so that a change of the verifier alone cannot let a connection through
-    trust_check(pinned.as_deref(), &fingerprint).map_err(PinError::Untrusted)?;
+    if !unchecked {
+        trust_check(pinned.as_deref(), &fingerprint).map_err(PinError::Untrusted)?;
+    }
     Ok(PinnedStream {
         stream: StreamOwned::new(connection, socket),
         fingerprint,

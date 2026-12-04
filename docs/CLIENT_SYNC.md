@@ -137,6 +137,8 @@ Three keys are new in the contract: `bambu_read_enabled` (a switch of the securi
 * never asks for, shows or stores an address, a serial number or an access code of a printer: they are not settings of a machine and no answer has them (`detail.access.configured` says only whether the computer of the server has them);
 * only hardens the limits: the size of a message can be lowered, never raised, and the interval of a machine can only be longer than the one of the server.
 
+**The real link of a `bambu` machine reads now.** `capabilities.network` and `detail.network` are `read_only` (`off` in the detail while `bambu_lan_enabled` is off). With `source: network` the state route answers `409 bambu_lan_off` or `502 bambu_source` where it answered `501 bambu_network_pending`, its `evidence` is `network` and `read.source_error` may be `bambu-link-lost`, `bambu-link-untrusted` or `bambu-link-refused`. Orders to such a machine are still `501 bambu_network_pending`: a client keeps its order controls hidden unless `detail.open_groups` names the group.
+
 ## The rule for the server
 
 **A key, a switch or a route that is added to the server needs its entry in the contract in the same commit.**

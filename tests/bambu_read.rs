@@ -212,7 +212,7 @@ async fn the_plugin_is_listed_as_read_only_and_as_a_simulator_that_takes_no_requ
     assert_eq!(caps["read_only"], false);
     assert_eq!(caps["requests"], json!([]));
     assert_eq!(caps["evidence"], "simulator");
-    assert_eq!(caps["network"], "pending");
+    assert_eq!(caps["network"], "read_only");
     assert_eq!(caps["state_schema"], "eh3d.bambu.state/1");
     assert_eq!(caps["routes"][0]["path"], "state");
     assert_eq!(caps["routes"][0]["method"], "GET");
@@ -268,7 +268,7 @@ async fn the_plugin_is_listed_as_read_only_and_as_a_simulator_that_takes_no_requ
     assert_eq!(machine["detail"]["writes"], "none");
     assert_eq!(machine["detail"]["enabled"], false);
     assert_eq!(machine["detail"]["reader_on"], false);
-    assert_eq!(machine["detail"]["network"], "pending");
+    assert_eq!(machine["detail"]["network"], "off");
     assert_eq!(machine["detail"]["access"]["configured"], false);
 }
 
@@ -778,7 +778,7 @@ async fn a_source_that_cannot_be_opened_says_so_without_saying_where_it_looked()
         assert!(!text.contains("eh3d-bambu-read"), "{text}");
         assert!(!text.contains("printers.json"), "{text}");
     }
-    // the real link is pending: it answers 501 and opens nothing
+    // the real link is off by default: it says so and opens nothing
     assert_eq!(
         make(
             &s,
@@ -791,7 +791,7 @@ async fn a_source_that_cannot_be_opened_says_so_without_saying_where_it_looked()
         StatusCode::CREATED
     );
     let answer = state(&s, Some(&boss), "n1").await;
-    error_of(&answer, 501, "bambu_network_pending");
+    error_of(&answer, 409, "bambu_lan_off");
     let (_, machine) = call(
         &s,
         Method::GET,
@@ -801,7 +801,21 @@ async fn a_source_that_cannot_be_opened_says_so_without_saying_where_it_looked()
     )
     .await;
     assert_eq!(machine["detail"]["source"], "network");
-    assert_eq!(machine["detail"]["network"], "pending");
+    assert_eq!(machine["detail"]["network"], "off");
+    // switched on, a machine with no entry in the private file still opens nothing
+    let s = server_with("bambu-lan-no-entry", |c| {
+        c.bambu_read_enabled = true;
+        c.bambu_lan_enabled = true;
+    });
+    let boss = admin(&s).await;
+    make(
+        &s,
+        &boss,
+        "n2",
+        json!({"enabled": true, "source": "network"}),
+    )
+    .await;
+    error_of(&state(&s, Some(&boss), "n2").await, 502, "bambu_source");
 }
 
 #[tokio::test]
