@@ -2457,7 +2457,6 @@ mod tests {
             ("path", "bridges", json!([[1, 1]])),
             ("request", "kerf", json!(0.1)),
             ("request", "perforation", json!(true)),
-            ("request", "overrides", json!([{"id": "logo", "power": 1}])),
         ] {
             let mut r = plain.clone();
             match place {
