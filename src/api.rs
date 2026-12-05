@@ -1645,11 +1645,12 @@ async fn get_job(
 
 async fn start_job(
     State(s): State<Shared>,
-    Authed(who, _): Authed,
+    Authed(who, token): Authed,
     Path(id): Path<String>,
 ) -> ApiResult {
     need(&who, Role::Operator)?;
     need_scope(&who, "jobs:start")?;
+    refuse_phone_run(&s, &token)?;
     let state = s.clone();
     let by = who.name.clone();
     let result = tokio::task::spawn_blocking(move || state.start_job(&id, &by).map(|_| id))
@@ -1722,12 +1723,13 @@ async fn answer(
 
 async fn confirm_job(
     State(s): State<Shared>,
-    Authed(who, _): Authed,
+    Authed(who, token): Authed,
     Path(id): Path<String>,
     body: axum::body::Bytes,
 ) -> ApiResult {
     need(&who, Role::Operator)?;
     need_scope(&who, "jobs:confirm")?;
+    refuse_phone_run(&s, &token)?;
     match answer(&s, &id, &body, AppState::confirm_job).await? {
         Ok(()) => {
             note(&s, "job_confirm", &who, &[("job", &id)]);
@@ -1740,6 +1742,19 @@ async fn confirm_job(
         )),
         Err(e) => Err(question_error(e)),
     }
+}
+
+/// A login of a phone prepares a job but never sets a machine going: it does not start it, answer its question or resume it. Stop, pause and cancel stay open to it.
+pub(crate) fn refuse_phone_run(s: &Shared, token: &str) -> Result<(), ApiError> {
+    let from = s.auth.locked().app_of(token).unwrap_or_default();
+    if !crate::phone_files::PHONE_APPS.contains(&from.as_str()) {
+        return Ok(());
+    }
+    Err(ApiError::new(
+        StatusCode::FORBIDDEN,
+        "phone_start_refused",
+        "a phone prepares the job: a person starts it at Studio or at a panel",
+    ))
 }
 
 /// The stop of a machine, whether or not the caller knows which job runs on it: the button of the clients. It does not wait for the line that is being sent.
@@ -1816,12 +1831,13 @@ async fn pause_job(
 /// Lets a held job go on (also the wait of a G-code job that goes on after a stop, before its first move).
 async fn resume_job(
     State(s): State<Shared>,
-    Authed(who, _): Authed,
+    Authed(who, token): Authed,
     Path(id): Path<String>,
     body: axum::body::Bytes,
 ) -> ApiResult {
     need(&who, Role::Operator)?;
     need_scope(&who, "jobs:start")?;
+    refuse_phone_run(&s, &token)?;
     answer(&s, &id, &body, AppState::answer_resume)
         .await?
         .map_err(question_error)?;

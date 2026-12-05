@@ -598,13 +598,25 @@ async fn create_job(
         None => s.auth.locked().app_of(&token).unwrap_or_default(),
     };
     refuse_phone_generic(&s, &token, &b.machine).await?;
+    // a Bungard job asked by a phone waits, held and marked, for a person at Studio or at a panel
+    let from_phone = phone_bungard(&s, &token, &b.machine).await?;
     let state = s.clone();
     let (machine, name, request, by) = (b.machine, b.name, b.request, who.clone());
-    let hold = b.hold;
+    let hold = b.hold || from_phone;
     let created = {
         let app = app.clone();
-        run(move || state.work_create_with(&by, &machine, name.as_deref(), &app, &request, hold))
-            .await?
+        run(move || {
+            state.work_create_marked(
+                &by,
+                &machine,
+                name.as_deref(),
+                &app,
+                &request,
+                hold,
+                from_phone,
+            )
+        })
+        .await?
     };
     crate::api::note(
         &s,
@@ -635,9 +647,33 @@ async fn refuse_phone_generic(s: &Shared, token: &str, machine: &str) -> Result<
     Ok(())
 }
 
+/// Whether a login of a phone is asking for a job of a Bungard machine.
+async fn phone_bungard(s: &Shared, token: &str, machine: &str) -> Result<bool, ApiError> {
+    let from = s.auth.locked().app_of(token).unwrap_or_default();
+    if !PHONE_APPS.contains(&from.as_str()) {
+        return Ok(false);
+    }
+    let (state, wanted) = (s.clone(), machine.to_string());
+    run(move || {
+        Ok(state
+            .work_find(&wanted)
+            .is_some_and(|p| p.kind() == "bungard"))
+    })
+    .await
+}
+
 /// A job that came from a phone is authorized, started or resumed only by a person logged in with an application of `START_APPS`.
 fn refuse_phone_release(s: &Shared, who: &Identity, token: &str, id: &str) -> Result<(), ApiError> {
-    let from_phone = s.work.jobs.locked().get(id).is_some_and(|j| j.from_phone);
+    let (from_phone, bungard) = s
+        .work
+        .jobs
+        .locked()
+        .get(id)
+        .map_or((false, false), |j| (j.from_phone, j.plugin == "bungard"));
+    // no phone sets a Bungard machine going, whoever prepared the job
+    if bungard {
+        crate::api::refuse_phone_run(s, token)?;
+    }
     if !from_phone {
         return Ok(());
     }

@@ -816,7 +816,7 @@ impl AppState {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn work_create_marked(
+    pub(crate) fn work_create_marked(
         self: &Arc<Self>,
         who: &Identity,
         machine: &str,

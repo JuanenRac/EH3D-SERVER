@@ -123,7 +123,7 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("paths_changed", 422, "The paths of a ready routing job, or the way its tools cut them (feed, depth, passes, speed of the spindle), are not the ones it showed (the tuning of the machine changed since it was made): the job now shows the new ones and starts when asked again."),
     ("phone_file_off", 409, "A program file from a phone is not taken for this machine: the switch of its kind is off, the kind is not CNC or laser, the machine can start its queue by itself, or a CNC machine has not its three travels set and refused."),
     ("phone_file_refused", 422, "A program file from a phone is refused: its name, its size or something it holds is not on the short list a phone may send."),
-    ("phone_start_refused", 403, "A phone makes no CNC or laser job except as a held file, and a job that came from a phone is authorized, started or resumed only by a person at Studio or at a panel."),
+    ("phone_start_refused", 403, "A phone sets no CNC, laser or Bungard machine going: its CNC and laser files wait held, its Bungard jobs are prepared only, and a person starts them at Studio or at a panel."),
     ("plugin_failed", 502, "The plugin or the machine behind it failed while doing this."),
     ("pnp_feeder_short", 409, "A part of the placement job is in no feeder of the pick-and-place machine, or the feeders hold fewer than the job needs while the machine requires the stock."),
     ("pnp_node_disabled", 409, "The node of the pick-and-place machine is switched off, so it is not asked."),
