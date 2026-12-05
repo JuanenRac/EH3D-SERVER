@@ -477,6 +477,9 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `out_of_travel` | 422 | A move of the program or of a jog goes outside the travel of the machine (the machine's switch is on reject). |
 | `outside_course` | 422 | The work goes past the course of an axis (the machine's switch is on reject). |
 | `paths_changed` | 422 | The paths of a ready routing job are not the ones it showed (the tuning of the machine changed since it was made): the job now shows the new ones and starts when asked again. |
+| `phone_file_off` | 409 | A program file from a phone is not taken for this machine now. |
+| `phone_file_refused` | 422 | A program file from a phone is refused: its name, its size or something it holds. |
+| `phone_start_refused` | 403 | A phone makes no CNC or laser job except as a held file, and a job that came from a phone is not authorized, started or resumed from one. |
 | `plugin_failed` | 502 | The plugin or the machine behind it failed while doing this. |
 | `pnp_feeder_short` | 409 | A part of the placement job is in no feeder of the pick-and-place machine, or the feeders hold fewer than the job needs while the machine requires the stock. |
 | `pnp_node_disabled` | 409 | The node of the pick-and-place machine is switched off, so it is not asked. |
