@@ -4320,6 +4320,7 @@ paths:
         - forbidden
         - forbidden_scope
         - printer_exists
+        - printer_is_machine
         - printers_off
         - unauthorized
         - unknown_printer
@@ -4380,7 +4381,7 @@ paths:
                 error: unknown_printer
                 detail: ""
         "409":
-          description: "Refused with `printer_exists`."
+          description: "Refused with `printer_exists`, `printer_is_machine`."
           content:
             application/json:
               schema:
@@ -4417,6 +4418,7 @@ paths:
       x-error-codes:
         - forbidden
         - forbidden_scope
+        - printer_is_machine
         - printers_off
         - unauthorized
         - unknown_printer
@@ -4462,6 +4464,15 @@ paths:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
                 error: unknown_printer
+                detail: ""
+        "409":
+          description: "Refused with `printer_is_machine`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: printer_is_machine
                 detail: ""
         "501":
           description: "Refused with `printers_off`."
@@ -15215,6 +15226,15 @@ components:
             - unvalidated
         simulator_only:
           type: boolean
+        origin:
+          type: string
+          enum:
+            - list
+            - machine
+          description: "Only while the switch `printers_machines_view` is on: where the entry is from."
+        machine:
+          type: string
+          description: "The id of the machine of a plugin, for an entry whose origin is machine."
       required:
         - id
         - name

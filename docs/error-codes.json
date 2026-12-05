@@ -625,6 +625,11 @@
     "status": 409
   },
   {
+    "code": "printer_is_machine",
+    "description": "This entry of the list of the printers is a machine of a plugin: it is changed and removed with the machines, not with the list.",
+    "status": 409
+  },
+  {
     "code": "printer_latched",
     "description": "An emergency stop or a fault of a heater latched the printer: nothing is prepared, started or heated on it until an administrator releases it.",
     "status": 409

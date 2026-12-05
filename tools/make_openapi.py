@@ -481,6 +481,8 @@ SCHEMAS.update({
         "age_s": nullable(I), "polls": obj({"ok": I, "failed": I}, ["ok", "failed"]), "last_error": S,
         "certificate_seen": s("The fingerprint of the certificate a printer showed, when it was refused for it."),
         "evidence": {"type": "string", "enum": ["simulator", "unvalidated"]}, "simulator_only": B,
+        "origin": {"type": "string", "enum": ["list", "machine"], "description": "Only while the switch `printers_machines_view` is on: where the entry is from."},
+        "machine": s("The id of the machine of a plugin, for an entry whose origin is machine."),
     }, ["id", "name", "family", "link", "address", "serial", "secret", "enabled", "health", "current", "status", "capabilities", "control", "polls", "last_error", "evidence"]),
     "PrinterList": obj({
         "schema": s("`eh3d.printers.status/1`."), "read_only": B, "printers": arr(ref("Printer")), "summary": {"type": "object", "additionalProperties": True},
@@ -503,8 +505,8 @@ op("POST", "/printers", "printers", "admin", "Register a printer in the list of 
    example={"name": "Printer by the window", "family": "bambu_lan", "link": "sim"})
 op("GET", "/printers/{id}", "printers", "viewer", "Read the state of a printer", scope="machines:view", ok=(200, "Printer", "application/json"), errors=PRINTERS_OFF + ["unknown_printer"])
 op("PUT", "/printers/{id}", "printers", "admin", "Change a printer of the list", scope="machines:manage", body="PrinterChange", ok=(200, "Printer", "application/json"),
-   errors=PRINTERS_OFF + ["bad_request", "unknown_printer", "bad_printer", "printer_exists"], desc="Changes what the server keeps; nothing is sent to the printer. What is left out stays.")
-op("DELETE", "/printers/{id}", "printers", "admin", "Remove a printer from the list", scope="machines:manage", errors=PRINTERS_OFF + ["unknown_printer"])
+   errors=PRINTERS_OFF + ["bad_request", "printer_is_machine", "unknown_printer", "bad_printer", "printer_exists"], desc="Changes what the server keeps; nothing is sent to the printer. What is left out stays.")
+op("DELETE", "/printers/{id}", "printers", "admin", "Remove a printer from the list", scope="machines:manage", errors=PRINTERS_OFF + ["printer_is_machine", "unknown_printer"])
 
 # -- tasks
 TASK_OFF = ["tasks_off"]

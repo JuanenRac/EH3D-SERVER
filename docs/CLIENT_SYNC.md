@@ -139,6 +139,10 @@ Three keys are new in the contract: `bambu_read_enabled` (a switch of the securi
 
 **The real link of a `bambu` machine reads now.** `capabilities.network` and `detail.network` are `read_only` (`off` in the detail while `bambu_lan_enabled` is off). With `source: network` the state route answers `409 bambu_lan_off` or `502 bambu_source` where it answered `501 bambu_network_pending`, its `evidence` is `network` and `read.source_error` may be `bambu-link-lost`, `bambu-link-untrusted` or `bambu-link-refused`. Orders to such a machine are still `501 bambu_network_pending`: a client keeps its order controls hidden unless `detail.open_groups` names the group.
 
+### What the clients take from the one list of the printers
+
+One new switch of the security page, `printers_machines_view` (off by default), and one new code, `printer_is_machine`. With the switch on, `GET /api/v1/printers` adds `origin` (`list` or `machine`) to every entry and `machine` to the ones of a machine. A client tells two printers apart by origin and id together (the same id may be in both), says which ones are machines and offers neither editing nor removing them. An entry without `origin` is one of the list.
+
 ## The rule for the server
 
 **A key, a switch or a route that is added to the server needs its entry in the contract in the same commit.**

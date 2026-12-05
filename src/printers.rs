@@ -116,6 +116,7 @@ pub enum PrinterError {
     Bad(String),
     Exists,
     Full,
+    IsMachine,
     Io,
 }
 
@@ -127,6 +128,7 @@ impl PrinterError {
             PrinterError::Bad(_) => "bad_printer",
             PrinterError::Exists => "printer_exists",
             PrinterError::Full => "printers_full",
+            PrinterError::IsMachine => "printer_is_machine",
             PrinterError::Io => "internal",
         }
     }
@@ -136,7 +138,7 @@ impl PrinterError {
             PrinterError::Off => 501,
             PrinterError::Unknown => 404,
             PrinterError::Bad(_) => 422,
-            PrinterError::Exists | PrinterError::Full => 409,
+            PrinterError::Exists | PrinterError::Full | PrinterError::IsMachine => 409,
             PrinterError::Io => 500,
         }
     }
@@ -152,6 +154,10 @@ impl PrinterError {
                 "a printer with this id, this address or this serial is already registered".into()
             }
             PrinterError::Full => "the list of printers is full (printers_max)".into(),
+            PrinterError::IsMachine => {
+                "this printer is a machine of a plugin: change or remove it with the machines"
+                    .into()
+            }
             PrinterError::Io => "the list of printers could not be written".into(),
         }
     }
@@ -716,6 +722,32 @@ impl Printers {
             },
         })
     }
+}
+
+/// Puts the machines of the plugins that are printers into the document of the list: the entries of the list are marked `"origin": "list"`, the ones of the machines
+/// (made by their plugins, which mark them `"origin": "machine"`) follow them, and the summary counts both. Nothing is merged: an id that is in the two appears twice.
+/// `registered` stays the number of printers of the list, which is what `printers_max` holds.
+pub fn with_machines(document: &mut Value, machines: Vec<Value>) {
+    let Some(printers) = document["printers"].as_array_mut() else {
+        return;
+    };
+    for p in printers.iter_mut() {
+        p["origin"] = json!("list");
+    }
+    let mut by: BTreeMap<String, u64> = BTreeMap::new();
+    let mut alerts = 0u64;
+    printers.extend(machines);
+    for p in printers.iter() {
+        *by.entry(p["health"].as_str().unwrap_or("unknown").to_string())
+            .or_default() += 1;
+        alerts += u64::from(
+            p["status"]["alerts"]
+                .as_array()
+                .is_some_and(|a| !a.is_empty()),
+        );
+    }
+    document["summary"]["with_alerts"] = json!(alerts);
+    document["summary"]["by_health"] = json!(by);
 }
 
 /// Asks every printer that may be reached, each on its own thread so that a slow one does not delay the others, and tells the clients what changed. The handles end when

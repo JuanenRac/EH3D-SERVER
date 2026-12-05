@@ -400,6 +400,92 @@ impl Reader {
     }
 }
 
+/// What was last read of a machine.
+struct Peek {
+    age: Option<Duration>,
+    source_error: Option<&'static str>,
+    reports: u64,
+    failures: u64,
+    state: Value,
+}
+
+/// The state of a machine (`eh3d.bambu.state/1`) in the words of the status of the list of the printers (`eh3d.printers.status/1`).
+fn list_status(state: &Value) -> Value {
+    let job = &state["job"];
+    json!({
+        "state": state["state"],
+        "raw": state["raw_state"].as_str().unwrap_or(""),
+        "temperatures": state["temperatures"],
+        "progress_pct": job["progress_pct"],
+        "remaining_s": job["remaining_s"],
+        "remaining_estimated": false,
+        "layer": job["layer"],
+        "layers": job["layers"],
+        "job_name": job["name"].as_str().unwrap_or(""),
+        "alerts": if state["alerts"].is_array() { state["alerts"].clone() } else { json!([]) },
+        "camera": Value::Null,
+    })
+}
+
+/// The entry of a machine in the list of the printers. It has no address, serial number, access code nor fingerprint: those are never taken from the private file for it.
+fn list_entry(
+    id: &str,
+    name: &str,
+    cfg: &BambuConfig,
+    off: Option<&'static str>,
+    peek: Option<Peek>,
+    stale: Duration,
+) -> Value {
+    let peek = peek.filter(|_| cfg.enabled && off.is_none());
+    let health = if !cfg.enabled {
+        "disabled"
+    } else if off.is_some() {
+        "off"
+    } else {
+        match &peek {
+            None => "unknown",
+            Some(p) => match p.source_error {
+                Some("bambu-link-untrusted") => "untrusted",
+                Some("bambu-link-refused") => "refused",
+                Some(_) => "offline",
+                None if p.reports == 0 => "unknown",
+                None if p.age.is_some_and(|a| a <= stale) => "online",
+                None => "stale",
+            },
+        }
+    };
+    let said = peek
+        .as_ref()
+        .filter(|_| matches!(health, "online" | "stale"));
+    let status = said.map(|p| list_status(&p.state));
+    let capabilities: &[&str] = if status.is_some() {
+        &["state", "alerts"]
+    } else {
+        &[]
+    };
+    let real = cfg.source == SourceKind::Network;
+    json!({
+        "id": id, "name": name, "family": "bambu_lan", "link": if real { "lan" } else { "sim" },
+        "origin": "machine", "machine": id,
+        "address": "", "serial": "", "fingerprint": "", "secret": "",
+        "enabled": cfg.enabled,
+        "health": health,
+        "current": health == "online",
+        "status": status,
+        "capabilities": capabilities,
+        "control": false,
+        "age_s": said.and_then(|p| p.age).map(|a| a.as_secs()),
+        "polls": {
+            "ok": peek.as_ref().map_or(0, |p| p.reports),
+            "failed": peek.as_ref().map_or(0, |p| p.failures),
+        },
+        "last_error": off.or_else(|| peek.as_ref().and_then(|p| p.source_error)).unwrap_or(""),
+        "certificate_seen": "",
+        "evidence": if real { "unvalidated" } else { "simulator" },
+        "simulator_only": !real,
+    })
+}
+
 /// The readers of the machines, one for each: a printer that is slow to answer holds up its own machine and no other.
 #[derive(Default)]
 pub struct BambuEngine {
@@ -437,6 +523,23 @@ impl BambuEngine {
             reader.pull(eff, now);
         }
         Ok(reader.answer(eff, now, due, eff.source))
+    }
+
+    /// What was last read of a machine, without touching its source. `None` when it was never read, when the settings now name another source, or while it is being read.
+    fn peek(&self, machine: &str, eff: &Effective, now: Instant) -> Option<Peek> {
+        let reader = self.readers.locked().get(machine).cloned()?;
+        let reader = reader.try_lock().ok()?;
+        if reader.signature != eff.signature() {
+            return None;
+        }
+        reader.last_pull?;
+        Some(Peek {
+            age: reader.last_report.map(|t| now.saturating_duration_since(t)),
+            source_error: reader.source_error,
+            reports: reader.reports,
+            failures: reader.failures,
+            state: reader.state.to_json(),
+        })
     }
 
     /// Lets go of what is kept for a machine.
@@ -1011,6 +1114,25 @@ impl MachinePlugin for BambuPlugin {
             "max_message_kb": eff.max_message_bytes / 1024,
             "access": {"configured": configured},
         })
+    }
+
+    fn printer_entries(&self, st: &Arc<AppState>, now: Instant, stale: Duration) -> Vec<Value> {
+        let policy = st.policy.get();
+        work_machine_ids(st, "bambu")
+            .into_iter()
+            .map(|(id, name)| {
+                let cfg = Self::config(st, &id).unwrap_or_default();
+                let off = if !policy.bambu_read_enabled {
+                    Some("bambu_off")
+                } else if cfg.source == SourceKind::Network && !policy.bambu_lan_enabled {
+                    Some("bambu_lan_off")
+                } else {
+                    None
+                };
+                let peek = self.engine.peek(&id, &Self::effective(st, &cfg), now);
+                list_entry(&id, &name, &cfg, off, peek, stale)
+            })
+            .collect()
     }
 
     fn routes(&self) -> &'static [MachineRoute] {

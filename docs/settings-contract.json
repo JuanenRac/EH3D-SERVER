@@ -3778,6 +3778,58 @@
       }
     },
     {
+      "key": "printers_machines_view",
+      "group": "printer_status",
+      "type": "boolean",
+      "default": false,
+      "apply": "now",
+      "write": {
+        "via": "policy",
+        "method": "PUT",
+        "path": "/api/v1/auth/policy",
+        "body": {
+          "key": "printers_machines_view",
+          "value": "<value>",
+          "confirm_weak": "<true when the new value is looser than recommended>"
+        }
+      },
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": true,
+      "secret": false,
+      "risk": "exposure",
+      "label": {
+        "en": "One list of printers",
+        "es": "Lista única de impresoras",
+        "de": "Eine Liste aller Drucker",
+        "fr": "Liste unique des imprimantes",
+        "it": "Elenco unico delle stampanti",
+        "ja": "プリンター一覧の統合",
+        "zh": "打印机统一列表",
+        "pt": "Lista única de impressoras"
+      },
+      "help": {
+        "en": "The list of printers also shows the Bambu machines of the plugin, read only and without their private data; off: it shows its own printers only.",
+        "es": "La lista de impresoras muestra además las máquinas Bambu del plugin, solo lectura y sin sus datos privados; apagado: solo muestra sus propias impresoras.",
+        "de": "Die Druckerliste zeigt auch die Bambu-Maschinen des Plugins, nur lesend und ohne ihre privaten Daten; aus: nur die eigenen Drucker.",
+        "fr": "La liste des imprimantes montre aussi les machines Bambu du plugin, en lecture seule et sans leurs données privées ; désactivé : seulement ses propres imprimantes.",
+        "it": "L'elenco delle stampanti mostra anche le macchine Bambu del plugin, in sola lettura e senza i loro dati privati; spento: solo le proprie stampanti.",
+        "ja": "プリンター一覧にプラグインの Bambu マシンも読み取り専用で表示します。非公開データは含みません。オフなら一覧に登録されたプリンターのみです。",
+        "zh": "打印机列表同时显示插件的 Bambu 机床，只读且不含其私有数据；关闭则只显示列表自身的打印机。",
+        "pt": "A lista de impressoras mostra também as máquinas Bambu do plugin, só de leitura e sem os seus dados privados; desligado: mostra apenas as suas impressoras."
+      },
+      "warning": {
+        "en": "Takes effect at once. Turning it on makes the server, or a feature of it, reachable from outside or lets it run a program.",
+        "es": "Se aplica al instante. Activarlo hace accesible el servidor, o una función suya, desde fuera o le permite ejecutar un programa.",
+        "de": "Wirkt sofort. Aktiviert, ist der Server oder eine Funktion von außen erreichbar oder führt ein Programm aus.",
+        "fr": "Prend effet immédiatement. Activé, il rend le serveur, ou une fonction, joignable de l'extérieur ou lui fait exécuter un programme.",
+        "it": "Ha effetto subito. Attivandolo il server, o una sua funzione, diventa raggiungibile dall'esterno o può eseguire un programma.",
+        "ja": "すぐに反映されます。有効にすると、サーバーまたはその機能が外部から到達可能になるか、プログラムを実行します。",
+        "zh": "立即生效。开启后，服务器或其某项功能可从外部访问，或会运行外部程序。",
+        "pt": "Aplica-se de imediato. Ativado, torna o servidor, ou uma função dele, acessível a partir do exterior ou deixa-o executar um programa."
+      }
+    },
+    {
       "key": "bambu_read_enabled",
       "group": "printer_status",
       "type": "boolean",

@@ -202,6 +202,17 @@ pub trait MachinePlugin: Send + Sync {
         Value::Null
     }
 
+    /// The machines of this kind as entries of the list of the printers (`GET /api/v1/printers`), marked `"origin": "machine"`, made from what the server already has:
+    /// no source is read and nothing is connected to. None for a plugin whose machines are not in that list.
+    fn printer_entries(
+        &self,
+        _st: &Arc<AppState>,
+        _now: std::time::Instant,
+        _stale: std::time::Duration,
+    ) -> Vec<Value> {
+        Vec::new()
+    }
+
     /// The routes under `/api/v1/work/machines/{id}/` this plugin answers besides the generic ones.
     fn routes(&self) -> &'static [MachineRoute] {
         &[]
