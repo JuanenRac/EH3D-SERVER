@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **One list of printers, off by default (simulator only, nothing tried on a real printer):** with the new switch `printers_machines_view` of the security page, `GET /api/v1/printers` also shows the machines of the plugin `bambu`, read only and without their private data, each entry saying its `origin`. Listing reads and connects to nothing. `PUT` and `DELETE` of such an entry answer `409 printer_is_machine`. The stored access codes are not used for anything new and no machine is made by itself.
+
 - **A job can be created so that nothing starts it by itself:** `POST /api/v1/work/jobs` takes `"hold": true`. The job is checked as any other, waits in the queue with `held: true` and is never taken by the automatic queue of a machine (`auto_start_queue`); a person starts it. The phones use it for a file chosen on the phone.
 
 - **The least time between two readings of a Bambu printer can be set from a client, with a fixed floor of 5 seconds:** `bambu_read_min_interval_s` is now written with `PUT /api/v1/settings/values` (administrator) and takes 5 to 3600. A value under 5 is refused; a `server.cfg` that already says 1 to 4 still starts and is read as 5. It takes effect after a restart.

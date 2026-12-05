@@ -58,6 +58,9 @@ pub struct ServerConfig {
     /// Whether the machines of the plugin `bambu` may read the state of a Bambu Lab printer (never write to it). Off by default: with it off the route of the state of such a
     /// machine answers 409 and nothing is read. It is a switch of the security page and takes effect at once; each machine also has its own `enabled`.
     pub bambu_read_enabled: bool,
+    /// Whether the list of the printers (`GET /api/v1/printers`) also shows the machines of the plugins that are printers, read only. Off by default; a switch of the
+    /// security page that takes effect at once.
+    pub printers_machines_view: bool,
     /// The least seconds between two readings of the source of a machine of the plugin `bambu` (1 to 3600). A machine can ask for more, never for less.
     pub bambu_read_min_interval_s: u64,
     /// The largest message of the report of a printer that is read, in kilobytes (1 to 1024). A machine can ask for less, never for more, and a client can only lower it.
@@ -333,6 +336,7 @@ impl Default for ServerConfig {
             printer_stale_s: 90,
             printer_timeout_s: 5,
             bambu_read_enabled: false,
+            printers_machines_view: false,
             bambu_read_min_interval_s: 5,
             bambu_read_max_message_kb: 256,
             bambu_write_enabled: false,
@@ -714,6 +718,7 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
             "printer_stale_s" => c.printer_stale_s = number(&key, value, 5, 3_600).map_err(at)?,
             "printer_timeout_s" => c.printer_timeout_s = number(&key, value, 1, 30).map_err(at)?,
             "bambu_read_enabled" => c.bambu_read_enabled = flag(&key, value).map_err(at)?,
+            "printers_machines_view" => c.printers_machines_view = flag(&key, value).map_err(at)?,
             "bambu_read_min_interval_s" => {
                 // a file from before the floor may say 1 to 4: the server still starts and holds the floor
                 let value = match value.parse::<u64>() {

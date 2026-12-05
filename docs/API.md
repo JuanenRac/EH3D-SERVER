@@ -190,6 +190,8 @@ A node is `id`, `kind`, `name`, `address`, `token` (`********` or empty; the tok
 
 ## The printers the server watches
 
+**One list (off by default).** With the switch `printers_machines_view` of the security page, `GET /api/v1/printers` also shows the machines of the plugin `bambu` after the printers of the list, and every entry says where it is from: `"origin": "list"` or `"origin": "machine"` with `"machine": "<id>"`. An entry of a machine has no address, serial number, access code or fingerprint, shows only what was last read of it (listing reads and connects to nothing) and is not changed here: `PUT` and `DELETE` answer `409 printer_is_machine`. The same id in the two is shown twice, never merged; `GET /api/v1/printers/{id}` then answers the one of the list. `summary.registered` counts the printers of the list only.
+
 **Read only.** The server reads the state of 3D printers and shows it; it never sends a printer an order, a temperature, G-code or a file, and there is no route that could. The list is off until `printers_enabled = true` (`501 printers_off` before), and holds up to `printers_max` printers of two families of protocol, each simulated (`link: "sim"`, in memory, no connection) or on the local network (`link: "lan"`):
 
 | Family | How it is read |
@@ -484,6 +486,7 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `precondition_required` | 428 | A write over an existing file needs If-Match with the tag (SHA-256) of the version it was made from. |
 | `printer_disconnected` | 502 | The printer does not answer. |
 | `printer_exists` | 409 | A printer with this id, this address or this serial is already registered. |
+| `printer_is_machine` | 409 | This entry of the list of the printers is a machine of a plugin: it is changed and removed with the machines, not with the list. |
 | `printer_latched` | 409 | An emergency stop or a fault of a heater latched the printer: nothing is prepared, started or heated on it until an administrator releases it. |
 | `printer_untrusted` | 502 | The certificate of the printer is not the pinned one, or none is pinned: the connection is refused. |
 | `printers_full` | 409 | The list of the printers is full (printers_max). |

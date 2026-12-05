@@ -1,6 +1,6 @@
 //! The interface of the 3D printers the server watches, under `/api/v1/printers`. The state is **read** with `GET` and nothing else: there is no route to hold, stop or
 //! start anything, to set a temperature, to send G-code or to give a file. The other methods register, change and remove a printer of the list (an administrator), as for
-//! the nodes of the pick-and-place machines, and they touch the list of the server only, never the printer. The reading never opens a connection (it shows what the
+//! the nodes of the pick-and-place machines, and they touch the list of the server only, never the printer. With the switch `printers_machines_view` the list also shows the machines of the plugins that are printers, which are not changed here. The reading never opens a connection (it shows what the
 //! poller found). The access code or key of a printer is never shown (`***`) and never audited.
 
 use std::time::Instant;
@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 use crate::api::{ApiError, ApiJson, ApiResult, Authed, Shared};
 use crate::auth::Role;
-use crate::printers::{Change, PrinterError, PrinterRecord};
+use crate::printers::{with_machines, Change, PrinterError, PrinterRecord};
 
 pub fn routes() -> Router<Shared> {
     Router::new()
@@ -43,6 +43,31 @@ fn on(s: &Shared) -> Result<(), ApiError> {
 fn view(s: &Shared, id: &str) -> Option<Value> {
     s.printers
         .view(id, s.policy.get().bambu_lan_enabled, Instant::now())
+}
+
+/// The machines of the plugins that are printers, while the switch `printers_machines_view` is on. Nothing is read nor connected to: it is what each plugin already has.
+fn machines(s: &Shared) -> Vec<Value> {
+    if !s.policy.get().printers_machines_view {
+        return Vec::new();
+    }
+    let (now, stale) = (Instant::now(), s.printers.limits.stale());
+    s.plugins
+        .all()
+        .iter()
+        .flat_map(|p| p.printer_entries(s, now, stale))
+        .collect()
+}
+
+fn machine(s: &Shared, id: &str) -> Option<Value> {
+    machines(s).into_iter().find(|m| m["id"] == id)
+}
+
+/// A change or a removal of what is only a machine of a plugin is refused, with where it is managed.
+fn not_a_machine(s: &Shared, id: &str) -> Result<(), PrinterError> {
+    if view(s, id).is_none() && machine(s, id).is_some() {
+        return Err(PrinterError::IsMachine);
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -96,10 +121,13 @@ async fn list_printers(State(s): State<Shared>, Authed(who, _): Authed) -> ApiRe
     crate::api::need(&who, Role::Viewer)?;
     crate::api::need_scope(&who, "machines:view")?;
     on(&s)?;
-    Ok(axum::Json(s.printers.document(
-        s.policy.get().bambu_lan_enabled,
-        Instant::now(),
-    )))
+    let mut document = s
+        .printers
+        .document(s.policy.get().bambu_lan_enabled, Instant::now());
+    if s.policy.get().printers_machines_view {
+        with_machines(&mut document, machines(&s));
+    }
+    Ok(axum::Json(document))
 }
 
 async fn get_printer(
@@ -110,7 +138,14 @@ async fn get_printer(
     crate::api::need(&who, Role::Viewer)?;
     crate::api::need_scope(&who, "machines:view")?;
     on(&s)?;
-    view(&s, &id)
+    let listed = view(&s, &id).map(|mut found| {
+        if s.policy.get().printers_machines_view {
+            found["origin"] = json!("list");
+        }
+        found
+    });
+    listed
+        .or_else(|| machine(&s, &id))
         .map(axum::Json)
         .ok_or_else(|| PrinterError::Unknown.into())
 }
@@ -162,6 +197,7 @@ async fn change_printer(
     crate::api::need(&who, Role::Admin)?;
     crate::api::need_scope(&who, "machines:manage")?;
     on(&s)?;
+    not_a_machine(&s, &id)?;
     let change = body(read)?;
     let record = s.printers.update(
         &id,
@@ -186,6 +222,7 @@ async fn remove_printer(
     crate::api::need(&who, Role::Admin)?;
     crate::api::need_scope(&who, "machines:manage")?;
     on(&s)?;
+    not_a_machine(&s, &id)?;
     s.printers.remove(&id)?;
     crate::api::note(&s, "printer_remove", &who, &[("printer", &id)]);
     Ok(axum::Json(json!({ "ok": true })))

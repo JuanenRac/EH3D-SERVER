@@ -39,6 +39,8 @@ pub struct Hot {
     pub bambu_lan_enabled: bool,
     /// Whether the machines of the plugin `bambu` may read the state of a Bambu Lab printer (they never write to it); off, the route of the state answers 409.
     pub bambu_read_enabled: bool,
+    /// Whether the list of the printers also shows the machines of the plugins that are printers.
+    pub printers_machines_view: bool,
     /// The general switch of the orders to a Bambu Lab printer and the switch of each group; off, the routes of the orders answer 409.
     pub bambu_write_enabled: bool,
     pub bambu_write_light_fan_enabled: bool,
@@ -71,6 +73,7 @@ pub const KEYS: &[&str] = &[
     "slice_enabled",
     "bambu_lan_enabled",
     "bambu_read_enabled",
+    "printers_machines_view",
     "bambu_write_enabled",
     "bambu_write_light_fan_enabled",
     "bambu_write_temperature_enabled",
@@ -133,6 +136,7 @@ impl Hot {
             slice_enabled: c.slice_enabled,
             bambu_lan_enabled: c.bambu_lan_enabled,
             bambu_read_enabled: c.bambu_read_enabled,
+            printers_machines_view: c.printers_machines_view,
             bambu_write_enabled: c.bambu_write_enabled,
             bambu_write_light_fan_enabled: c.bambu_write_light_fan_enabled,
             bambu_write_temperature_enabled: c.bambu_write_temperature_enabled,
@@ -164,6 +168,7 @@ impl Hot {
             "slice_enabled" => json!(self.slice_enabled),
             "bambu_lan_enabled" => json!(self.bambu_lan_enabled),
             "bambu_read_enabled" => json!(self.bambu_read_enabled),
+            "printers_machines_view" => json!(self.printers_machines_view),
             "bambu_write_enabled" => json!(self.bambu_write_enabled),
             "bambu_write_light_fan_enabled" => json!(self.bambu_write_light_fan_enabled),
             "bambu_write_temperature_enabled" => json!(self.bambu_write_temperature_enabled),
@@ -196,6 +201,7 @@ impl Hot {
             "slice_enabled" => !self.slice_enabled,
             "bambu_lan_enabled" => !self.bambu_lan_enabled,
             "bambu_read_enabled" => !self.bambu_read_enabled,
+            "printers_machines_view" => !self.printers_machines_view,
             "bambu_write_enabled" => !self.bambu_write_enabled,
             "bambu_write_light_fan_enabled" => !self.bambu_write_light_fan_enabled,
             "bambu_write_temperature_enabled" => !self.bambu_write_temperature_enabled,
@@ -228,6 +234,7 @@ impl Hot {
             "slice_enabled" => self.slice_enabled = flag(value, key)?,
             "bambu_lan_enabled" => self.bambu_lan_enabled = flag(value, key)?,
             "bambu_read_enabled" => self.bambu_read_enabled = flag(value, key)?,
+            "printers_machines_view" => self.printers_machines_view = flag(value, key)?,
             "bambu_write_enabled" => self.bambu_write_enabled = flag(value, key)?,
             "bambu_write_light_fan_enabled" => {
                 self.bambu_write_light_fan_enabled = flag(value, key)?
@@ -383,6 +390,7 @@ mod tests {
             "slice_enabled",
             "bambu_lan_enabled",
             "bambu_read_enabled",
+            "printers_machines_view",
             "persist_sessions",
         ] {
             assert!(
