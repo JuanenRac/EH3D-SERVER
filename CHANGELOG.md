@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **Program files from a phone for CNC and laser machines, off by default (simulator only, nothing tried on a machine):** the new route `POST /api/v1/work/machines/{id}/phone-file` checks the name, the size and every word of the file against a short list, then the limits of the machine, and queues the job held. A job made this way cannot be authorized, started or resumed from a phone. Two switches of the security page, `phone_files_cnc_enabled` and `phone_files_laser_enabled`, and the codes `phone_file_off`, `phone_file_refused` and `phone_start_refused`.
+
 - **One list of printers, off by default (simulator only, nothing tried on a real printer):** with the new switch `printers_machines_view` of the security page, `GET /api/v1/printers` also shows the machines of the plugin `bambu`, read only and without their private data, each entry saying its `origin`. Listing reads and connects to nothing. `PUT` and `DELETE` of such an entry answer `409 printer_is_machine`. The stored access codes are not used for anything new and no machine is made by itself.
 
 - **A job can be created so that nothing starts it by itself:** `POST /api/v1/work/jobs` takes `"hold": true`. The job is checked as any other, waits in the queue with `held: true` and is never taken by the automatic queue of a machine (`auto_start_queue`); a person starts it. The phones use it for a file chosen on the phone.

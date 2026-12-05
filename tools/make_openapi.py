@@ -697,6 +697,7 @@ SCHEMAS.update({
     "WorkMachineInfo": obj({
         "id": s(), "name": s(), "plugin": s(), "state": {"type": "string", "enum": ["idle", "busy"]}, "job": nullable(S),
         "capabilities": {"type": "object", "additionalProperties": True},
+        "phone_file": {"type": "boolean", "description": "Only when true: the machine takes a program file from a phone now (`POST /work/machines/{id}/phone-file`)."},
         "detail": {"type": "object", "additionalProperties": True, "description": "What the plugin says of the machine besides its state; the plugins that have only run against a simulator (`laser`, `pnp`, `pcb`, `cnc`, `gerber`, `cam`, `printer3d`) always send it with `evidence: \"simulator\"` and `simulator_only: true`, so that no client shows them as proven on hardware; the rest of what they say is optional: `laser` (`estop_latched`, `position_mm`, `beam_on`, `power`, `bed_mm`...), `pnp` (`feeders`, `head`, `placed_total`, `failed_picks`...) and `pcb` (`jobs_done`, `last_kind`, `last_verdict`, `rules`...), `cnc` (`latched`, `position_mm`, `spindle_rpm`, `travel_mm`...) and `printer3d` (`model`, `online`, `latched`, `limits_c`, `temperatures`...)."},
     }, ["id", "name", "plugin", "state"], description="`job` is the job of the generic queue that has the machine, when there is one."),
     "WorkMachineList": obj({"machines": arr(ref("WorkMachineInfo"))}, ["machines"]),
@@ -708,7 +709,9 @@ SCHEMAS.update({
     "NewWorkJob": obj({
         "machine": s("The id of a machine of any plugin."), "request": {"type": "object", "additionalProperties": True, "description": "What the plugin of the machine takes: for `bungard` a drill, route or gcode request (`JobRequest`), for `demo` `{\"kind\": \"demo\", \"steps\": 10}`, for `laser` `gcode`, `vector` or `test_fire`, for `pnp` `place` (with `dry_run`), `load_feeders` or `calibrate`, for `pcb` `rules_check`, `drill_report`, `bom_report` or `inspect`, for `cnc` `gcode` or `file`, for `gerber` `load`, `drc` or `report`, for `cam` `drill`, `outline`, `isolate`, `stencil`, `autolevel`, `inspect` or `verify` (a `cam` request with `output: \"artifact\"` keeps the program it made as an artifact of the caller) and for `printer3d` `print`, `preheat` or `gcode` (`GET /plugins` says what each takes). A request that names an artifact (`artifact`, or `job` in a `place` request) is given the text of that artifact by the server."},
         "name": s(maxLength=80), "app": s("The application that asks; the default is the one of the login."),
+        "hold": {"type": "boolean", "description": "The queue never starts the job by itself."},
     }, ["machine", "request"]),
+    "NewPhoneFile": obj({"name": s("The name of the file, with its extension (.nc, .ngc, .gcode, .gc; .tap for CNC).", maxLength=80), "text": s("The program, plain G-code.")}, ["name", "text"]),
     "WorkState": WORK_STATE,
     "WorkJobHash": obj({"toolpath_sha256": s("64 hexadecimal digits: the hash the person was shown.")}, ["toolpath_sha256"],
                        description="Naming a hash makes the request refuse (`409 stale_authorization`) when the job is no longer the one that was shown. A start may leave the body out; while `work_require_authorization` is on a job of `laser`, `pnp` or `cnc` also needs its authorization."),
@@ -717,6 +720,8 @@ SCHEMAS.update({
         "id": s("w-<uuid v7>"), "machine": s(), "plugin": s(), "app": s(), "name": s(), "owner": s(), "by": s(), "state": ref("WorkState"),
         "created": I, "started": nullable(I), "finished": nullable(I), "done": I, "total": I, "percent": {"type": "integer", "minimum": 0, "maximum": 100},
         "message": s(), "position": {"type": "integer", "minimum": 0, "description": "The place among the queued jobs of its machine (1 is the next); 0 when it is not queued."},
+        "held": {"type": "boolean", "description": "Only when true: the queue never starts the job by itself."},
+        "from_phone": {"type": "boolean", "description": "Only when true: made from a program file of a phone; authorized, started or resumed only at Studio or at a panel."},
         "toolpath_sha256": s("The hash of what the job will do, made when it was prepared: the one a person authorises and a start may name. Empty for a job prepared before the hash existed."),
         "authorization": nullable(obj({"by": s(), "at": I, "toolpath_sha256": s()}, ["by", "at", "toolpath_sha256"])),
     }, ["id", "machine", "plugin", "state"], extra=True),
@@ -815,7 +820,7 @@ op("POST", "/work/jobs", "work", "operator", "Prepare a job on a machine of any 
    errors=["unknown_machine", "bad_plugin_request", "bad_app", "queue_full", "plugin_failed", "bad_gcode", "no_work", "too_big", "outside_course",
            "laser_power_limit", "laser_feed_limit", "laser_estop_latched", "pnp_feeder_short", "out_of_travel", "machine_alarm", "spindle_limit",
            "bad_gerber", "bad_rules", "missing_layer", "unit_unknown", "input_too_large", "bad_params", "enclosure_open", "air_assist_off", "focus_not_checked",
-           "test_fire_refused", "bad_operation", "bad_placement_list", "temperature_over_limit", "program_over_limit", "printer_latched", "printer_disconnected", "bambu_read_only"],
+           "test_fire_refused", "bad_operation", "bad_placement_list", "temperature_over_limit", "program_over_limit", "printer_latched", "printer_disconnected", "bambu_read_only", "phone_start_refused"],
    desc="The plugin of the machine checks the request and makes the job ready (`queued`); nothing moves until a person starts it. At most `work_queue_max` jobs wait. "
         "A laser job is held to the power, the feed and the bed of its machine (`laser_power_limit`, `laser_feed_limit`, `outside_course`) and nothing is prepared on a laser that an emergency stop latched until an administrator releases it (`laser_estop_latched`); "
         "a placement job needs its parts in the feeders of the machine (`pnp_feeder_short`).",
@@ -831,17 +836,17 @@ op("GET", "/work/jobs/{id}/findings", "work", "viewer", "The findings a gerber j
    desc="Only for a job of a `gerber` machine that checked the board (`drc` or `report`); a `load` job is `409 not_in_state`. A page at a time, in the order the checks found them.")
 op("DELETE", "/work/jobs/{id}", "work", "operator", "Remove a finished job", scope="jobs:cancel", errors=["unknown_job", "job_active"])
 op("POST", "/work/jobs/{id}/authorize", "work", "operator", "Authorize the hash of a queued job", scope="jobs:authorize", body="WorkJobHash", ok=(200, "WorkJob", "application/json"),
-   errors=WJOB_ERR + ["not_ready", "stale_authorization", "storage", "bad_request"],
+   errors=WJOB_ERR + ["not_ready", "stale_authorization", "storage", "bad_request", "phone_start_refused"],
    desc="A person says that what the job will do is what they were shown: the body is the `toolpath_sha256` of the job. The server records who authorised which hash. A hash that is not the job's is `409 stale_authorization`. A token of the `phoenix` or `cam` template can never hold the scope `jobs:authorize`.",
    example={"toolpath_sha256": "3b1f0000000000000000000000000000000000000000000000000000000000aa"})
 op("POST", "/work/jobs/{id}/start", "work", "operator", "Start a queued job", scope="jobs:start", body="WorkJobHash", body_required=False, ok=(200, "WorkJob", "application/json"),
    errors=WJOB_ERR + ["not_ready", "stale_authorization", "authorization_required", "pnp_node_not_ready", "bad_request", "machine_busy", "unknown_machine", "bad_plugin_request", "laser_estop_latched", "pnp_feeder_short", "machine_alarm", "printer_latched",
-                                                    "printer_disconnected", "printer_untrusted", "bambu_lan_off", "enclosure_open", "air_assist_off", "focus_not_checked"],
+                                                    "printer_disconnected", "printer_untrusted", "bambu_lan_off", "enclosure_open", "air_assist_off", "focus_not_checked", "phone_start_refused"],
    desc="One job at a time on a machine. A queue does not start by itself unless the machine is set to (`auto_start_queue` of a `printer3d` machine, off by default).")
 op("POST", "/work/jobs/{id}/pause", "work", "operator", "Hold a running job", scope="jobs:start", ok=(200, "WorkJob", "application/json"),
    errors=WJOB_ERR + ["not_in_state", "not_supported"], desc="A drilling or routing job of a `bungard` machine holds at the end of the hole or path it is on: the answer still says `running`, and the job is `paused` once the machine holds.")
 op("POST", "/work/jobs/{id}/resume", "work", "operator", "Let a held job go on", scope="jobs:start", ok=(200, "WorkJob", "application/json"),
-   errors=WJOB_ERR + ["not_in_state", "not_supported"], desc="For a G-code job of a laser this only asks: the job of the machine then waits with `pause.power_on`, answered by name with `/jobs/{id}/resume` or `/confirm`.")
+   errors=WJOB_ERR + ["not_in_state", "not_supported", "phone_start_refused"], desc="For a G-code job of a laser this only asks: the job of the machine then waits with `pause.power_on`, answered by name with `/jobs/{id}/resume` or `/confirm`.")
 op("POST", "/work/jobs/{id}/cancel", "work", "operator", "Cancel a queued job or stop a running one", scope="jobs:cancel", ok=(200, "WorkJob", "application/json"),
    errors=WJOB_ERR + ["not_cancellable", "not_in_state"],
    desc="For a `laser` machine the stop of a job that runs or is held is the emergency stop: the job ends at once and, unless the machine's `latch_on_stop` is off, the machine is latched until an administrator releases it (`POST /work/machines/{id}/laser/release`).")
@@ -880,6 +885,11 @@ op("POST", "/work/machines/{id}/laser/test-fire", "work", "operator", "Fire a la
    errors=MACHINE_ERR + ["not_supported", "laser_estop_latched", "machine_busy", "enclosure_open", "air_assist_off", "laser_power_limit", "test_fire_refused", "bad_plugin_request"], **MOP,
    desc="A short pulse with the limits of a job and of `test_fire_max_pct`; refused while a job runs, while the machine is latched and while the enclosure or the air assist input is not in its safe position.",
    example={"power_pct": 1, "seconds": 0.1})
+op("POST", "/work/machines/{id}/phone-file", "work", "operator", "Queue a program file of a phone for a CNC or laser machine, held", scope="jobs:prepare", body="NewPhoneFile", ok=(201, "WorkJob", "application/json"),
+   errors=MACHINE_ERR + ["phone_file_off", "phone_file_refused", "queue_full", "bad_gcode", "no_work", "too_big", "outside_course", "out_of_travel", "spindle_limit", "machine_alarm",
+                         "laser_power_limit", "laser_feed_limit", "laser_estop_latched", "enclosure_open", "air_assist_off", "focus_not_checked"],
+   desc="Off by default (`phone_files_cnc_enabled`, `phone_files_laser_enabled`). The server takes only the G-code words of a short list, then runs the checks of every job. The job is always held and marked `from_phone`: nothing starts it, and `authorize`, `start` and `resume` answer `403 phone_start_refused` to every login but a person of `studio`, `hmi`, `phoenix-cnc` or `phoenix-laser`. Simulator only.",
+   example={"name": "part.nc", "text": "G21\nG0 X1\n"})
 op("POST", "/work/machines/{id}/laser/release", "work", "admin", "Release the latch of an emergency stop of a laser machine", scope="machines:manage", errors=MACHINE_ERR + ["not_supported"], **MOP,
    desc="Only an administrator: the operator who stopped the machine cannot release it.")
 op("POST", "/work/machines/{id}/laser/objects", "work", "operator", "List the objects of a vector job of a laser machine", scope="jobs:prepare", body="ObjectsRequest",

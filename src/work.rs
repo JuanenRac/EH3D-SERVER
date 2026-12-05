@@ -308,6 +308,9 @@ pub struct WorkJob {
     /// The queue never starts this job by itself, whatever the machine is set to: only a person does.
     #[serde(default)]
     pub held: bool,
+    /// Made from a program file of a phone: authorized, started or resumed only from the applications of `phone_files::START_APPS`.
+    #[serde(default)]
+    pub from_phone: bool,
     /// What the plugin drew of the job when it prepared it; kept in memory only.
     #[serde(skip)]
     pub view: Value,
@@ -334,6 +337,9 @@ impl WorkJob {
         });
         if self.held {
             v["held"] = json!(true);
+        }
+        if self.from_phone {
+            v["from_phone"] = json!(true);
         }
         v
     }
@@ -727,6 +733,9 @@ impl AppState {
                 if !detail.is_null() {
                     view["detail"] = detail;
                 }
+                if self.phone_file_open(plugin.as_ref(), &m.id) {
+                    view["phone_file"] = json!(true);
+                }
                 out.push(view);
             }
         }
@@ -765,6 +774,34 @@ impl AppState {
         self.work_create_with(who, machine, name, app, request, false)
     }
 
+    /// Whether `machine` takes a program file from a phone now: the switch of its kind is on, it cannot start its queue by itself and it is set so the file can be checked.
+    pub fn phone_file_open(
+        self: &Arc<Self>,
+        plugin: &dyn crate::plugins::MachinePlugin,
+        machine: &str,
+    ) -> bool {
+        let hot = self.policy.get();
+        let on = match crate::phone_files::Kind::of(plugin.kind()) {
+            Some(crate::phone_files::Kind::Cnc) => hot.phone_files_cnc_enabled,
+            Some(crate::phone_files::Kind::Laser) => hot.phone_files_laser_enabled,
+            None => false,
+        };
+        on && !plugin.auto_start(self, machine) && plugin.phone_file_ready(self, machine)
+    }
+
+    /// The job of a program file from a phone: always held and marked as from a phone. The caller checked the file.
+    pub fn work_create_phone(
+        self: &Arc<Self>,
+        who: &Identity,
+        machine: &str,
+        name: &str,
+        app: &str,
+        text: &str,
+    ) -> Result<WorkJob, Fail> {
+        let request = json!({"kind": "gcode", "text": text});
+        self.work_create_marked(who, machine, Some(name), app, &request, true, true)
+    }
+
     /// As [`Self::work_create`]; with `held` the queue never starts the job by itself.
     pub fn work_create_with(
         self: &Arc<Self>,
@@ -774,6 +811,20 @@ impl AppState {
         app: &str,
         request: &Value,
         held: bool,
+    ) -> Result<WorkJob, Fail> {
+        self.work_create_marked(who, machine, name, app, request, held, false)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn work_create_marked(
+        self: &Arc<Self>,
+        who: &Identity,
+        machine: &str,
+        name: Option<&str>,
+        app: &str,
+        request: &Value,
+        held: bool,
+        from_phone: bool,
     ) -> Result<WorkJob, Fail> {
         let plugin = self.work_find(machine).ok_or(WError::UnknownMachine)?;
         if self.work.jobs.locked().queued_count() >= self.cfg.work_queue_max {
@@ -819,6 +870,7 @@ impl AppState {
             toolpath_sha256: toolpath_hash(plugin.kind(), machine, &request),
             authorization: None,
             held,
+            from_phone,
             view: prepared.view,
             decile: 0,
         };
@@ -1431,6 +1483,7 @@ mod tests {
             toolpath_sha256: String::new(),
             authorization: None,
             held: false,
+            from_phone: false,
             view: Value::Null,
             decile: 0,
         }

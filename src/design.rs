@@ -360,6 +360,7 @@ fn prepare(s: &Shared, who: &Identity, b: NewDesignJob) -> Result<WorkJob, ApiEr
         toolpath_sha256: String::new(),
         authorization: None,
         held: false,
+        from_phone: false,
         done: 0,
         total: 1,
         message: String::new(),

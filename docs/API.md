@@ -339,6 +339,8 @@ A scope the token lacks answers `403 forbidden_scope`; a role that is too low st
 
 **The generic work of the machines** (plugins, a queue of jobs with history for any kind of machine, the stream of events and the notifications) is under `/api/v1/work`, `/api/v1/plugins`, `/api/v1/events/stream` and `/api/v1/notifications`; see `docs/MACHINE_PLUGINS.md`. The websocket below is not changed.
 
+**A program file from a phone (CNC and laser):** `POST /api/v1/work/machines/{id}/phone-file`, off by default, always held (`docs/MACHINE_PLUGINS.md`). Its codes are `409 phone_file_off`, `422 phone_file_refused` and `403 phone_start_refused`.
+
 **A job that only a person starts:** `POST /api/v1/work/jobs` takes `"hold": true`. The request is checked as always; the job waits in the queue with `held: true` and the automatic queue of a machine never takes it.
 
 **The shared catalogs** (materials, tools, machine profiles, footprints, symbols, components) are read by every application under `/api/v1/catalogs` and written by an administrator; see `docs/CATALOGS.md`.

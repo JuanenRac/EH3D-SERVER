@@ -54,6 +54,7 @@ pub mod multipart;
 pub mod objects;
 pub mod panic;
 pub mod pcb;
+pub mod phone_files;
 pub mod plan;
 pub mod plugin_bambu;
 pub mod plugin_cad;

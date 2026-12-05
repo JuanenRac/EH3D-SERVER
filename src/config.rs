@@ -73,6 +73,10 @@ pub struct ServerConfig {
     pub bambu_write_temperature_enabled: bool,
     /// Whether those machines may hold and stop a print (never start one). Off by default.
     pub bambu_write_print_enabled: bool,
+    /// Whether a phone may send a program file to a CNC machine, always held (`src/phone_files.rs`). Off by default.
+    pub phone_files_cnc_enabled: bool,
+    /// The same for a laser machine. Off by default.
+    pub phone_files_laser_enabled: bool,
     /// The hottest the nozzle may be asked by those machines, in degrees (1 to 300). A machine can ask for less, never for more.
     pub bambu_write_nozzle_max_c: u64,
     /// The hottest the bed may be asked, in degrees (1 to 100).
@@ -343,6 +347,8 @@ impl Default for ServerConfig {
             bambu_write_light_fan_enabled: false,
             bambu_write_temperature_enabled: false,
             bambu_write_print_enabled: false,
+            phone_files_cnc_enabled: false,
+            phone_files_laser_enabled: false,
             bambu_write_nozzle_max_c: 300,
             bambu_write_bed_max_c: 100,
             bambu_write_heat_max_s: 1800,
@@ -739,6 +745,12 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
             }
             "bambu_write_print_enabled" => {
                 c.bambu_write_print_enabled = flag(&key, value).map_err(at)?
+            }
+            "phone_files_cnc_enabled" => {
+                c.phone_files_cnc_enabled = flag(&key, value).map_err(at)?
+            }
+            "phone_files_laser_enabled" => {
+                c.phone_files_laser_enabled = flag(&key, value).map_err(at)?
             }
             "bambu_write_nozzle_max_c" => {
                 c.bambu_write_nozzle_max_c = number(&key, value, 1, 300).map_err(at)?

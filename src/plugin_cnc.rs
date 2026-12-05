@@ -98,6 +98,22 @@ impl MachinePlugin for CncPlugin {
         }
     }
 
+    fn phone_file_ready(&self, st: &Arc<AppState>, machine: &str) -> bool {
+        // without the three travels the moves of a file cannot be checked
+        Self::config(st, machine)
+            .is_ok_and(|c| c.reject_out_of_travel && c.travel.iter().all(Option::is_some))
+    }
+
+    fn phone_file_check(
+        &self,
+        _st: &Arc<AppState>,
+        _machine: &str,
+        _text: &str,
+    ) -> PluginResult<()> {
+        // travel, spindle and the reading of each line are the checks of every job, made when it is prepared
+        Ok(())
+    }
+
     fn prepare(
         &self,
         st: &Arc<AppState>,

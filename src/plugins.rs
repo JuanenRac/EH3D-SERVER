@@ -238,6 +238,23 @@ pub trait MachinePlugin: Send + Sync {
         false
     }
 
+    /// Whether the machine is set so that a program file from a phone can be checked against it. `false` for every kind that takes none.
+    fn phone_file_ready(&self, _st: &Arc<AppState>, _machine: &str) -> bool {
+        false
+    }
+
+    /// The checks of a program file from a phone that are stricter than the ones of every job of the machine.
+    fn phone_file_check(
+        &self,
+        _st: &Arc<AppState>,
+        _machine: &str,
+        _text: &str,
+    ) -> PluginResult<()> {
+        Err(PluginError::NotSupported(
+            "the machine takes no file from a phone",
+        ))
+    }
+
     /// Checks a request and makes a job ready for `machine`; nothing moves.
     fn prepare(
         &self,

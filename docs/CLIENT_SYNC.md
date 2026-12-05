@@ -126,6 +126,10 @@ the whole set of overrides of a job (`on_excess`, `max_overrides`), each with it
 * only hardens the limits: `max_overrides` is lowered, never raised past 1000, `on_excess` is `reject` unless `limits.on_excess` of the list says `clamp` too;
 * sends the same `overrides` (with `on_excess`, `max_overrides` and `digest`) in the vector request of the job, which applies them when it is prepared and answers `view.objects` (`applied`, `skipped`, `notes`); the check route itself applies nothing (`applied: false`, `forwarded: false`). A job whose overrides break a rule, or whose `digest` is another, is refused with `422 bad_objects`.
 
+### What the clients take from the program files of a phone for CNC and laser
+
+Two switches are new in the contract, `phone_files_cnc_enabled` and `phone_files_laser_enabled` (security page, off by default), and three codes: `phone_file_off`, `phone_file_refused` and `phone_start_refused`. A client shows the switches with the others. A phone offers the file only for a machine whose entry in `GET /work/machines` says `phone_file: true`, sends it with `POST /work/machines/{id}/phone-file` and offers no way to authorize, start or resume a job that says `from_phone: true`; holding and cancelling stay.
+
 ### What the clients take from the machines that read a Bambu Lab printer
 
 Three keys are new in the contract: `bambu_read_enabled` (a switch of the security page, `write.via = "policy"`, off by default, `risk: exposure`), `bambu_read_min_interval_s` (`write.via = "api"`, `mode: any`, 5 to 3600: an administrator sets it from a client, never under 5) and `bambu_read_max_message_kb` (`write.mode = tighten_only`, `stricter: lower`); they are in the group `printer_status`. A client copies the new `docs/settings-contract.json` and `docs/error-codes.json` (four new codes: `bambu_off`, `bambu_read_only`, `bambu_network_pending` and `bambu_source`, each with its sentence in the eight languages), regenerates its client of `docs/openapi.json` (one new route, `GET /work/machines/{id}/state`, and the plugin `bambu`) and then:

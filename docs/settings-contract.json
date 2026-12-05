@@ -4629,6 +4629,110 @@
       }
     },
     {
+      "key": "phone_files_cnc_enabled",
+      "group": "machines",
+      "type": "boolean",
+      "default": false,
+      "apply": "now",
+      "write": {
+        "via": "policy",
+        "method": "PUT",
+        "path": "/api/v1/auth/policy",
+        "body": {
+          "key": "phone_files_cnc_enabled",
+          "value": "<value>",
+          "confirm_weak": "<true when the new value is looser than recommended>"
+        }
+      },
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": true,
+      "secret": false,
+      "risk": "exposure",
+      "label": {
+        "en": "CNC files from a phone",
+        "es": "Archivos de CNC desde el móvil",
+        "de": "CNC-Dateien vom Telefon",
+        "fr": "Fichiers CNC depuis le téléphone",
+        "it": "File CNC dal telefono",
+        "ja": "スマートフォンからの CNC ファイル",
+        "zh": "从手机发送数控文件",
+        "pt": "Ficheiros de CNC a partir do telemóvel"
+      },
+      "help": {
+        "en": "A phone may send a program file to a CNC machine with its three travels set. The server checks it and keeps it held; it is started only at Studio or at a panel, never from a phone.",
+        "es": "Un móvil puede enviar un programa a una máquina CNC con sus tres recorridos puestos. El servidor lo comprueba y lo deja retenido; solo se arranca desde Studio o un panel, nunca desde el móvil.",
+        "de": "Ein Telefon darf ein Programm an eine CNC-Maschine mit allen drei Verfahrwegen senden. Der Server prüft es und hält es zurück; gestartet wird nur in Studio oder an einem Bedienfeld, nie vom Telefon.",
+        "fr": "Un téléphone peut envoyer un programme à une machine CNC dont les trois courses sont réglées. Le serveur le vérifie et le retient ; il ne se lance que depuis Studio ou un pupitre, jamais depuis le téléphone.",
+        "it": "Un telefono può inviare un programma a una macchina CNC con le tre corse impostate. Il server lo controlla e lo tiene trattenuto; si avvia solo da Studio o da un pannello, mai dal telefono.",
+        "ja": "3 軸のストロークが設定された CNC マシンに、スマートフォンからプログラムを送れます。サーバーが検査して保留します。開始は Studio かパネルからのみで、スマートフォンからはできません。",
+        "zh": "手机可向已设置三轴行程的数控机床发送程序。服务器检查后将其保留；只能在 Studio 或面板上启动，绝不能从手机启动。",
+        "pt": "Um telemóvel pode enviar um programa para uma máquina CNC com os três cursos definidos. O servidor verifica-o e deixa-o retido; só se arranca no Studio ou num painel, nunca no telemóvel."
+      },
+      "warning": {
+        "en": "Takes effect at once. Turning it on makes the server, or a feature of it, reachable from outside or lets it run a program.",
+        "es": "Se aplica al instante. Activarlo hace accesible el servidor, o una función suya, desde fuera o le permite ejecutar un programa.",
+        "de": "Wirkt sofort. Aktiviert, ist der Server oder eine Funktion von außen erreichbar oder führt ein Programm aus.",
+        "fr": "Prend effet immédiatement. Activé, il rend le serveur, ou une fonction, joignable de l'extérieur ou lui fait exécuter un programme.",
+        "it": "Ha effetto subito. Attivandolo il server, o una sua funzione, diventa raggiungibile dall'esterno o può eseguire un programma.",
+        "ja": "すぐに反映されます。有効にすると、サーバーまたはその機能が外部から到達可能になるか、プログラムを実行します。",
+        "zh": "立即生效。开启后，服务器或其某项功能可从外部访问，或会运行外部程序。",
+        "pt": "Aplica-se de imediato. Ativado, torna o servidor, ou uma função dele, acessível a partir do exterior ou deixa-o executar um programa."
+      }
+    },
+    {
+      "key": "phone_files_laser_enabled",
+      "group": "machines",
+      "type": "boolean",
+      "default": false,
+      "apply": "now",
+      "write": {
+        "via": "policy",
+        "method": "PUT",
+        "path": "/api/v1/auth/policy",
+        "body": {
+          "key": "phone_files_laser_enabled",
+          "value": "<value>",
+          "confirm_weak": "<true when the new value is looser than recommended>"
+        }
+      },
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": true,
+      "secret": false,
+      "risk": "exposure",
+      "label": {
+        "en": "Laser files from a phone",
+        "es": "Archivos de láser desde el móvil",
+        "de": "Laserdateien vom Telefon",
+        "fr": "Fichiers laser depuis le téléphone",
+        "it": "File laser dal telefono",
+        "ja": "スマートフォンからのレーザーファイル",
+        "zh": "从手机发送激光文件",
+        "pt": "Ficheiros de laser a partir do telemóvel"
+      },
+      "help": {
+        "en": "A phone may send a program file to a laser machine. The server checks it and keeps it held; it is started only at Studio or at a panel, never from a phone.",
+        "es": "Un móvil puede enviar un programa a una máquina láser. El servidor lo comprueba y lo deja retenido; solo se arranca desde Studio o un panel, nunca desde el móvil.",
+        "de": "Ein Telefon darf ein Programm an eine Lasermaschine senden. Der Server prüft es und hält es zurück; gestartet wird nur in Studio oder an einem Bedienfeld, nie vom Telefon.",
+        "fr": "Un téléphone peut envoyer un programme à une machine laser. Le serveur le vérifie et le retient ; il ne se lance que depuis Studio ou un pupitre, jamais depuis le téléphone.",
+        "it": "Un telefono può inviare un programma a una macchina laser. Il server lo controlla e lo tiene trattenuto; si avvia solo da Studio o da un pannello, mai dal telefono.",
+        "ja": "レーザーマシンにスマートフォンからプログラムを送れます。サーバーが検査して保留します。開始は Studio かパネルからのみで、スマートフォンからはできません。",
+        "zh": "手机可向激光机发送程序。服务器检查后将其保留；只能在 Studio 或面板上启动，绝不能从手机启动。",
+        "pt": "Um telemóvel pode enviar um programa para uma máquina laser. O servidor verifica-o e deixa-o retido; só se arranca no Studio ou num painel, nunca no telemóvel."
+      },
+      "warning": {
+        "en": "Takes effect at once. Turning it on makes the server, or a feature of it, reachable from outside or lets it run a program.",
+        "es": "Se aplica al instante. Activarlo hace accesible el servidor, o una función suya, desde fuera o le permite ejecutar un programa.",
+        "de": "Wirkt sofort. Aktiviert, ist der Server oder eine Funktion von außen erreichbar oder führt ein Programm aus.",
+        "fr": "Prend effet immédiatement. Activé, il rend le serveur, ou une fonction, joignable de l'extérieur ou lui fait exécuter un programme.",
+        "it": "Ha effetto subito. Attivandolo il server, o una sua funzione, diventa raggiungibile dall'esterno o può eseguire un programma.",
+        "ja": "すぐに反映されます。有効にすると、サーバーまたはその機能が外部から到達可能になるか、プログラムを実行します。",
+        "zh": "立即生效。开启后，服务器或其某项功能可从外部访问，或会运行外部程序。",
+        "pt": "Aplica-se de imediato. Ativado, torna o servidor, ou uma função dele, acessível a partir do exterior ou deixa-o executar um programa."
+      }
+    },
+    {
       "key": "work_require_authorization",
       "group": "machines",
       "type": "boolean",
