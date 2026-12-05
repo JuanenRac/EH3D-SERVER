@@ -97,6 +97,15 @@ impl MachinePlugin for LaserPlugin {
         }
     }
 
+    fn phone_file_ready(&self, st: &Arc<AppState>, machine: &str) -> bool {
+        Self::config(st, machine).is_ok()
+    }
+
+    fn phone_file_check(&self, st: &Arc<AppState>, machine: &str, text: &str) -> PluginResult<()> {
+        let cfg = Self::config(st, machine)?;
+        self.engine.check_unclamped(machine, &cfg, text)
+    }
+
     fn prepare(
         &self,
         st: &Arc<AppState>,

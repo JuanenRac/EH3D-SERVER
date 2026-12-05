@@ -180,6 +180,7 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/work/machines/:id/laser/release` | POST | admin + `machines:manage` | Release the latch of an emergency stop of a laser machine |
 | `/api/v1/work/machines/:id/laser/test-fire` | POST | operator + `jobs:start` | Fire a laser machine for a moment, to focus |
 | `/api/v1/work/machines/:id/layer` | GET | viewer + `machines:view` | The layer a 3D printer is at |
+| `/api/v1/work/machines/:id/phone-file` | POST | operator + `jobs:prepare` | Queue a program file of a phone for a CNC or laser machine, held |
 | `/api/v1/work/machines/:id/position` | GET | viewer + `machines:view` | Where a CNC machine is |
 | `/api/v1/work/machines/:id/release` | POST | admin + `machines:manage` | Release the latch of an emergency stop of a CNC machine or a 3D printer |
 | `/api/v1/work/machines/:id/state` | GET | viewer + `machines:view` | The state of a Bambu Lab printer |

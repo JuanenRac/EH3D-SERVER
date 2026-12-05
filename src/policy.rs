@@ -46,6 +46,9 @@ pub struct Hot {
     pub bambu_write_light_fan_enabled: bool,
     pub bambu_write_temperature_enabled: bool,
     pub bambu_write_print_enabled: bool,
+    /// Whether a phone may send a program file to a CNC or a laser machine, always held.
+    pub phone_files_cnc_enabled: bool,
+    pub phone_files_laser_enabled: bool,
     /// Whether notices are sent to phones. Read for each notice.
     pub push_enabled: bool,
     /// Whether the logins are kept on the disk (only the hash of each token, the user, the role, the application and the expiry) so that they outlive a restart.
@@ -78,6 +81,8 @@ pub const KEYS: &[&str] = &[
     "bambu_write_light_fan_enabled",
     "bambu_write_temperature_enabled",
     "bambu_write_print_enabled",
+    "phone_files_cnc_enabled",
+    "phone_files_laser_enabled",
     "push_enabled",
     "persist_sessions",
     "login_ip_limit",
@@ -141,6 +146,8 @@ impl Hot {
             bambu_write_light_fan_enabled: c.bambu_write_light_fan_enabled,
             bambu_write_temperature_enabled: c.bambu_write_temperature_enabled,
             bambu_write_print_enabled: c.bambu_write_print_enabled,
+            phone_files_cnc_enabled: c.phone_files_cnc_enabled,
+            phone_files_laser_enabled: c.phone_files_laser_enabled,
             push_enabled: c.push_enabled,
             persist_sessions: c.persist_sessions,
             login_ip_limit: c.login_ip_limit,
@@ -173,6 +180,8 @@ impl Hot {
             "bambu_write_light_fan_enabled" => json!(self.bambu_write_light_fan_enabled),
             "bambu_write_temperature_enabled" => json!(self.bambu_write_temperature_enabled),
             "bambu_write_print_enabled" => json!(self.bambu_write_print_enabled),
+            "phone_files_cnc_enabled" => json!(self.phone_files_cnc_enabled),
+            "phone_files_laser_enabled" => json!(self.phone_files_laser_enabled),
             "push_enabled" => json!(self.push_enabled),
             "persist_sessions" => json!(self.persist_sessions),
             "login_ip_limit" => json!(self.login_ip_limit),
@@ -206,6 +215,8 @@ impl Hot {
             "bambu_write_light_fan_enabled" => !self.bambu_write_light_fan_enabled,
             "bambu_write_temperature_enabled" => !self.bambu_write_temperature_enabled,
             "bambu_write_print_enabled" => !self.bambu_write_print_enabled,
+            "phone_files_cnc_enabled" => !self.phone_files_cnc_enabled,
+            "phone_files_laser_enabled" => !self.phone_files_laser_enabled,
             "push_enabled" => !self.push_enabled,
             "persist_sessions" => !self.persist_sessions,
             "login_ip_limit" => self.login_ip_limit > 0,
@@ -243,6 +254,8 @@ impl Hot {
                 self.bambu_write_temperature_enabled = flag(value, key)?
             }
             "bambu_write_print_enabled" => self.bambu_write_print_enabled = flag(value, key)?,
+            "phone_files_cnc_enabled" => self.phone_files_cnc_enabled = flag(value, key)?,
+            "phone_files_laser_enabled" => self.phone_files_laser_enabled = flag(value, key)?,
             "push_enabled" => self.push_enabled = flag(value, key)?,
             "persist_sessions" => self.persist_sessions = flag(value, key)?,
             "login_ip_limit" => self.login_ip_limit = whole(value, key, 0, 1_000)? as u32,

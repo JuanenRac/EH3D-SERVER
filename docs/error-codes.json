@@ -570,6 +570,21 @@
     "status": 422
   },
   {
+    "code": "phone_file_off",
+    "description": "A program file from a phone is not taken for this machine: the switch of its kind is off, the kind is not CNC or laser, the machine can start its queue by itself, or a CNC machine has not its three travels set and refused.",
+    "status": 409
+  },
+  {
+    "code": "phone_file_refused",
+    "description": "A program file from a phone is refused: its name, its size or something it holds is not on the short list a phone may send.",
+    "status": 422
+  },
+  {
+    "code": "phone_start_refused",
+    "description": "A phone makes no CNC or laser job except as a held file, and a job that came from a phone is authorized, started or resumed only by a person at Studio or at a panel.",
+    "status": 403
+  },
+  {
     "code": "plugin_failed",
     "description": "The plugin or the machine behind it failed while doing this.",
     "status": 502

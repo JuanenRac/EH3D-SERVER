@@ -24,6 +24,7 @@ use crate::auth::{Identity, Role};
 use crate::feed::{ClientGuard, FeedEvent, Filter};
 use crate::jobs::now;
 use crate::machines::valid_id;
+use crate::phone_files::{Kind, PHONE_APPS, START_APPS};
 use crate::plugins::PluginError;
 use crate::state::AppState;
 use crate::sync::Locked;
@@ -64,6 +65,10 @@ pub fn routes() -> Router<Shared> {
             post(op_laser_objects_check),
         )
         .route("/api/v1/work/machines/:id/state", get(op_state))
+        .route(
+            "/api/v1/work/machines/:id/phone-file",
+            post(create_phone_file),
+        )
         .route(
             "/api/v1/work/machines/:id/bambu/light",
             post(op_bambu_light),
@@ -592,6 +597,7 @@ async fn create_job(
         Some(_) => return Err(bad_app()),
         None => s.auth.locked().app_of(&token).unwrap_or_default(),
     };
+    refuse_phone_generic(&s, &token, &b.machine).await?;
     let state = s.clone();
     let (machine, name, request, by) = (b.machine, b.name, b.request, who.clone());
     let hold = b.hold;
@@ -603,6 +609,101 @@ async fn create_job(
     crate::api::note(
         &s,
         "work_job_create",
+        &who,
+        &[("job", &created.id), ("machine", &created.machine)],
+    );
+    Ok((StatusCode::CREATED, Json(job_view(&s, &created, true))))
+}
+
+// ---- program files from a phone (src/phone_files.rs) ------------------------------------------------------------------------------------
+
+/// A login of a phone makes no job of a CNC or a laser machine through the generic route: its files go through `phone-file`, which keeps them held.
+async fn refuse_phone_generic(s: &Shared, token: &str, machine: &str) -> Result<(), ApiError> {
+    let from = s.auth.locked().app_of(token).unwrap_or_default();
+    if !PHONE_APPS.contains(&from.as_str()) {
+        return Ok(());
+    }
+    let (state, wanted) = (s.clone(), machine.to_string());
+    let kind = run(move || Ok(state.work_find(&wanted).and_then(|p| Kind::of(p.kind())))).await?;
+    if kind.is_some() {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "phone_start_refused",
+            "a phone sends a CNC or laser program with POST /api/v1/work/machines/{id}/phone-file",
+        ));
+    }
+    Ok(())
+}
+
+/// A job that came from a phone is authorized, started or resumed only by a person logged in with an application of `START_APPS`.
+fn refuse_phone_release(s: &Shared, who: &Identity, token: &str, id: &str) -> Result<(), ApiError> {
+    let from_phone = s.work.jobs.locked().get(id).is_some_and(|j| j.from_phone);
+    if !from_phone {
+        return Ok(());
+    }
+    let from = s.auth.locked().app_of(token).unwrap_or_default();
+    if !who.is_token && START_APPS.contains(&from.as_str()) {
+        return Ok(());
+    }
+    Err(ApiError::new(
+        StatusCode::FORBIDDEN,
+        "phone_start_refused",
+        "the job came from a phone: a person starts it at Studio or at a panel",
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PhoneFile {
+    name: String,
+    text: String,
+}
+
+/// Queues a program file chosen on a phone for a CNC or a laser machine: checked, held and marked as from a phone. Nothing is started and the body cannot ask for it.
+async fn create_phone_file(
+    State(s): State<Shared>,
+    Authed(who, token): Authed,
+    Path(machine): Path<String>,
+    ApiJson(b): ApiJson<PhoneFile>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    crate::api::need(&who, Role::Operator)?;
+    crate::api::need_scope(&who, "jobs:prepare")?;
+    let app = s.auth.locked().app_of(&token).unwrap_or_default();
+    let (state, wanted) = (s.clone(), machine.clone());
+    let plugin = run(move || {
+        state
+            .work_find(&wanted)
+            .ok_or(Fail::Work(WError::UnknownMachine))
+    })
+    .await?;
+    let off = || {
+        ApiError::new(
+            StatusCode::CONFLICT,
+            "phone_file_off",
+            "the machine takes no file from a phone now",
+        )
+    };
+    let kind = Kind::of(plugin.kind()).ok_or_else(off)?;
+    if !s.phone_file_open(plugin.as_ref(), &machine) {
+        return Err(off());
+    }
+    let (state, by, from) = (s.clone(), who.clone(), app);
+    let PhoneFile { name, text } = b;
+    let target = machine.clone();
+    let created = run(move || {
+        if let Err(why) = crate::phone_files::check(kind, &name, &text) {
+            return Ok(Err(why));
+        }
+        plugin.phone_file_check(&state, &target, &text)?;
+        state
+            .work_create_phone(&by, &target, &name, &from, &text)
+            .map(Ok)
+    })
+    .await?
+    .map_err(|why| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "phone_file_refused", why))?;
+    crate::api::note(
+        &s,
+        "work_job_phone_file",
         &who,
         &[("job", &created.id), ("machine", &created.machine)],
     );
@@ -915,12 +1016,13 @@ fn named_hash(body: &axum::body::Bytes) -> Result<Option<String>, ApiError> {
 
 async fn authorize_job(
     State(s): State<Shared>,
-    Authed(who, _): Authed,
+    Authed(who, token): Authed,
     Path(id): Path<String>,
     body: axum::body::Bytes,
 ) -> ApiResult {
     crate::api::need(&who, Role::Operator)?;
     crate::api::need_scope(&who, "jobs:authorize")?;
+    refuse_phone_release(&s, &who, &token, &id)?;
     let hash = named_hash(&body)?.ok_or_else(|| {
         ApiError::new(
             StatusCode::BAD_REQUEST,
@@ -942,12 +1044,13 @@ async fn authorize_job(
 
 async fn start_job(
     State(s): State<Shared>,
-    Authed(who, _): Authed,
+    Authed(who, token): Authed,
     Path(id): Path<String>,
     body: axum::body::Bytes,
 ) -> ApiResult {
     crate::api::need(&who, Role::Operator)?;
     crate::api::need_scope(&who, "jobs:start")?;
+    refuse_phone_release(&s, &who, &token, &id)?;
     let hash = named_hash(&body)?;
     let state = s.clone();
     let (wanted, by) = (id.clone(), who.clone());
@@ -972,11 +1075,12 @@ async fn pause_job(
 
 async fn resume_job(
     State(s): State<Shared>,
-    Authed(who, _): Authed,
+    Authed(who, token): Authed,
     Path(id): Path<String>,
 ) -> ApiResult {
     crate::api::need(&who, Role::Operator)?;
     crate::api::need_scope(&who, "jobs:start")?;
+    refuse_phone_release(&s, &who, &token, &id)?;
     let state = s.clone();
     let (wanted, by) = (id.clone(), who.clone());
     let job = run(move || state.work_resume(&wanted, &by)).await?;

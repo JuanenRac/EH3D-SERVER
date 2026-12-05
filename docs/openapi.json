@@ -13167,6 +13167,7 @@
           "no_work",
           "out_of_travel",
           "outside_course",
+          "phone_start_refused",
           "plugin_failed",
           "pnp_feeder_short",
           "printer_disconnected",
@@ -13240,7 +13241,7 @@
             }
           },
           "403": {
-            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "description": "Refused with `forbidden`, `forbidden_scope`, `phone_start_refused`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13811,6 +13812,7 @@
           "forbidden",
           "forbidden_scope",
           "not_ready",
+          "phone_start_refused",
           "plugin_failed",
           "stale_authorization",
           "storage",
@@ -13881,7 +13883,7 @@
             }
           },
           "403": {
-            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "description": "Refused with `forbidden`, `forbidden_scope`, `phone_start_refused`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13977,6 +13979,7 @@
           "machine_alarm",
           "machine_busy",
           "not_ready",
+          "phone_start_refused",
           "plugin_failed",
           "pnp_feeder_short",
           "pnp_node_not_ready",
@@ -14049,7 +14052,7 @@
             }
           },
           "403": {
-            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "description": "Refused with `forbidden`, `forbidden_scope`, `phone_start_refused`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14264,6 +14267,7 @@
           "forbidden_scope",
           "not_in_state",
           "not_supported",
+          "phone_start_refused",
           "plugin_failed",
           "unauthorized",
           "unknown_job"
@@ -14305,7 +14309,7 @@
             }
           },
           "403": {
-            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "description": "Refused with `forbidden`, `forbidden_scope`, `phone_start_refused`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15606,6 +15610,176 @@
                 },
                 "example": {
                   "error": "not_supported",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/work/machines/{id}/phone-file": {
+      "post": {
+        "operationId": "post_work_machines_id_phone_file",
+        "tags": [
+          "work"
+        ],
+        "summary": "Queue a program file of a phone for a CNC or laser machine, held",
+        "description": "Off by default (`phone_files_cnc_enabled`, `phone_files_laser_enabled`). The server takes only the G-code words of a short list, then runs the checks of every job. The job is always held and marked `from_phone`: nothing starts it, and `authorize`, `start` and `resume` answer `403 phone_start_refused` to every login but a person of `studio`, `hmi`, `phoenix-cnc` or `phoenix-laser`. Simulator only. Role operator or higher. Scope `jobs:prepare` if the token is limited by scopes.",
+        "x-role": "operator",
+        "x-scope": "jobs:prepare",
+        "x-error-codes": [
+          "air_assist_off",
+          "bad_gcode",
+          "bad_request",
+          "enclosure_open",
+          "focus_not_checked",
+          "forbidden",
+          "forbidden_scope",
+          "laser_estop_latched",
+          "laser_feed_limit",
+          "laser_power_limit",
+          "machine_alarm",
+          "no_work",
+          "out_of_travel",
+          "outside_course",
+          "phone_file_off",
+          "phone_file_refused",
+          "queue_full",
+          "spindle_limit",
+          "too_big",
+          "unauthorized",
+          "unknown_machine"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPhoneFile"
+              },
+              "example": {
+                "name": "part.nc",
+                "text": "G21\nG0 X1\n"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkJob"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused with `bad_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused with `unknown_machine`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unknown_machine",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `air_assist_off`, `enclosure_open`, `focus_not_checked`, `laser_estop_latched`, `machine_alarm`, `phone_file_off`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "air_assist_off",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused with `bad_gcode`, `laser_feed_limit`, `laser_power_limit`, `no_work`, `out_of_travel`, `outside_course`, `phone_file_refused`, `spindle_limit`, `too_big`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_gcode",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Refused with `queue_full`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "queue_full",
                   "detail": ""
                 }
               }
@@ -23540,6 +23714,10 @@
             "type": "object",
             "additionalProperties": true
           },
+          "phone_file": {
+            "type": "boolean",
+            "description": "Only when true: the machine takes a program file from a phone now (`POST /work/machines/{id}/phone-file`)."
+          },
           "detail": {
             "type": "object",
             "additionalProperties": true,
@@ -23659,11 +23837,34 @@
           "app": {
             "type": "string",
             "description": "The application that asks; the default is the one of the login."
+          },
+          "hold": {
+            "type": "boolean",
+            "description": "The queue never starts the job by itself."
           }
         },
         "required": [
           "machine",
           "request"
+        ],
+        "additionalProperties": false
+      },
+      "NewPhoneFile": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name of the file, with its extension (.nc, .ngc, .gcode, .gc; .tap for CNC).",
+            "maxLength": 80
+          },
+          "text": {
+            "type": "string",
+            "description": "The program, plain G-code."
+          }
+        },
+        "required": [
+          "name",
+          "text"
         ],
         "additionalProperties": false
       },
@@ -23785,6 +23986,14 @@
             "type": "integer",
             "minimum": 0,
             "description": "The place among the queued jobs of its machine (1 is the next); 0 when it is not queued."
+          },
+          "held": {
+            "type": "boolean",
+            "description": "Only when true: the queue never starts the job by itself."
+          },
+          "from_phone": {
+            "type": "boolean",
+            "description": "Only when true: made from a program file of a phone; authorized, started or resumed only at Studio or at a panel."
           },
           "toolpath_sha256": {
             "type": "string",

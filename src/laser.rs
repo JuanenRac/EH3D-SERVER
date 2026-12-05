@@ -1489,6 +1489,26 @@ impl LaserEngine {
         Ok(Prepared { native_id, view })
     }
 
+    /// Reads a program as a job would, but refuses power over the limit also on a machine set to `clamp`: a file from a phone is never changed to fit.
+    pub fn check_unclamped(
+        &self,
+        machine: &str,
+        cfg: &LaserConfig,
+        text: &str,
+    ) -> PluginResult<()> {
+        let start = self
+            .now
+            .locked()
+            .get(machine)
+            .map_or((0.0, 0.0), |m| (m.x, m.y));
+        let limits = Limits {
+            clamp: false,
+            ..Limits::of(cfg)
+        };
+        analyze(text, &limits, start, 100.0)?;
+        Ok(())
+    }
+
     pub fn start(&self, machine: &str, native_id: &str) -> PluginResult<()> {
         let mut jobs = self.jobs.locked();
         if jobs

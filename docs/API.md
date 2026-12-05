@@ -339,6 +339,8 @@ A scope the token lacks answers `403 forbidden_scope`; a role that is too low st
 
 **The generic work of the machines** (plugins, a queue of jobs with history for any kind of machine, the stream of events and the notifications) is under `/api/v1/work`, `/api/v1/plugins`, `/api/v1/events/stream` and `/api/v1/notifications`; see `docs/MACHINE_PLUGINS.md`. The websocket below is not changed.
 
+**A program file from a phone (CNC and laser):** `POST /api/v1/work/machines/{id}/phone-file`, off by default, always held (`docs/MACHINE_PLUGINS.md`). Its codes are `409 phone_file_off`, `422 phone_file_refused` and `403 phone_start_refused`.
+
 **A job that only a person starts:** `POST /api/v1/work/jobs` takes `"hold": true`. The request is checked as always; the job waits in the queue with `held: true` and the automatic queue of a machine never takes it.
 
 **The shared catalogs** (materials, tools, machine profiles, footprints, symbols, components) are read by every application under `/api/v1/catalogs` and written by an administrator; see `docs/CATALOGS.md`.
@@ -475,6 +477,9 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `out_of_travel` | 422 | A move of the program or of a jog goes outside the travel of the machine (the machine's switch is on reject). |
 | `outside_course` | 422 | The work goes past the course of an axis (the machine's switch is on reject). |
 | `paths_changed` | 422 | The paths of a ready routing job are not the ones it showed (the tuning of the machine changed since it was made): the job now shows the new ones and starts when asked again. |
+| `phone_file_off` | 409 | A program file from a phone is not taken for this machine now. |
+| `phone_file_refused` | 422 | A program file from a phone is refused: its name, its size or something it holds. |
+| `phone_start_refused` | 403 | A phone makes no CNC or laser job except as a held file, and a job that came from a phone is not authorized, started or resumed from one. |
 | `plugin_failed` | 502 | The plugin or the machine behind it failed while doing this. |
 | `pnp_feeder_short` | 409 | A part of the placement job is in no feeder of the pick-and-place machine, or the feeders hold fewer than the job needs while the machine requires the stock. |
 | `pnp_node_disabled` | 409 | The node of the pick-and-place machine is switched off, so it is not asked. |
