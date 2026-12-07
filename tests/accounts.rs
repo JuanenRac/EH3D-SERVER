@@ -72,7 +72,7 @@ async fn a_limited_token_never_touches_an_administrator_nor_makes_one() {
 
 #[tokio::test]
 async fn a_limited_token_gives_only_roles_it_covers() {
-    let s = server("accounts-roles");
+    let s = server_with("accounts-roles", |c| c.token_default_days = 0);
     let boss = admin(&s).await;
     add_user(&s, &boss, "oper1", "operator").await;
     add_user(&s, &boss, "view1", "viewer").await;
@@ -137,7 +137,7 @@ async fn expiry(s: &Server, boss: &str, id: &str) -> Option<u64> {
 
 #[tokio::test]
 async fn what_a_token_that_expires_makes_does_not_outlive_it() {
-    let s = server("accounts-expiry");
+    let s = server_with("accounts-expiry", |c| c.token_default_days = 0);
     let boss = admin(&s).await;
     let (forever_id, _) = make_token(&s, &boss, json!({"name": "forever", "role": "admin"})).await;
     let (parent_id, parent) = make_token(
@@ -176,7 +176,7 @@ async fn what_a_token_that_expires_makes_does_not_outlive_it() {
 
 #[tokio::test]
 async fn the_key_of_a_machine_is_not_made_with_more_than_the_caller_has() {
-    let s = server("accounts-compat");
+    let s = server_with("accounts-compat", |c| c.token_default_days = 0);
     let boss = admin(&s).await;
     let machine =
         json!({"id": "p1", "name": "p1", "plugin": "printer3d", "settings": {"compat": "both"}});
@@ -211,7 +211,7 @@ async fn the_key_of_a_machine_is_not_made_with_more_than_the_caller_has() {
 
 #[tokio::test]
 async fn a_token_that_expires_opens_no_account() {
-    let s = server("accounts-short");
+    let s = server_with("accounts-short", |c| c.token_default_days = 0);
     let boss = admin(&s).await;
     add_user(&s, &boss, "oper1", "operator").await;
     add_user(&s, &boss, "view1", "viewer").await;

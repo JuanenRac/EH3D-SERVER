@@ -97,6 +97,8 @@ pub struct AppState {
     pub inspections: Mutex<HashMap<String, serde_json::Value>>,
     /// The tickets that open the camera and the websocket without the token in the address.
     pub tickets: Mutex<crate::tickets::Tickets>,
+    /// The hold-to-run buttons of the phones (a jog or a test fire from a phone).
+    pub holds: Mutex<crate::phone_files::Holds>,
     /// What happens, as lines of the audit (who did what).
     pub audit: crate::audit::Audit,
     /// The line at the start and at the end of every job, for the diagnosis of a failure afterwards.
@@ -291,6 +293,7 @@ impl AppState {
             updates,
             inspections: Mutex::new(HashMap::new()),
             tickets: Mutex::new(crate::tickets::Tickets::default()),
+            holds: Mutex::new(crate::phone_files::Holds::default()),
             audit,
             job_log,
             policy,

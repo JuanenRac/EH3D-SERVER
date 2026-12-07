@@ -45,6 +45,9 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/auth/session` | GET | any login or token | The claims of the login |
 | `/api/v1/auth/sessions` | GET | any login or token | List the open logins of the caller |
 | `/api/v1/auth/sessions/:id` | DELETE | a person | Close one login |
+| `/api/v1/auth/stations` | GET | admin + `admin:tokens` | List the registered stations |
+| `/api/v1/auth/stations` | POST | admin + `admin:tokens` | Register a station |
+| `/api/v1/auth/stations/:id` | DELETE | admin + `admin:tokens` | Remove a station |
 | `/api/v1/blobs/:sha` | HEAD | viewer + `artifacts:read` | Ask whether the caller can see bytes with this hash |
 | `/api/v1/catalogs` | GET | viewer + `catalog:read` | List the catalogs |
 | `/api/v1/catalogs/:catalog` | GET | viewer + `catalog:read` | Search a catalog |
@@ -87,7 +90,7 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/machines/:id/preview` | POST | operator + `jobs:prepare` | Plan a job and show its view, creating nothing |
 | `/api/v1/machines/:id/spindle` | GET | viewer + `machines:view` | Read the spindle and its limits |
 | `/api/v1/machines/:id/spindle` | PUT | admin + `machines:manage` | Set the spindle, its switch and its limits |
-| `/api/v1/machines/:id/stop` | POST | operator + `jobs:cancel` | Stop the machine now |
+| `/api/v1/machines/:id/stop` | POST | any login or token | Stop the machine now |
 | `/api/v1/notifications` | GET | viewer + `machines:view` | List the notifications of the caller |
 | `/api/v1/notifications/read` | POST | viewer + `machines:view` | Mark notifications as read |
 | `/api/v1/openapi.json` | GET | viewer | The contract of the interface this server has |
@@ -174,7 +177,11 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/work/machines/:id/emergency-stop` | POST | operator + `jobs:cancel` | Stop a CNC machine or a 3D printer at once and latch it |
 | `/api/v1/work/machines/:id/feeders` | GET | viewer + `machines:view` | The feeders of a pick-and-place machine |
 | `/api/v1/work/machines/:id/feeders` | PUT | operator + `jobs:prepare` | Declare, refill or empty a feeder at once |
+| `/api/v1/work/machines/:id/hold` | POST | operator + `jobs:start` | Take a hold-to-run button of a machine, after a confirmation apart |
+| `/api/v1/work/machines/:id/hold/:hold` | DELETE | any login or token | Let a hold-to-run go |
+| `/api/v1/work/machines/:id/hold/:hold/beat` | POST | any login or token | Keep a hold-to-run alive while the finger is on the button |
 | `/api/v1/work/machines/:id/jog` | POST | operator + `jobs:start` | Jog a CNC machine |
+| `/api/v1/work/machines/:id/laser/inputs` | POST | admin + `machines:manage` | Report the inputs of the enclosure, the air assist and the focus of a laser machine |
 | `/api/v1/work/machines/:id/laser/objects` | POST | operator + `jobs:prepare` | List the objects of a vector job of a laser machine |
 | `/api/v1/work/machines/:id/laser/objects/check` | POST | operator + `jobs:prepare` | Check the settings of single objects of a vector job of a laser machine |
 | `/api/v1/work/machines/:id/laser/release` | POST | admin + `machines:manage` | Release the latch of an emergency stop of a laser machine |

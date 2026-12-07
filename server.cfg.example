@@ -156,7 +156,7 @@ trust_forwarded_for = false
 # Keep the logins in the data folder (sessions.json, only the SHA-256 of each token) so that a restart of the server (an update, a power cut) does not log anybody out. Off by default: every restart logs everybody out and the file is removed.
 persist_sessions = false
 # How many days a token of a program lasts when the request that makes it gives no number (0 to 3650; 0: it does not expire). A request can always give its own number of days.
-token_default_days = 0
+token_default_days = 90
 # The websocket of the events sends a ping every events_ping_s seconds (1 to 3600) and is closed when nothing at all, not even the answer to a ping, has come for events_idle_s seconds (longer than events_ping_s).
 events_ping_s = 30
 events_idle_s = 90
@@ -244,6 +244,21 @@ password_classes = 1
 password_deny_name = true
 # Write a line to the audit for every request refused with 401 or 403 (the method, the path and the address; never the query).
 audit_denials = true
+# Only a login made at a registered station (POST /api/v1/auth/stations gives its key; the login sends it as station_key) counts as Studio or a panel. Every other
+# login of a person is taken as a phone, whatever application it names: it prepares jobs but does not start, confirm or resume a Bungard, CNC or laser machine,
+# and its jogs and test fires need the hold-to-run below. Off (the default, so that the clients of earlier versions keep working): the application a login names
+# is believed. Turn it on once Studio and the panels log in with the key of their station.
+auth_start_needs_station = false
+# The hold-to-run of a phone (a jog or a test fire): the longest gap between two beats of the button in milliseconds (100 to 2000), past which the hold ends and a
+# move it allowed is stopped, and the longest a hold lasts in all, in seconds (5 to 600).
+phone_deadman_ms = 500
+phone_hold_max_s = 60
+# Answer plain HTTP only to this computer and to private networks (10/8, 172.16/12, 192.168/16, link-local, fc00::/7). A client at any other address gets
+# 403 https_required: it has to come through the HTTPS proxy of docs/DEPLOY.md (which reaches the server from this computer). Off: any address.
+plain_http_private_only = true
+# The pages of Studio carry a Content-Security-Policy that lets them load only from this server. The headers against framing (X-Frame-Options) and against the
+# guessing of types (X-Content-Type-Options) go out on every answer in any case.
+studio_csp = true
 
 # ---- running the design program for the pcb application (docs/DESIGN_RUN.md)
 # Whether the server may run the design program on a board of a project (POST /api/v1/apps/pcb/jobs). Off by default; a switch of the security page. Without it the route answers 501 design_run_unavailable.

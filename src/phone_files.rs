@@ -20,6 +20,224 @@ pub const PHONE_APPS: [&str; 3] = ["android", "ios", "watch"];
 /// The applications whose logins may authorize, start or resume a job that came from a phone. A program token and a login with no application are not among them.
 pub const START_APPS: [&str; 4] = ["studio", "hmi", "phoenix-cnc", "phoenix-laser"];
 
+/// Who is asking, as the server knows it, never as the client says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Client {
+    /// The token of a program.
+    Program,
+    /// A login made with the key of a registered station: the application is the one the station was registered as.
+    Station(String),
+    /// Any other login of a person, with the application it named (empty for none).
+    Unbound(String),
+}
+
+impl Client {
+    /// Tells the client of a request apart from the login of its token.
+    pub fn of(auth: &crate::auth::Auth, who: &crate::auth::Identity, token: &str) -> Client {
+        if who.is_token {
+            return Client::Program;
+        }
+        if let Some(app) = auth.station_app_of(token) {
+            return Client::Station(app);
+        }
+        Client::Unbound(auth.app_of(token).unwrap_or_default())
+    }
+
+    /// Whether the request is taken to come from a phone. A login that names a phone is one; with `auth_start_needs_station` on, so is any login that was not made at
+    /// a registered station, whatever application it names: a phone that says `studio` is still a phone.
+    pub fn is_phone(&self, needs_station: bool) -> bool {
+        match self {
+            Client::Program => false,
+            Client::Station(app) => PHONE_APPS.contains(&app.as_str()),
+            Client::Unbound(app) => needs_station || PHONE_APPS.contains(&app.as_str()),
+        }
+    }
+
+    /// Whether the request may authorize, start or resume a job that came from a phone: a login at Studio or at a panel, which with `auth_start_needs_station` on
+    /// means a login made at a registered station of one of the [`START_APPS`].
+    pub fn may_release(&self, needs_station: bool) -> bool {
+        match self {
+            Client::Program => false,
+            Client::Station(app) => START_APPS.contains(&app.as_str()),
+            Client::Unbound(app) => !needs_station && START_APPS.contains(&app.as_str()),
+        }
+    }
+}
+
+/// Whether a program token names a scope in its own list: a token without a list (all its role allows) does not set a machine going. A login of a person always
+/// passes (its role was checked already).
+pub fn explicit_scope(who: &crate::auth::Identity, scope: &str) -> bool {
+    !who.is_token
+        || who
+            .scopes
+            .as_ref()
+            .is_some_and(|list| list.iter().any(|s| s == scope))
+}
+
+/// The hold-to-run button of a phone: a jog or a test fire from a phone needs a hold that was asked for apart (`POST .../hold` with `"confirm": true`) and that the
+/// phone keeps alive with a beat at least every `phone_deadman_ms`. The hold belongs to the login that asked for it and to one machine, and it ends at the latest
+/// `phone_hold_max_s` after it was given. A hold that ends (no beat, released, or too old) while a move it allowed may still be going asks for that move to stop.
+#[derive(Default)]
+pub struct Holds {
+    list: std::collections::HashMap<String, Hold>,
+    /// A task of the server looks at the holds while there are any.
+    watching: bool,
+}
+
+struct Hold {
+    machine: String,
+    /// The SHA-256 of the token of the login that asked for it.
+    owner: String,
+    beat_until: std::time::Instant,
+    end: std::time::Instant,
+    /// A move it allowed may still be going.
+    moving: bool,
+}
+
+/// Why a hold does not allow a move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HoldError {
+    /// No hold was named, or it ended, or it is of another login or another machine.
+    Missing,
+}
+
+/// The most holds kept at once (one per phone and machine is the usual case).
+const MAX_HOLDS: usize = 256;
+
+fn owner_of(token: &str) -> String {
+    use sha2::Digest;
+    hex::encode(sha2::Sha256::digest(token.as_bytes()))
+}
+
+impl Holds {
+    /// Whether a watcher has to be started now (none is running); the one that gets `true` runs it.
+    pub fn start_watch(&mut self) -> bool {
+        !std::mem::replace(&mut self.watching, true)
+    }
+
+    /// The watcher stops when no hold is left; `true` when it has to stop.
+    pub fn stop_watch_if_idle(&mut self) -> bool {
+        if self.list.is_empty() {
+            self.watching = false;
+            return true;
+        }
+        false
+    }
+
+    /// Ends the holds that are no longer beaten or are too old, and gives the machines on which one of them allowed a move that may still be going.
+    pub fn sweep(&mut self, now: std::time::Instant) -> Vec<String> {
+        let mut stop = Vec::new();
+        self.list.retain(|_, h| {
+            let alive = now < h.beat_until && now < h.end;
+            if !alive && h.moving {
+                stop.push(h.machine.clone());
+            }
+            alive
+        });
+        stop
+    }
+
+    /// Gives a hold of `machine` to the login of `token`. A hold the login had on the machine is replaced.
+    pub fn arm(
+        &mut self,
+        machine: &str,
+        token: &str,
+        beat: std::time::Duration,
+        longest: std::time::Duration,
+        now: std::time::Instant,
+    ) -> Option<String> {
+        let owner = owner_of(token);
+        self.list
+            .retain(|_, h| !(h.machine == machine && h.owner == owner));
+        if self.list.len() >= MAX_HOLDS {
+            return None;
+        }
+        let id = {
+            use rand::RngCore;
+            let mut bytes = [0u8; 16];
+            rand::thread_rng().fill_bytes(&mut bytes);
+            format!("hold-{}", hex::encode(bytes))
+        };
+        self.list.insert(
+            id.clone(),
+            Hold {
+                machine: machine.to_string(),
+                owner,
+                beat_until: now + beat,
+                end: now + longest,
+                moving: false,
+            },
+        );
+        Some(id)
+    }
+
+    fn find(
+        &mut self,
+        id: &str,
+        machine: &str,
+        token: &str,
+        now: std::time::Instant,
+    ) -> Option<&mut Hold> {
+        let owner = owner_of(token);
+        self.list.get_mut(id).filter(|h| {
+            h.machine == machine && h.owner == owner && now < h.beat_until && now < h.end
+        })
+    }
+
+    /// A beat of the button: the hold lives `beat` longer (never past its end).
+    pub fn beat(
+        &mut self,
+        id: &str,
+        machine: &str,
+        token: &str,
+        beat: std::time::Duration,
+        now: std::time::Instant,
+    ) -> Result<(), HoldError> {
+        let h = self
+            .find(id, machine, token, now)
+            .ok_or(HoldError::Missing)?;
+        h.beat_until = (now + beat).min(h.end);
+        Ok(())
+    }
+
+    /// The hold allows one move now: it has to be alive, of this login and of this machine. The move is marked as one that may still be going.
+    pub fn allow(
+        &mut self,
+        id: &str,
+        machine: &str,
+        token: &str,
+        now: std::time::Instant,
+    ) -> Result<(), HoldError> {
+        let h = self
+            .find(id, machine, token, now)
+            .ok_or(HoldError::Missing)?;
+        h.moving = true;
+        Ok(())
+    }
+
+    /// The move the hold allowed is over (the machine answered that it is done).
+    pub fn settled(&mut self, id: &str) {
+        if let Some(h) = self.list.get_mut(id) {
+            h.moving = false;
+        }
+    }
+
+    /// Whether the hold is still alive for this login and machine.
+    pub fn alive(&mut self, id: &str, machine: &str, token: &str, now: std::time::Instant) -> bool {
+        self.find(id, machine, token, now).is_some()
+    }
+
+    /// The finger left the button: the hold ends. Whether a move it allowed may still be going (the caller stops the machine then).
+    pub fn release(&mut self, id: &str, machine: &str, token: &str) -> Result<bool, HoldError> {
+        let owner = owner_of(token);
+        match self.list.get(id) {
+            Some(h) if h.machine == machine && h.owner == owner => {}
+            _ => return Err(HoldError::Missing),
+        }
+        Ok(self.list.remove(id).is_some_and(|h| h.moving))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Cnc,

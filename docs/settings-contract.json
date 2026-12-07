@@ -1152,7 +1152,7 @@
       "type": "integer",
       "min": 0,
       "max": 3650,
-      "default": 0,
+      "default": 90,
       "unit": "days",
       "apply": "restart",
       "write": {
@@ -1185,6 +1185,251 @@
         "ja": "要求に日数がないときのプログラムトークンの有効日数。0 は無期限。",
         "zh": "请求未指定时程序令牌的有效天数；0 表示永不过期。",
         "pt": "Dias de validade de um token de programa sem indicação no pedido; 0 não expira."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts. A looser value weakens the protection of the server.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Un valor más laxo debilita la protección del servidor.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Ein lockererer Wert schwächt den Schutz des Servers.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Une valeur plus souple affaiblit la protection du serveur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Un valore meno rigido indebolisce la protezione del server.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。緩い値にするとサーバーの保護が弱まります。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。较宽松的值会削弱服务器的保护。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Um valor mais permissivo enfraquece a proteção do servidor."
+      }
+    },
+    {
+      "key": "auth_start_needs_station",
+      "group": "login",
+      "type": "boolean",
+      "default": false,
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "security",
+      "label": {
+        "en": "Start only from a registered station",
+        "es": "Arrancar solo desde un puesto registrado",
+        "de": "Start nur von einer registrierten Station",
+        "fr": "Démarrer seulement depuis un poste enregistré",
+        "it": "Avvio solo da una postazione registrata",
+        "ja": "登録済みステーションからのみ起動",
+        "zh": "仅限已登记工位启动",
+        "pt": "Arrancar só a partir de um posto registado"
+      },
+      "help": {
+        "en": "Only a login made with the key of a registered station counts as Studio or a panel; any other login is treated as a phone.",
+        "es": "Solo un acceso hecho con la clave de un puesto registrado cuenta como Studio o un panel; cualquier otro se trata como un móvil.",
+        "de": "Nur eine Anmeldung mit dem Schlüssel einer registrierten Station gilt als Studio oder Bedienfeld; jede andere wird wie ein Telefon behandelt.",
+        "fr": "Seule une connexion faite avec la clé d'un poste enregistré compte comme Studio ou un panneau ; toute autre est traitée comme un téléphone.",
+        "it": "Solo un accesso fatto con la chiave di una postazione registrata vale come Studio o un pannello; ogni altro è trattato come un telefono.",
+        "ja": "登録済みステーションのキーでのログインだけが Studio やパネルとみなされ、それ以外はスマートフォン扱いになります。",
+        "zh": "只有使用已登记工位密钥的登录才算作 Studio 或面板；其他登录一律按手机处理。",
+        "pt": "Só um início de sessão feito com a chave de um posto registado conta como Studio ou um painel; qualquer outro é tratado como um telemóvel."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts. A looser value weakens the protection of the server.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Un valor más laxo debilita la protección del servidor.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Ein lockererer Wert schwächt den Schutz des Servers.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Une valeur plus souple affaiblit la protection du serveur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Un valore meno rigido indebolisce la protezione del server.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。緩い値にするとサーバーの保護が弱まります。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。较宽松的值会削弱服务器的保护。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Um valor mais permissivo enfraquece a proteção do servidor."
+      }
+    },
+    {
+      "key": "phone_deadman_ms",
+      "group": "machines",
+      "type": "integer",
+      "min": 100,
+      "max": 2000,
+      "default": 500,
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "machine",
+      "label": {
+        "en": "Hold-to-run beat of a phone",
+        "es": "Pulso del botón mantenido del móvil",
+        "de": "Taktung der Tipptaste am Telefon",
+        "fr": "Battement du bouton maintenu du téléphone",
+        "it": "Battito del pulsante a uomo presente del telefono",
+        "ja": "スマートフォンのホールド操作の間隔",
+        "zh": "手机按住运行的心跳间隔",
+        "pt": "Pulso do botão mantido do telemóvel"
+      },
+      "help": {
+        "en": "Longest gap between two beats, in milliseconds, before a jog or test fire from a phone is stopped.",
+        "es": "Mayor hueco entre dos pulsos, en milisegundos, antes de detener un jog o disparo de prueba desde el móvil.",
+        "de": "Längste Pause zwischen zwei Takten in Millisekunden, bevor ein Tippbetrieb oder Testschuss vom Telefon gestoppt wird.",
+        "fr": "Plus long écart entre deux battements, en millisecondes, avant d'arrêter un jog ou un tir d'essai depuis le téléphone.",
+        "it": "Intervallo massimo tra due battiti, in millisecondi, prima di fermare un jog o uno sparo di prova dal telefono.",
+        "ja": "スマートフォンからのジョグやテスト照射を止めるまでの拍動間隔の上限 (ミリ秒)。",
+        "zh": "两次心跳的最大间隔（毫秒），超过即停止来自手机的点动或试射。",
+        "pt": "Maior intervalo entre dois pulsos, em milissegundos, antes de parar um jog ou disparo de teste a partir do telemóvel."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts. A wrong value can stop a job on a real machine or leave it held; try it on the simulator first.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Un valor erróneo puede detener un trabajo en una máquina real o dejarla retenida; probar antes en el simulador.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Ein falscher Wert kann einen Auftrag an einer echten Maschine stoppen oder sie angehalten lassen; zuerst im Simulator testen.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Une mauvaise valeur peut arrêter un travail sur une vraie machine ou la laisser retenue ; essayer d'abord sur le simulateur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Un valore sbagliato può fermare un lavoro su una macchina reale o lasciarla bloccata; provare prima sul simulatore.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。誤った値は実機のジョブを止めたり機械を保留状態にしたりします。先にシミュレーターで試してください。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。错误的值可能使真实机床上的作业中止或停在保持状态；请先在模拟器上试用。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Um valor errado pode parar um trabalho numa máquina real ou deixá-la retida; experimentar primeiro no simulador."
+      }
+    },
+    {
+      "key": "phone_hold_max_s",
+      "group": "machines",
+      "type": "integer",
+      "min": 5,
+      "max": 600,
+      "default": 60,
+      "unit": "seconds",
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "machine",
+      "label": {
+        "en": "Longest hold-to-run of a phone",
+        "es": "Duración máxima del botón mantenido",
+        "de": "Längste Tippbetätigung am Telefon",
+        "fr": "Durée maximale du bouton maintenu",
+        "it": "Durata massima del pulsante a uomo presente",
+        "ja": "スマートフォンのホールド操作の最大時間",
+        "zh": "手机按住运行的最长时间",
+        "pt": "Duração máxima do botão mantido"
+      },
+      "help": {
+        "en": "Longest a hold-to-run of a phone lasts in all, in seconds, however it beats.",
+        "es": "Lo más que dura en total un botón mantenido del móvil, en segundos, aunque siga pulsando.",
+        "de": "Längste Gesamtdauer einer Tippbetätigung am Telefon in Sekunden, auch wenn sie weiter taktet.",
+        "fr": "Durée totale maximale d'un bouton maintenu du téléphone, en secondes, même s'il bat encore.",
+        "it": "Durata totale massima di un pulsante a uomo presente del telefono, in secondi, anche se batte ancora.",
+        "ja": "拍動が続いていても、スマートフォンのホールド操作が続く合計時間の上限 (秒)。",
+        "zh": "手机按住运行总共可持续的最长秒数，即使心跳仍在继续。",
+        "pt": "O máximo que dura no total um botão mantido do telemóvel, em segundos, mesmo que continue a pulsar."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts. A wrong value can stop a job on a real machine or leave it held; try it on the simulator first.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Un valor erróneo puede detener un trabajo en una máquina real o dejarla retenida; probar antes en el simulador.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Ein falscher Wert kann einen Auftrag an einer echten Maschine stoppen oder sie angehalten lassen; zuerst im Simulator testen.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Une mauvaise valeur peut arrêter un travail sur une vraie machine ou la laisser retenue ; essayer d'abord sur le simulateur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Un valore sbagliato può fermare un lavoro su una macchina reale o lasciarla bloccata; provare prima sul simulatore.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。誤った値は実機のジョブを止めたり機械を保留状態にしたりします。先にシミュレーターで試してください。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。错误的值可能使真实机床上的作业中止或停在保持状态；请先在模拟器上试用。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Um valor errado pode parar um trabalho numa máquina real ou deixá-la retida; experimentar primeiro no simulador."
+      }
+    },
+    {
+      "key": "plain_http_private_only",
+      "group": "network",
+      "type": "boolean",
+      "default": true,
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "security",
+      "label": {
+        "en": "Plain HTTP only on private networks",
+        "es": "HTTP sin cifrar solo en redes privadas",
+        "de": "Unverschlüsseltes HTTP nur in privaten Netzen",
+        "fr": "HTTP en clair seulement sur réseaux privés",
+        "it": "HTTP in chiaro solo su reti private",
+        "ja": "平文 HTTP はプライベートネットワークのみ",
+        "zh": "明文 HTTP 仅限私有网络",
+        "pt": "HTTP sem cifra só em redes privadas"
+      },
+      "help": {
+        "en": "Clients outside this computer and private networks must come through HTTPS.",
+        "es": "Los clientes fuera de este equipo y de redes privadas deben entrar por HTTPS.",
+        "de": "Clients außerhalb dieses Computers und privater Netze müssen über HTTPS kommen.",
+        "fr": "Les clients hors de cet ordinateur et des réseaux privés doivent passer par HTTPS.",
+        "it": "I client fuori da questo computer e dalle reti private devono passare per HTTPS.",
+        "ja": "このコンピューターとプライベートネットワーク以外のクライアントは HTTPS 経由で接続する必要があります。",
+        "zh": "本机和私有网络以外的客户端必须通过 HTTPS 访问。",
+        "pt": "Os clientes fora deste computador e das redes privadas têm de entrar por HTTPS."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts. A looser value weakens the protection of the server.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Un valor más laxo debilita la protección del servidor.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Ein lockererer Wert schwächt den Schutz des Servers.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Une valeur plus souple affaiblit la protection du serveur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Un valore meno rigido indebolisce la protezione del server.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。緩い値にするとサーバーの保護が弱まります。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。较宽松的值会削弱服务器的保护。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Um valor mais permissivo enfraquece a proteção do servidor."
+      }
+    },
+    {
+      "key": "studio_csp",
+      "group": "network",
+      "type": "boolean",
+      "default": true,
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "security",
+      "label": {
+        "en": "Content policy for Studio",
+        "es": "Política de contenido de Studio",
+        "de": "Inhaltsrichtlinie für Studio",
+        "fr": "Politique de contenu de Studio",
+        "it": "Criterio dei contenuti di Studio",
+        "ja": "Studio のコンテンツポリシー",
+        "zh": "Studio 内容安全策略",
+        "pt": "Política de conteúdo do Studio"
+      },
+      "help": {
+        "en": "Studio pages load only from this server (Content-Security-Policy).",
+        "es": "Las páginas de Studio solo cargan desde este servidor (Content-Security-Policy).",
+        "de": "Studio-Seiten laden nur von diesem Server (Content-Security-Policy).",
+        "fr": "Les pages de Studio ne se chargent que depuis ce serveur (Content-Security-Policy).",
+        "it": "Le pagine di Studio si caricano solo da questo server (Content-Security-Policy).",
+        "ja": "Studio のページはこのサーバーからのみ読み込みます (Content-Security-Policy)。",
+        "zh": "Studio 页面只从本服务器加载（Content-Security-Policy）。",
+        "pt": "As páginas do Studio só carregam a partir deste servidor (Content-Security-Policy)."
       },
       "warning": {
         "en": "Set in server.cfg; it takes effect after the server restarts. A looser value weakens the protection of the server.",

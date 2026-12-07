@@ -46,7 +46,11 @@ async fn shop(name: &str, switches_on: bool) -> Shop {
             json!({"travel_x_mm": 100, "travel_y_mm": 100, "travel_z_mm": 50, "step_ms": 0}),
         ),
         ("c2", "cnc", json!({"step_ms": 0})),
-        ("l1", "laser", json!({"sim_rate": 0, "over_limit": "clamp"})),
+        (
+            "l1",
+            "laser",
+            json!({"sim_rate": 0, "over_limit": "clamp", "interlock_source": "simulator"}),
+        ),
         ("h1", "printer3d", json!({"model": "bambu_a1"})),
     ] {
         let (status, body) = call(

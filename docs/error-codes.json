@@ -405,6 +405,16 @@
     "status": 409
   },
   {
+    "code": "hold_required",
+    "description": "From a phone a jog or a test fire needs a live hold-to-run of the same login and machine: asked for apart with a confirmation, beaten at least every phone_deadman_ms and named in `hold`.",
+    "status": 403
+  },
+  {
+    "code": "https_required",
+    "description": "The client is not on this computer nor on a private network and came over plain HTTP: it has to come through the HTTPS address of the server (plain_http_private_only).",
+    "status": 403
+  },
+  {
     "code": "idempotency_conflict",
     "description": "The idempotency key was already used by this caller for a request with another body.",
     "status": 409
@@ -581,7 +591,7 @@
   },
   {
     "code": "phone_start_refused",
-    "description": "A phone sets no CNC, laser or Bungard machine going: its CNC and laser files wait held, its Bungard jobs are prepared only, and a person starts them at Studio or at a panel.",
+    "description": "A phone sets no CNC, laser or Bungard machine going: its CNC and laser files wait held, its Bungard jobs are prepared only, and a person starts them at Studio or at a panel. With auth_start_needs_station on a login that was not made at a registered station counts as a phone, whatever application it names.",
     "status": 403
   },
   {
@@ -755,6 +765,11 @@
     "status": 409
   },
   {
+    "code": "station_limit",
+    "description": "The server already keeps as many registered stations as it may (256): remove one first.",
+    "status": 409
+  },
+  {
     "code": "storage",
     "description": "The data folder could not be written.",
     "status": 500
@@ -882,6 +897,11 @@
   {
     "code": "unknown_session",
     "description": "There is no open login with this id, or it is not the caller's, or the login cannot be renewed any more.",
+    "status": 404
+  },
+  {
+    "code": "unknown_station",
+    "description": "There is no registered station with this id.",
     "status": 404
   },
   {

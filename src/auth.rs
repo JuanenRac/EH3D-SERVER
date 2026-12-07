@@ -189,7 +189,29 @@ struct SavedSession {
     app: String,
     #[serde(default)]
     created: u64,
+    /// The id of the registered station the login was made at; empty for a login of no station.
+    #[serde(default)]
+    station: String,
 }
+
+/// A station: a client that an administrator registered with the server (a panel next to a machine, Studio on the computer of the workshop) and that logs in with
+/// the key it was given. The application of a login made with the key is the one written here, whatever the client says, and only such a login is taken to be at
+/// the station: a phone cannot claim to be one by naming another application.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Station {
+    pub id: String,
+    pub name: String,
+    /// The application the station is (`studio`, `hmi`...): the application of every login made with its key.
+    pub app: String,
+    /// SHA-256 of the key, in hexadecimal.
+    hash: String,
+    pub created: u64,
+}
+
+/// The prefix of the key of a station.
+pub const STATION_PREFIX: &str = "eh3dst_";
+/// The most stations a server keeps.
+pub const MAX_STATIONS: usize = 256;
 
 /// The logins kept for the restart that an update of the server makes: only the SHA-256 of each token, and until when they may be taken up.
 #[derive(Serialize, Deserialize, Debug)]
@@ -280,6 +302,10 @@ pub enum AuthError {
     BadScope,
     /// A scope of the machines asked for a token of a design program.
     ForbiddenScope,
+    /// There is no station with this id.
+    UnknownStation,
+    /// The server already keeps as many stations as it may.
+    StationLimit,
     Storage,
 }
 
@@ -301,6 +327,8 @@ impl AuthError {
             AuthError::BadTemplate => "bad_template",
             AuthError::BadScope => "bad_scope",
             AuthError::ForbiddenScope => "forbidden_scope",
+            AuthError::UnknownStation => "unknown_station",
+            AuthError::StationLimit => "station_limit",
             AuthError::Storage => "storage",
         }
     }
@@ -319,6 +347,8 @@ struct Session {
     ip: String,
     /// The order the logins were made in, which the seconds of `created` cannot tell (not kept on the disk).
     seq: u64,
+    /// The id of the station the login was made at (with its key); empty for any other login.
+    station: String,
 }
 
 /// A login as the person sees it in the list of their sessions.
@@ -332,6 +362,8 @@ pub struct SessionInfo {
     pub last_seen: u64,
     pub expires: u64,
     pub ip: String,
+    /// The id of the registered station the login was made at; `None` for a login of no station.
+    pub station: Option<String>,
 }
 
 /// What a password has to be, from `server.cfg` (`password_min_len`, `password_classes`, `password_deny_name`).
@@ -384,6 +416,7 @@ pub struct Auth {
     dir: PathBuf,
     users: Vec<User>,
     tokens: Vec<ApiToken>,
+    stations: Vec<Station>,
     sessions: HashMap<String, Session>,
     setup_code: Option<String>,
     /// Wrong passwords per name: how many in a row and until when the name is blocked.
@@ -486,6 +519,8 @@ impl Auth {
             }
         }
         let tokens: Vec<ApiToken> = store::read_json(&dir.join("tokens.json"))?.unwrap_or_default();
+        let stations: Vec<Station> =
+            store::read_json(&dir.join("stations.json"))?.unwrap_or_default();
         let setup_code = if users.is_empty() {
             Some(format!("{:08}", rand::random::<u32>() % 100_000_000))
         } else {
@@ -495,6 +530,7 @@ impl Auth {
             dir: dir.to_path_buf(),
             users,
             tokens,
+            stations,
             sessions: HashMap::new(),
             setup_code,
             failures: HashMap::new(),
@@ -565,6 +601,12 @@ impl Auth {
                 continue;
             };
             if s.expires > now {
+                // a login of a station that was removed since is a login of no station: it keeps the application, never the standing of the station
+                let station = if self.stations.iter().any(|st| st.id == s.station) {
+                    s.station
+                } else {
+                    String::new()
+                };
                 self.sessions.insert(
                     s.hash,
                     Session {
@@ -585,6 +627,7 @@ impl Auth {
                         last_seen: now,
                         ip: String::new(),
                         seq: self.next_seq,
+                        station,
                     },
                 );
                 self.next_seq += 1;
@@ -624,6 +667,7 @@ impl Auth {
                 id: s.id.clone(),
                 app: s.app.clone(),
                 created: s.created,
+                station: s.station.clone(),
             })
             .collect()
     }
@@ -887,6 +931,7 @@ impl Auth {
                 last_seen: now,
                 ip: shown_ip,
                 seq: self.next_seq,
+                station: String::new(),
             },
         );
         self.next_seq += 1;
@@ -904,6 +949,7 @@ impl Auth {
             last_seen: session.last_seen,
             expires: session.expires,
             ip: session.ip.clone(),
+            station: (!session.station.is_empty()).then(|| session.station.clone()),
         }
     }
 
@@ -917,6 +963,119 @@ impl Auth {
         self.session_of(token)
             .map(|s| s.app)
             .filter(|a| !a.is_empty())
+    }
+
+    /// The application of the login a token belongs to when the login was made with the key of a registered station: the application the station was registered
+    /// as, never one the client named. `None` for any other login and for a program's token.
+    pub fn station_app_of(&self, token: &str) -> Option<String> {
+        let session = self.sessions.get(&sha(token))?;
+        if session.station.is_empty() {
+            return None;
+        }
+        self.stations
+            .iter()
+            .find(|st| st.id == session.station)
+            .map(|st| st.app.clone())
+    }
+
+    /// The registered stations (never their keys).
+    pub fn stations(&self) -> &[Station] {
+        &self.stations
+    }
+
+    fn save_stations(&self) -> Result<(), AuthError> {
+        store::write_json(&self.dir.join("stations.json"), &self.stations)
+            .map_err(|_| AuthError::Storage)
+    }
+
+    /// Registers a station: a client that will log in as the application `app`. Gives the station and its key, which is shown this once (only its SHA-256 is kept).
+    pub fn add_station(
+        &mut self,
+        name: &str,
+        app: &str,
+        now: u64,
+    ) -> Result<(Station, String), AuthError> {
+        if !crate::apps::valid_label(name, 64) {
+            return Err(AuthError::BadName);
+        }
+        if self.stations.len() >= MAX_STATIONS {
+            return Err(AuthError::StationLimit);
+        }
+        let key = format!("{STATION_PREFIX}{}", random_hex(32));
+        let station = Station {
+            id: random_hex(8),
+            name: name.to_string(),
+            app: app.to_string(),
+            hash: sha(&key),
+            created: now,
+        };
+        self.stations.push(station.clone());
+        if let Err(e) = self.save_stations() {
+            self.stations.pop();
+            return Err(e);
+        }
+        Ok((station, key))
+    }
+
+    /// Removes a station: its key no longer logs in and the logins made with it are closed. How many logins were closed.
+    pub fn delete_station(&mut self, id: &str) -> Result<usize, AuthError> {
+        let at = self
+            .stations
+            .iter()
+            .position(|st| st.id == id)
+            .ok_or(AuthError::UnknownStation)?;
+        let removed = self.stations.remove(at);
+        if let Err(e) = self.save_stations() {
+            self.stations.insert(at, removed);
+            return Err(e);
+        }
+        let before = self.sessions.len();
+        self.sessions.retain(|_, s| s.station != id);
+        let closed = before - self.sessions.len();
+        if closed > 0 {
+            self.save_sessions(crate::jobs::now());
+        }
+        Ok(closed)
+    }
+
+    /// The station a key belongs to: its id and its application.
+    pub fn station_of_key(&self, key: &str) -> Option<(String, String)> {
+        if !key.starts_with(STATION_PREFIX) {
+            return None;
+        }
+        let hash = sha(key);
+        self.stations
+            .iter()
+            .find(|st| same(&st.hash, &hash))
+            .map(|st| (st.id.clone(), st.app.clone()))
+    }
+
+    /// A login made with the key of a station: the login of the person, with the application of the station and marked as made at it. Gives the token, the role,
+    /// how long it lasts, the id of the session and the application. A wrong key is a wrong login: the password is checked (and a wrong one counted) all the same, so
+    /// the answer does not tell which of the two was wrong.
+    pub fn login_at_station(
+        &mut self,
+        name: &str,
+        password: &str,
+        key: &str,
+        now: u64,
+        ip: Option<std::net::IpAddr>,
+        max_sessions: usize,
+    ) -> Result<(String, Role, u64, String, String), AuthError> {
+        let Some((station, app)) = self.station_of_key(key) else {
+            if let Ok((token, ..)) = self.login_with(name, password, now, ip, "", 0) {
+                self.sessions.remove(&sha(&token));
+                self.save_sessions(now);
+            }
+            return Err(AuthError::BadCredentials);
+        };
+        let (token, role, secs, id) =
+            self.login_with(name, password, now, ip, &app, max_sessions)?;
+        if let Some(session) = self.sessions.get_mut(&sha(&token)) {
+            session.station = station;
+        }
+        self.save_sessions(now);
+        Ok((token, role, secs, id, app))
     }
 
     /// The logins that are still good, the newest first: those of one person, or all of them.

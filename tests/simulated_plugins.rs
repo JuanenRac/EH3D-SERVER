@@ -11,7 +11,13 @@ use base64::Engine as _;
 use common::{admin, call, user, Server};
 use serde_json::{json, Value};
 
-async fn make_machine(s: &Server, boss: &str, id: &str, plugin: &str, settings: Value) {
+async fn make_machine(s: &Server, boss: &str, id: &str, plugin: &str, mut settings: Value) {
+    // a laser of these tests takes its enclosure, air and focus from the settings of the simulator, not from readings of a machine
+    if plugin == "laser" {
+        if let Some(map) = settings.as_object_mut() {
+            map.entry("interlock_source").or_insert(json!("simulator"));
+        }
+    }
     let (status, body) = call(
         s,
         Method::POST,
@@ -737,7 +743,7 @@ async fn the_laser_test_fire_route_and_the_switches_of_the_enclosure_refuse_what
         &s,
         &boss,
         "l1",
-        json!({"sim_rate": 0, "enclosure_closed": false}),
+        json!({"sim_rate": 0, "enclosure_closed": false, "interlock_source": "simulator"}),
     )
     .await;
     let (status, r) = prepare(&s, &operator, "l1", gcode.clone()).await;
@@ -760,7 +766,7 @@ async fn the_laser_test_fire_route_and_the_switches_of_the_enclosure_refuse_what
         &s,
         &boss,
         "l1",
-        json!({"sim_rate": 0, "air_assist_on": false}),
+        json!({"sim_rate": 0, "air_assist_on": false, "interlock_source": "simulator"}),
     )
     .await;
     let (status, r) = prepare(&s, &operator, "l1", gcode.clone()).await;
@@ -768,13 +774,25 @@ async fn the_laser_test_fire_route_and_the_switches_of_the_enclosure_refuse_what
         (status, r["error"].clone()),
         (StatusCode::CONFLICT, json!("air_assist_off"))
     );
-    put_settings(&s, &boss, "l1", json!({"sim_rate": 0, "focused": false})).await;
+    put_settings(
+        &s,
+        &boss,
+        "l1",
+        json!({"sim_rate": 0, "focused": false, "interlock_source": "simulator"}),
+    )
+    .await;
     let (status, r) = prepare(&s, &operator, "l1", gcode.clone()).await;
     assert_eq!(
         (status, r["error"].clone()),
         (StatusCode::CONFLICT, json!("focus_not_checked"))
     );
-    put_settings(&s, &boss, "l1", json!({"sim_rate": 0})).await;
+    put_settings(
+        &s,
+        &boss,
+        "l1",
+        json!({"sim_rate": 0, "interlock_source": "simulator"}),
+    )
+    .await;
     // a vector job becomes a program held to the same limits
     let vector = |pct: f64| {
         json!({

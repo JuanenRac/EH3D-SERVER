@@ -138,10 +138,13 @@ impl From<AuthError> for ApiError {
             | AuthError::BadScope => StatusCode::UNPROCESSABLE_ENTITY,
             AuthError::BadCredentials => StatusCode::UNAUTHORIZED,
             AuthError::Throttled => StatusCode::TOO_MANY_REQUESTS,
-            AuthError::UnknownUser | AuthError::UnknownToken | AuthError::UnknownSession => {
-                StatusCode::NOT_FOUND
+            AuthError::UnknownUser
+            | AuthError::UnknownToken
+            | AuthError::UnknownSession
+            | AuthError::UnknownStation => StatusCode::NOT_FOUND,
+            AuthError::UserExists | AuthError::LastAdmin | AuthError::StationLimit => {
+                StatusCode::CONFLICT
             }
-            AuthError::UserExists | AuthError::LastAdmin => StatusCode::CONFLICT,
             AuthError::Storage => StatusCode::INTERNAL_SERVER_ERROR,
         };
         ApiError::new(status, e.code(), "")
@@ -234,6 +237,20 @@ pub(crate) fn need_scope(who: &Identity, scope: &str) -> Result<(), ApiError> {
     }
 }
 
+/// Refuses a program token that sets a machine going without naming `scope` in its own list: a token made without scopes may do what its role allows, but not
+/// start, confirm or resume a machine that moves. A person passes.
+pub(crate) fn need_explicit_scope(who: &Identity, scope: &str) -> Result<(), ApiError> {
+    if crate::phone_files::explicit_scope(who, scope) {
+        Ok(())
+    } else {
+        Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden_scope",
+            format!("a program token sets a machine going only when its own list of scopes names {scope}"),
+        ))
+    }
+}
+
 pub(crate) fn need(who: &Identity, role: Role) -> Result<(), ApiError> {
     if who.role >= role {
         Ok(())
@@ -302,9 +319,92 @@ async fn local_until_setup(
     next.run(req).await
 }
 
+/// Whether an address is this computer or a private network: loopback, 10/8, 172.16/12, 192.168/16 and link-local for IPv4; loopback, unique local (fc00::/7) and
+/// link-local (fe80::/10) for IPv6 (an IPv4 address written as IPv6 is judged as IPv4).
+pub fn private_address(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            // 100.64.0.0/10 is the shared address space of carrier networks and of private overlays such as a VPN of the workshop: not the open internet
+            let shared = v4.octets()[0] == 100 && (v4.octets()[1] & 0xc0) == 64;
+            v4.is_loopback() || v4.is_private() || v4.is_link_local() || shared
+        }
+        std::net::IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return private_address(std::net::IpAddr::V4(v4));
+            }
+            let first = v6.segments()[0];
+            v6.is_loopback() || (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+/// Plain HTTP only for clients on this computer or a private network (`plain_http_private_only`): a client at any other address sends its password and its token
+/// in the clear, so it is refused and told to come through HTTPS (the reverse proxy of docs/DEPLOY.md, which reaches the server from this computer).
+async fn plain_http_scope(
+    State(s): State<Shared>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    if s.cfg.plain_http_private_only {
+        let peer = req
+            .extensions()
+            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+            .map(|c| c.0.ip());
+        if let Some(ip) = peer {
+            if !private_address(ip) {
+                return ApiError::new(
+                    StatusCode::FORBIDDEN,
+                    "https_required",
+                    "this server answers plain HTTP only on a private network: come through the HTTPS address of the server",
+                )
+                .into_response();
+            }
+        }
+    }
+    next.run(req).await
+}
+
+/// The Content-Security-Policy of the pages of Studio (`studio_csp`): everything from this server only, no plug-ins, and no page may frame it.
+pub const STUDIO_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+
+/// The headers every answer carries against being framed by another page and against the browser guessing a type, and, on the pages of Studio, the
+/// Content-Security-Policy when `studio_csp` is on.
+async fn safe_headers(
+    State(s): State<Shared>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let api = req.uri().path().starts_with("/api/");
+    let mut res = next.run(req).await;
+    let h = res.headers_mut();
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        header::HeaderValue::from_static("nosniff"),
+    );
+    h.insert(
+        header::X_FRAME_OPTIONS,
+        header::HeaderValue::from_static("DENY"),
+    );
+    if !h.contains_key(header::CONTENT_SECURITY_POLICY) {
+        let policy = if !api && s.cfg.studio_csp {
+            STUDIO_CSP
+        } else {
+            "frame-ancestors 'none'"
+        };
+        h.insert(
+            header::CONTENT_SECURITY_POLICY,
+            header::HeaderValue::from_static(policy),
+        );
+    }
+    h.entry(header::REFERRER_POLICY)
+        .or_insert(header::HeaderValue::from_static("no-referrer"));
+    res
+}
+
 pub fn router(state: Shared) -> Router {
     let limit = state.cfg.max_body_mb * 1024 * 1024;
     let studio = state.cfg.studio_dir.clone();
+    let guard = state.clone();
     let app = Router::new()
         .route("/api/v1/health", get(health))
         .route("/api/v1/openapi.json", get(openapi_json))
@@ -390,7 +490,7 @@ pub fn router(state: Shared) -> Router {
             crate::api_auth::audit_denials,
         ))
         .with_state(state);
-    match studio {
+    let app = match studio {
         // the pages of Studio: a file that is not there is the start page, so a reload on any page of the application works
         Some(dir) => {
             let index = dir.join("index.html");
@@ -400,7 +500,15 @@ pub fn router(state: Shared) -> Router {
             )
         }
         None => app,
-    }
+    };
+    app.layer(axum::middleware::from_fn_with_state(
+        guard.clone(),
+        safe_headers,
+    ))
+    .layer(axum::middleware::from_fn_with_state(
+        guard,
+        plain_http_scope,
+    ))
 }
 
 // ---- who is who -----------------------------------------------------------------------------------------------------------------------
@@ -1550,6 +1658,45 @@ async fn resume_from(
         Some(n) => n,
         None => skip_of(&machine, &job, s.cfg.resume_margin_lines).await?,
     };
+    let cannot = |why: &str| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "bad_request", why);
+    // the holes and paths done are counted on the list of the tools that were on: another list would count them on other holes and paths
+    if skip > 0 {
+        if let Some(asked) = &b.skip_tools {
+            let mut before: Vec<u8> = job
+                .request
+                .get("skip_tools")
+                .and_then(Value::as_array)
+                .map(|l| {
+                    l.iter()
+                        .filter_map(Value::as_u64)
+                        .filter_map(|n| u8::try_from(n).ok())
+                        .collect()
+                })
+                .unwrap_or_default();
+            let mut now = asked.clone();
+            before.sort_unstable();
+            before.dedup();
+            now.sort_unstable();
+            now.dedup();
+            if before != now {
+                return Err(cannot(
+                    "the tools that are off cannot change when the job goes on from where it stopped: what was done is counted on the tools of the stopped job; go on with them, or make a new job",
+                ));
+            }
+        }
+    }
+    // a drilling or routing job that moved goes on by itself only from a known position: nothing tells the server where a Bungard machine stood when it stopped,
+    // so a person homes it and names where to go on from (as for a G-code job whose stop left the position unknown)
+    if b.skip.is_none()
+        && skip > 0
+        && job.kind != "gcode"
+        && job.started.is_some()
+        && !job.stop.as_ref().is_some_and(|stop| stop.known)
+    {
+        return Err(cannot(
+            "nothing says where the machine stood when the job ended: home it, check the work zero and the tool, then name where to go on from (skip; the next one is in GET /jobs/{id}/request)",
+        ));
+    }
     // a person who names the line answers for where the machine is; otherwise it has to be where the stopped job left it
     let resume_at_mm = match b.skip {
         Some(_) => None,
@@ -1650,7 +1797,7 @@ async fn start_job(
 ) -> ApiResult {
     need(&who, Role::Operator)?;
     need_scope(&who, "jobs:start")?;
-    refuse_phone_run(&s, &token)?;
+    refuse_phone_run(&s, &who, &token, "jobs:start")?;
     let state = s.clone();
     let by = who.name.clone();
     let result = tokio::task::spawn_blocking(move || state.start_job(&id, &by).map(|_| id))
@@ -1729,7 +1876,7 @@ async fn confirm_job(
 ) -> ApiResult {
     need(&who, Role::Operator)?;
     need_scope(&who, "jobs:confirm")?;
-    refuse_phone_run(&s, &token)?;
+    refuse_phone_run(&s, &who, &token, "jobs:confirm")?;
     match answer(&s, &id, &body, AppState::confirm_job).await? {
         Ok(()) => {
             note(&s, "job_confirm", &who, &[("job", &id)]);
@@ -1744,27 +1891,40 @@ async fn confirm_job(
     }
 }
 
-/// A login of a phone prepares a job but never sets a machine going: it does not start it, answer its question or resume it. Stop, pause and cancel stay open to it.
-pub(crate) fn refuse_phone_run(s: &Shared, token: &str) -> Result<(), ApiError> {
-    let from = s.auth.locked().app_of(token).unwrap_or_default();
-    if !crate::phone_files::PHONE_APPS.contains(&from.as_str()) {
-        return Ok(());
-    }
-    Err(ApiError::new(
+/// The refusal of a phone that would set a machine going.
+pub(crate) fn phone_run_refused() -> ApiError {
+    ApiError::new(
         StatusCode::FORBIDDEN,
         "phone_start_refused",
-        "a phone prepares the job: a person starts it at Studio or at a panel",
-    ))
+        "a phone prepares the job: a person starts it at Studio or at a panel (a login made at a registered station)",
+    )
 }
 
-/// The stop of a machine, whether or not the caller knows which job runs on it: the button of the clients. It does not wait for the line that is being sent.
+/// A login of a phone prepares a job but never sets a machine going: it does not start it, answer its question or resume it. Stop, pause and cancel stay open to it.
+/// What a phone is, the server tells by itself (see `phone_files::Client`): with `auth_start_needs_station` on, a login not made at a registered station is one,
+/// whatever application it names, and a program token sets a machine going only when its own list of scopes names `scope`.
+pub(crate) fn refuse_phone_run(
+    s: &Shared,
+    who: &Identity,
+    token: &str,
+    scope: &str,
+) -> Result<(), ApiError> {
+    if crate::api_work::from_a_phone(s, who, token) {
+        return Err(phone_run_refused());
+    }
+    if s.cfg.auth_start_needs_station {
+        need_explicit_scope(who, scope)?;
+    }
+    Ok(())
+}
+
+/// The stop of a machine, whether or not the caller knows which job runs on it: the button of the clients. It does not wait for the line that is being sent. Any valid
+/// login or token may stop a machine (a stop only makes it safer); it is written to the audit like any other.
 async fn stop_machine(
     State(s): State<Shared>,
     Authed(who, _): Authed,
     Path(id): Path<String>,
 ) -> ApiResult {
-    need(&who, Role::Operator)?;
-    need_scope(&who, "jobs:cancel")?;
     machine_of(&s, &id)?;
     let job = s.stop_machine(&id, &who.name);
     note(
@@ -1837,7 +1997,7 @@ async fn resume_job(
 ) -> ApiResult {
     need(&who, Role::Operator)?;
     need_scope(&who, "jobs:start")?;
-    refuse_phone_run(&s, &token)?;
+    refuse_phone_run(&s, &who, &token, "jobs:start")?;
     answer(&s, &id, &body, AppState::answer_resume)
         .await?
         .map_err(question_error)?;

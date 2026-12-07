@@ -16,6 +16,8 @@ use crate::state::AppState;
 /// The routes the plugin adds under `/api/v1/work/machines/{id}/`.
 const ROUTES: &[MachineRoute] = &[
     MachineRoute::new("POST", "laser/test-fire", "operator", "jobs:start"),
+    // the node or the controller of the machine sends what its enclosure, air assist and focus inputs read (a token of an administrator with machines:manage)
+    MachineRoute::new("POST", "laser/inputs", "admin", "machines:manage"),
     MachineRoute::new("POST", "laser/release", "admin", "machines:manage"),
     MachineRoute::new("POST", "laser/objects", "operator", "jobs:prepare"),
     MachineRoute::new("POST", "laser/objects/check", "operator", "jobs:prepare"),
@@ -28,10 +30,13 @@ pub struct LaserPlugin {
 }
 
 impl LaserPlugin {
-    fn config(st: &Arc<AppState>, machine: &str) -> PluginResult<LaserConfig> {
+    /// The settings of the machine with the inputs in force (the last fresh reading the machine sent, or the settings of the simulator).
+    fn config(&self, st: &Arc<AppState>, machine: &str) -> PluginResult<LaserConfig> {
         let settings =
             work_machine_settings(st, machine, "laser").ok_or(PluginError::UnknownMachine)?;
-        LaserConfig::from_settings(&settings).map_err(PluginError::Bad)
+        let mut cfg = LaserConfig::from_settings(&settings).map_err(PluginError::Bad)?;
+        self.engine.resolve_inputs(machine, &mut cfg);
+        Ok(cfg)
     }
 }
 
@@ -91,18 +96,18 @@ impl MachinePlugin for LaserPlugin {
     }
 
     fn detail(&self, st: &Arc<AppState>, machine: &str) -> Value {
-        match Self::config(st, machine) {
+        match self.config(st, machine) {
             Ok(cfg) => self.engine.detail(machine, &cfg),
             Err(_) => Value::Null,
         }
     }
 
     fn phone_file_ready(&self, st: &Arc<AppState>, machine: &str) -> bool {
-        Self::config(st, machine).is_ok()
+        self.config(st, machine).is_ok()
     }
 
     fn phone_file_check(&self, st: &Arc<AppState>, machine: &str, text: &str) -> PluginResult<()> {
-        let cfg = Self::config(st, machine)?;
+        let cfg = self.config(st, machine)?;
         self.engine.check_unclamped(machine, &cfg, text)
     }
 
@@ -113,7 +118,7 @@ impl MachinePlugin for LaserPlugin {
         request: &Value,
         _by: &str,
     ) -> PluginResult<Prepared> {
-        let cfg = Self::config(st, machine)?;
+        let cfg = self.config(st, machine)?;
         self.engine.prepare(machine, &cfg, request)
     }
 
@@ -124,7 +129,7 @@ impl MachinePlugin for LaserPlugin {
         native_id: &str,
         _by: &str,
     ) -> PluginResult<()> {
-        let cfg = Self::config(st, machine)?;
+        let cfg = self.config(st, machine)?;
         self.engine.check_start(native_id, &cfg)?;
         self.engine.start(machine, native_id)
     }
@@ -153,7 +158,7 @@ impl MachinePlugin for LaserPlugin {
         machine: &str,
         native_id: &str,
     ) -> PluginResult<PluginStatus> {
-        if let Ok(cfg) = Self::config(st, machine) {
+        if let Ok(cfg) = self.config(st, machine) {
             self.engine.door_opened(native_id, &cfg);
         }
         self.engine.status(native_id)
@@ -171,8 +176,12 @@ impl MachinePlugin for LaserPlugin {
         body: &Value,
         _by: &str,
     ) -> PluginResult<Value> {
-        let cfg = Self::config(st, machine)?;
+        let cfg = self.config(st, machine)?;
         match route {
+            "laser/inputs" => {
+                let inputs = crate::laser::Inputs::from_body(body).map_err(PluginError::Bad)?;
+                Ok(self.engine.record_inputs(machine, inputs))
+            }
             "laser/test-fire" => self.engine.test_fire(machine, &cfg, body),
             "laser/release" => Ok(self.engine.release(machine)),
             "laser/objects" => crate::objects::describe(body, &cfg),

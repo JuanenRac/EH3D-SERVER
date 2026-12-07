@@ -4,7 +4,7 @@
 mod common;
 
 use axum::http::{Method, StatusCode};
-use common::{admin, call, scoped_token, server, PASSWORD};
+use common::{admin, call, scoped_token, server, server_with, PASSWORD};
 use serde_json::{json, Value};
 
 /// Every request of administration with a body that passes the checks of the shape, and the scope it needs.
@@ -89,7 +89,7 @@ fn refused_for_scope(status: StatusCode, body: &Value) -> bool {
 
 #[tokio::test]
 async fn a_token_with_scopes_needs_the_scope_of_each_request_of_administration() {
-    let s = server("admin-scopes-table");
+    let s = server_with("admin-scopes-table", |c| c.token_default_days = 0);
     let boss = admin(&s).await;
     // the token of a design program that was an administrator's: it can write catalogs, and nothing of the administration
     let program = scoped_token(&s, &boss, "admin", &["catalog:write", "projects:write"]).await;

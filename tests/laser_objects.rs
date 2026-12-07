@@ -9,7 +9,11 @@ use common::{admin, call, user, Server};
 use eh3d_server::{objects, settings};
 use serde_json::{json, Value};
 
-async fn laser(s: &Server, boss: &str, id: &str, settings: Value) {
+async fn laser(s: &Server, boss: &str, id: &str, mut settings: Value) {
+    // the inputs of the enclosure, the air and the focus are the settings of the simulator here, not readings of a machine
+    if let Some(map) = settings.as_object_mut() {
+        map.entry("interlock_source").or_insert(json!("simulator"));
+    }
     let (status, body) = call(
         s,
         Method::POST,

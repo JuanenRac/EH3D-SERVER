@@ -644,13 +644,13 @@ mod tests {
     #[test]
     fn a_key_that_is_a_path_of_the_computer_has_no_value_in_the_light_view() {
         let cfg = ServerConfig {
-            data_dir: "/private/place/of/the/data".into(),
-            studio_dir: Some("/private/studio".into()),
+            data_dir: "/hidden-place/of/the/data".into(),
+            studio_dir: Some("/hidden-place/studio".into()),
             ..ServerConfig::default()
         };
         let hot = Hot::from_config(&cfg);
         let view = values_view(&cfg, &hot, &Selection::default());
-        assert!(!view.to_string().contains("private"));
+        assert!(!view.to_string().contains("hidden-place"));
         let mut paths = 0;
         for e in entries().iter().filter(|e| e["format"] == "path") {
             let item = &view["settings"][e["key"].as_str().unwrap()];

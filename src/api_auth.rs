@@ -34,6 +34,11 @@ pub fn routes() -> Router<Shared> {
         .route("/api/v1/auth/keys", get(keys))
         .route("/api/v1/audit", get(audit_lines))
         .route("/api/v1/auth/apps", get(apps))
+        .route(
+            "/api/v1/auth/stations",
+            get(list_stations).post(add_station),
+        )
+        .route("/api/v1/auth/stations/:id", delete(delete_station))
 }
 
 fn internal() -> ApiError {
@@ -53,6 +58,9 @@ struct AppLogin {
     name: String,
     password: String,
     app: String,
+    /// The key of a registered station: the login is then made at that station, with the application it was registered as.
+    #[serde(default)]
+    station_key: Option<String>,
 }
 
 async fn login(
@@ -80,22 +88,32 @@ async fn login(
             "",
         ));
     }
-    let (name, app) = (b.name.clone(), b.app.clone());
+    let (name, declared) = (b.name.clone(), b.app.clone());
+    let at_station = b.station_key.is_some();
     let max = s.cfg.auth_max_sessions;
     let state = s.clone();
     let result = tokio::task::spawn_blocking(move || {
         let mut auth = state.auth.locked();
-        auth.login_with(&b.name, &b.password, now(), ip, &b.app, max)
+        match &b.station_key {
+            // the application is the station's, whatever the client named
+            Some(key) => auth.login_at_station(&b.name, &b.password, key, now(), ip, max),
+            None => auth
+                .login_with(&b.name, &b.password, now(), ip, &b.app, max)
+                .map(|(token, role, secs, id)| (token, role, secs, id, b.app.clone())),
+        }
     })
     .await
     .map_err(|_| internal())?;
+    let station = if at_station { "yes" } else { "no" };
     match &result {
-        Ok((_, role, _, id)) => s.audit.event(
+        Ok((_, role, _, id, app)) => s.audit.event(
             "login",
             &[
                 ("who", &name),
                 ("role", role.name()),
-                ("app", &app),
+                ("app", app),
+                ("declared_app", &declared),
+                ("station", station),
                 ("session", id),
                 ("ip", &shown_ip),
             ],
@@ -104,17 +122,88 @@ async fn login(
             "login_failed",
             &[
                 ("who", &name),
-                ("app", &app),
+                ("app", &declared),
+                ("station", station),
                 ("ip", &shown_ip),
                 ("code", e.code()),
             ],
         ),
     }
-    let (token, role, expires, id) = result?;
+    let (token, role, expires, id, app) = result?;
     Ok(Json(json!({
         "token": token, "name": name, "role": role, "app": app,
-        "session_id": id, "expires_s": expires,
+        "session_id": id, "expires_s": expires, "station": at_station,
     })))
+}
+
+/// The stations registered with the server (never their keys).
+async fn list_stations(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
+    crate::api::need(&who, Role::Admin)?;
+    crate::api::need_scope(&who, "admin:tokens")?;
+    let auth = s.auth.locked();
+    let items: Vec<Value> = auth
+        .stations()
+        .iter()
+        .map(|st| json!({ "id": st.id, "name": st.name, "app": st.app, "created": st.created }))
+        .collect();
+    Ok(Json(json!({ "stations": items })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewStation {
+    name: String,
+    app: String,
+}
+
+/// Registers a station (Studio on a computer of the workshop, a panel next to a machine): the answer has its key, shown this once. A login made with the key is made
+/// at the station, with the application given here.
+async fn add_station(
+    State(s): State<Shared>,
+    Authed(who, _): Authed,
+    ApiJson(b): ApiJson<NewStation>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    crate::api::need(&who, Role::Admin)?;
+    crate::api::need_scope(&who, "admin:tokens")?;
+    if !crate::apps::allowed(&s.cfg, &b.app) {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "bad_app",
+            "",
+        ));
+    }
+    let (station, key) = s.auth.locked().add_station(&b.name, &b.app, now())?;
+    crate::api::note(
+        &s,
+        "station_add",
+        &who,
+        &[("station", &station.id), ("app", &station.app)],
+    );
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({
+            "id": station.id, "name": station.name, "app": station.app, "created": station.created,
+            "key": key,
+        })),
+    ))
+}
+
+/// Removes a station: its key no longer logs in and the logins made with it are closed.
+async fn delete_station(
+    State(s): State<Shared>,
+    Authed(who, _): Authed,
+    Path(id): Path<String>,
+) -> ApiResult {
+    crate::api::need(&who, Role::Admin)?;
+    crate::api::need_scope(&who, "admin:tokens")?;
+    let closed = s.auth.locked().delete_station(&id)?;
+    crate::api::note(
+        &s,
+        "station_delete",
+        &who,
+        &[("station", &id), ("closed", &closed.to_string())],
+    );
+    Ok(Json(json!({ "ok": true, "closed": closed })))
 }
 
 async fn logout(State(s): State<Shared>, Authed(who, token): Authed) -> ApiResult {
@@ -147,7 +236,7 @@ fn info_json(info: &SessionInfo, current: bool) -> Value {
     json!({
         "id": info.id, "name": info.name, "role": info.role, "app": info.app,
         "created": info.created, "last_seen": info.last_seen, "expires": info.expires,
-        "ip": info.ip, "current": current,
+        "ip": info.ip, "current": current, "station": info.station,
     })
 }
 
@@ -162,6 +251,7 @@ async fn session(State(s): State<Shared>, Authed(who, token): Authed) -> ApiResu
         "name": who.name, "role": who.role, "is_token": who.is_token,
         "app": app,
         "session_id": info.as_ref().map(|i| i.id.clone()),
+        "station": info.as_ref().and_then(|i| i.station.clone()),
         "created": info.as_ref().map(|i| i.created),
         "last_seen": info.as_ref().map(|i| i.last_seen),
         "expires": info.as_ref().map(|i| i.expires),
@@ -319,6 +409,17 @@ async fn policy(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
             json!(h.audit_denials),
             h.is_safe("audit_denials"),
         ),
+        switch(
+            "auth_start_needs_station",
+            json!(c.auth_start_needs_station),
+            c.auth_start_needs_station,
+        ),
+        switch(
+            "plain_http_private_only",
+            json!(c.plain_http_private_only),
+            c.plain_http_private_only,
+        ),
+        switch("studio_csp", json!(c.studio_csp), c.studio_csp),
         switch(
             "project_require_if_match",
             json!(c.project_require_if_match),

@@ -53,6 +53,8 @@ pub struct SharedLink<T: LineTransport> {
     inner: Arc<Mutex<T>>,
     stopped: Arc<AtomicBool>,
     homing: Arc<AtomicBool>,
+    /// The work offset (`WCO:`) the controller last reported, read from the lines that pass.
+    wco: Arc<Mutex<Option<[f64; AXES]>>>,
 }
 
 /// What another thread uses to stop the machine.
@@ -65,6 +67,9 @@ pub struct StopHandle<T: LineTransport> {
     held: AtomicBool,
     /// How the stop ended: the reset goes out once, whoever asks for it.
     ended: Mutex<Option<StopRecord>>,
+    /// The work offset the controller last reported, shared with the link of the job: a report that gives only the work position (`WPos`, GRBL `$10=0`) is a
+    /// position of the machine only with it.
+    wco: Arc<Mutex<Option<[f64; AXES]>>>,
 }
 
 /// Shares a transport between the thread of a job and whoever may have to stop it.
@@ -72,11 +77,13 @@ pub fn share<T: LineTransport>(transport: T) -> (SharedLink<T>, StopHandle<T>) {
     let inner = Arc::new(Mutex::new(transport));
     let stopped = Arc::new(AtomicBool::new(false));
     let homing = Arc::new(AtomicBool::new(false));
+    let wco = Arc::new(Mutex::new(None));
     (
         SharedLink {
             inner: inner.clone(),
             stopped: stopped.clone(),
             homing: homing.clone(),
+            wco: wco.clone(),
         },
         StopHandle {
             inner,
@@ -84,8 +91,28 @@ pub fn share<T: LineTransport>(transport: T) -> (SharedLink<T>, StopHandle<T>) {
             homing,
             held: AtomicBool::new(false),
             ended: Mutex::new(None),
+            wco,
         },
     )
+}
+
+/// The work offset a status report carries (`WCO:x,y,z`), if it carries one.
+fn wco_of(line: &str) -> Option<[f64; AXES]> {
+    let body = line.trim().strip_prefix('<')?.strip_suffix('>')?;
+    let field = body.split('|').find_map(|p| p.strip_prefix("WCO:"))?;
+    let mut out = [0.0; AXES];
+    let mut count = 0;
+    for (i, n) in field.split(',').enumerate() {
+        let v: f64 = n.trim().parse().ok()?;
+        if !v.is_finite() {
+            return None;
+        }
+        if i < AXES {
+            out[i] = v;
+        }
+        count += 1;
+    }
+    (count >= 3).then_some(out)
 }
 
 impl<T: LineTransport> StopHandle<T> {
@@ -160,7 +187,8 @@ impl<T: LineTransport> StopHandle<T> {
         } else if let Err(e) = held {
             StopRecord::unknown(format!("the feed hold could not be written ({e})"))
         } else {
-            standstill(&mut *port, limit)
+            let known = *self.wco.locked();
+            standstill(&mut *port, limit, known)
         };
         if let Err(e) = port.write_all(&REAL_TIME_RESET) {
             record = StopRecord::unknown(format!(
@@ -173,11 +201,21 @@ impl<T: LineTransport> StopHandle<T> {
 }
 
 /// Asks the controller for its state until it says that the machine stands still, at most `limit`. Only a state read from the controller counts:
-/// silence, a state that goes on moving and an alarm all give a position that is not known.
-fn standstill<T: LineTransport>(port: &mut T, limit: Duration) -> StopRecord {
+/// silence, a state that goes on moving and an alarm all give a position that is not known. `wco` is the work offset known so far: a report that gives only the work
+/// position is turned into a position of the machine with it, and without it that position is not known.
+fn standstill<T: LineTransport>(
+    port: &mut T,
+    limit: Duration,
+    mut wco: Option<[f64; AXES]>,
+) -> StopRecord {
     for _ in 0..MOST_OLD_LINES {
         match port.read_line(Duration::from_millis(1)) {
-            Ok(Some(_)) => {}
+            // what the old lines say of the work offset still holds
+            Ok(Some(line)) => {
+                if let Some(w) = wco_of(&line) {
+                    wco = Some(w);
+                }
+            }
             _ => break,
         }
     }
@@ -198,7 +236,10 @@ fn standstill<T: LineTransport>(port: &mut T, limit: Duration) -> StopRecord {
             if line.starts_with("ALARM") {
                 return StopRecord::unknown("the controller went into alarm while it stopped");
             }
-            let Some(status) = parse_status(line, &mut [0.0; AXES]) else {
+            if let Some(w) = wco_of(line) {
+                wco = Some(w);
+            }
+            let Some(status) = parse_status(line, &mut wco.unwrap_or([0.0; AXES])) else {
                 continue;
             };
             let still = match status.state {
@@ -216,12 +257,22 @@ fn standstill<T: LineTransport>(port: &mut T, limit: Duration) -> StopRecord {
                 _ => false,
             };
             if still {
-                return if line.contains("MPos:") || line.contains("WPos:") {
-                    StopRecord::at([
-                        status.machine_mm[0],
-                        status.machine_mm[1],
-                        status.machine_mm[2],
-                    ])
+                let at = [
+                    status.machine_mm[0],
+                    status.machine_mm[1],
+                    status.machine_mm[2],
+                ];
+                return if line.contains("MPos:") {
+                    StopRecord::at(at)
+                } else if line.contains("WPos:") {
+                    // the work position is a position of the machine only with the work offset
+                    if wco.is_some() {
+                        StopRecord::at(at)
+                    } else {
+                        StopRecord::unknown(
+                            "the controller gave the position of the work and its work offset was not known",
+                        )
+                    }
                 } else {
                     StopRecord::unknown("the controller did not say where the machine stands")
                 };
@@ -267,6 +318,9 @@ impl<T: LineTransport> LineTransport for SharedLink<T> {
             }
             let line = self.inner.locked().read_line(left.min(TURN))?;
             if let Some(said) = &line {
+                if let Some(w) = wco_of(said) {
+                    *self.wco.locked() = Some(w);
+                }
                 // the answer to the homing cycle: it is over
                 let said = said.trim();
                 if said == "ok" || said.starts_with("error:") {
@@ -503,6 +557,49 @@ mod tests {
         // the link still works: a hold is not a stop
         link.write_all(b"~").unwrap();
         assert!(link.read_line(Duration::from_millis(30)).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_work_position_is_a_machine_position_only_with_the_work_offset() {
+        // the offset came in an earlier report that went through the link of the job
+        let (port, _) = reports(&["<Hold:0|WPos:10.000,20.000,-1.000|FS:0,0>"], &[]);
+        let (mut link, handle) = share(port);
+        handle
+            .inner
+            .lock()
+            .unwrap()
+            .waiting
+            .push_back("<Run|WPos:9.000,20.000,-1.000|WCO:5.000,5.000,0.000>".into());
+        assert!(link.read_line(Duration::from_millis(50)).unwrap().is_some());
+        let record = handle.finish(LIMIT);
+        assert!(record.known, "{record:?}");
+        assert_eq!(record.machine_mm, Some([15.0, 25.0, -1.0]));
+
+        // the offset is in the report of the stop itself
+        let (port, _) = reports(
+            &["<Hold:0|WPos:1.000,2.000,3.000|WCO:1.000,1.000,1.000>"],
+            &[],
+        );
+        let (_link, handle) = share(port);
+        let record = handle.finish(LIMIT);
+        assert_eq!(record.machine_mm, Some([2.0, 3.0, 4.0]), "{record:?}");
+
+        // no offset ever seen: the work position is not taken for the position of the machine
+        let (port, _) = reports(&["<Hold:0|WPos:10.000,20.000,-1.000|FS:0,0>"], &[]);
+        let (_link, handle) = share(port);
+        let record = handle.finish(LIMIT);
+        assert!(
+            !record.known && record.why.contains("work offset"),
+            "{record:?}"
+        );
+
+        // a report with the position of the machine needs no offset
+        let (port, _) = reports(&["<Idle|MPos:4.000,5.000,6.000>"], &[]);
+        let (_link, handle) = share(port);
+        assert_eq!(handle.finish(LIMIT).machine_mm, Some([4.0, 5.0, 6.0]));
+        assert_eq!(wco_of("<Idle|WCO:1,2>"), None);
+        assert_eq!(wco_of("<Idle|WCO:1,2,x>"), None);
+        assert_eq!(wco_of("ok"), None);
     }
 
     #[test]

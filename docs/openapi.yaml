@@ -1738,12 +1738,9 @@ paths:
       tags:
         - machines
       summary: Stop the machine now
-      description: "The stop button: ends the job that is active on the machine without naming it. `stopped` is false when this server has no job on the machine. Role operator or higher. Scope `jobs:cancel` if the token is limited by scopes."
-      x-role: operator
-      x-scope: "jobs:cancel"
+      description: "The stop button: ends the job that is active on the machine without naming it. Every login may stop, a viewer or a phone included, with no scope. `stopped` is false when this server has no job on the machine. Any login or token."
+      x-role: any
       x-error-codes:
-        - forbidden
-        - forbidden_scope
         - unauthorized
         - unknown_machine
       parameters:
@@ -1768,15 +1765,6 @@ paths:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
                 error: unauthorized
-                detail: ""
-        "403":
-          description: "Refused with `forbidden`, `forbidden_scope`."
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorBody"
-              example:
-                error: forbidden
                 detail: ""
         "404":
           description: "Refused with `unknown_machine`."
@@ -10059,7 +10047,7 @@ paths:
       tags:
         - work
       summary: Jog a CNC machine
-      description: "One move along an axis inside the travel of the machine, refused while a job runs or is held and while the machine is latched. Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
+      description: "One move along an axis inside the travel of the machine, refused while a job runs or is held and while the machine is latched. A login that was not made at a registered station names a live hold-to-run in `hold` (`403 hold_required` otherwise). Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
       x-role: operator
       x-scope: "jobs:start"
       x-error-codes:
@@ -10161,6 +10149,197 @@ paths:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
                 error: not_supported
+                detail: ""
+  "/work/machines/{id}/hold":
+    post:
+      operationId: post_work_machines_id_hold
+      tags:
+        - work
+      summary: "Take a hold-to-run button of a machine, after a confirmation apart"
+      description: "Only a person. The hold lives while the phone beats it at least every `phone_deadman_ms` and at most `phone_hold_max_s`; a jog or a test fire from a login that was not made at a registered station names it in `hold`. When it ends without a release the server stops the machine. Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
+      x-role: operator
+      x-scope: "jobs:start"
+      x-error-codes:
+        - bad_request
+        - forbidden
+        - forbidden_scope
+        - not_supported
+        - queue_full
+        - unauthorized
+        - unknown_machine
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says)."
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/HoldRequest"
+            example:
+              confirm: true
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/HoldTaken"
+        "400":
+          description: "Refused with `bad_request`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bad_request
+                detail: ""
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `forbidden`, `forbidden_scope`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: forbidden
+                detail: ""
+        "404":
+          description: "Refused with `unknown_machine`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unknown_machine
+                detail: ""
+        "429":
+          description: "Refused with `queue_full`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: queue_full
+                detail: ""
+        "501":
+          description: "Refused with `not_supported`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: not_supported
+                detail: ""
+  "/work/machines/{id}/hold/{hold}/beat":
+    post:
+      operationId: post_work_machines_id_hold_hold_beat
+      tags:
+        - work
+      summary: Keep a hold-to-run alive while the finger is on the button
+      description: "The hold lives `phone_deadman_ms` longer. Only the login that took it beats it. Any login or token."
+      x-role: any
+      x-error-codes:
+        - hold_required
+        - unauthorized
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says)."
+          schema:
+            type: string
+        - name: hold
+          in: path
+          required: true
+          description: "The id of a hold-to-run button, as `POST /work/machines/{id}/hold` gave it."
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/MachineOperation"
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `hold_required`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: hold_required
+                detail: ""
+  "/work/machines/{id}/hold/{hold}":
+    delete:
+      operationId: delete_work_machines_id_hold_hold
+      tags:
+        - work
+      summary: Let a hold-to-run go
+      description: "The finger left the button: the hold ends and, when a move it allowed may still be going, the machine is stopped (`stopped`). Any login or token."
+      x-role: any
+      x-error-codes:
+        - hold_required
+        - unauthorized
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says)."
+          schema:
+            type: string
+        - name: hold
+          in: path
+          required: true
+          description: "The id of a hold-to-run button, as `POST /work/machines/{id}/hold` gave it."
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/MachineOperation"
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `hold_required`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: hold_required
                 detail: ""
   "/work/machines/{id}/emergency-stop":
     post:
@@ -10308,7 +10487,7 @@ paths:
       tags:
         - work
       summary: "Fire a laser machine for a moment, to focus"
-      description: "A short pulse with the limits of a job and of `test_fire_max_pct`; refused while a job runs, while the machine is latched and while the enclosure or the air assist input is not in its safe position. Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
+      description: "A short pulse with the limits of a job and of `test_fire_max_pct`; refused while a job runs, while the machine is latched and while the enclosure or the air assist input is not in its safe position. A login that was not made at a registered station names a live hold-to-run in `hold` (`403 hold_required` otherwise). Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
       x-role: operator
       x-scope: "jobs:start"
       x-error-codes:
@@ -10527,6 +10706,101 @@ paths:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
                 error: queue_full
+                detail: ""
+  "/work/machines/{id}/laser/inputs":
+    post:
+      operationId: post_work_machines_id_laser_inputs
+      tags:
+        - work
+      summary: "Report the inputs of the enclosure, the air assist and the focus of a laser machine"
+      description: "With `interlock_source = live` (the default) these readings are the inputs of the machine; one older than `interlock_max_age_s`, or none, counts as the enclosure open, the air off and the head not focused. Role admin. Scope `machines:manage` if the token is limited by scopes."
+      x-role: admin
+      x-scope: "machines:manage"
+      x-error-codes:
+        - bad_plugin_request
+        - bad_request
+        - forbidden
+        - forbidden_scope
+        - not_supported
+        - unauthorized
+        - unknown_machine
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says)."
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/LaserInputs"
+            example:
+              enclosure_closed: true
+              air_assist_on: true
+              focused: true
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/MachineOperation"
+        "400":
+          description: "Refused with `bad_request`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bad_request
+                detail: ""
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `forbidden`, `forbidden_scope`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: forbidden
+                detail: ""
+        "404":
+          description: "Refused with `unknown_machine`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unknown_machine
+                detail: ""
+        "422":
+          description: "Refused with `bad_plugin_request`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bad_plugin_request
+                detail: ""
+        "501":
+          description: "Refused with `not_supported`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: not_supported
                 detail: ""
   "/work/machines/{id}/laser/release":
     post:
@@ -13002,6 +13276,176 @@ paths:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
                 error: storage
+                detail: ""
+  "/auth/stations":
+    get:
+      operationId: get_auth_stations
+      tags:
+        - auth
+      summary: List the registered stations
+      description: "Never their keys. Role admin. Scope `admin:tokens` if the token is limited by scopes."
+      x-role: admin
+      x-scope: "admin:tokens"
+      x-error-codes:
+        - forbidden
+        - forbidden_scope
+        - unauthorized
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/StationList"
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `forbidden`, `forbidden_scope`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: forbidden
+                detail: ""
+    post:
+      operationId: post_auth_stations
+      tags:
+        - auth
+      summary: Register a station
+      description: "A station is a computer or a panel of the workshop. The answer has its key, shown this once; a login made with it gets the application given here. With `auth_start_needs_station` on, only a login at a station sets a machine that moves going. Role admin. Scope `admin:tokens` if the token is limited by scopes."
+      x-role: admin
+      x-scope: "admin:tokens"
+      x-error-codes:
+        - bad_app
+        - bad_name
+        - bad_request
+        - forbidden
+        - forbidden_scope
+        - station_limit
+        - unauthorized
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/NewStation"
+            example:
+              name: bench-1
+              app: studio
+      responses:
+        "201":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Station"
+        "400":
+          description: "Refused with `bad_request`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bad_request
+                detail: ""
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `forbidden`, `forbidden_scope`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: forbidden
+                detail: ""
+        "409":
+          description: "Refused with `station_limit`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: station_limit
+                detail: ""
+        "422":
+          description: "Refused with `bad_app`, `bad_name`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bad_app
+                detail: ""
+  "/auth/stations/{id}":
+    delete:
+      operationId: delete_auth_stations_id
+      tags:
+        - auth
+      summary: Remove a station
+      description: "Its key no longer logs in and the logins made with it are closed (`closed`). Role admin. Scope `admin:tokens` if the token is limited by scopes."
+      x-role: admin
+      x-scope: "admin:tokens"
+      x-error-codes:
+        - forbidden
+        - forbidden_scope
+        - unauthorized
+        - unknown_station
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says)."
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/MachineOperation"
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `forbidden`, `forbidden_scope`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: forbidden
+                detail: ""
+        "404":
+          description: "Refused with `unknown_station`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unknown_station
                 detail: ""
   "/auth/apps":
     get:
@@ -16476,6 +16920,9 @@ components:
           type: number
         feed:
           type: number
+        hold:
+          type: string
+          description: The live hold-to-run of a login that was not made at a station.
       required:
         - axis
         - distance_mm
@@ -16488,10 +16935,50 @@ components:
           type: number
         seconds:
           type: number
+        hold:
+          type: string
+          description: The live hold-to-run of a login that was not made at a station.
       required:
         - power_pct
       additionalProperties: false
       description: "At most `test_fire_max_pct` of the full power and `test_fire_max_s` seconds."
+    HoldRequest:
+      type: object
+      properties:
+        confirm:
+          type: boolean
+      required:
+        - confirm
+      additionalProperties: false
+      description: The person confirmed apart that the machine may move.
+    HoldTaken:
+      type: object
+      properties:
+        hold:
+          type: string
+        beat_ms:
+          type: integer
+        max_s:
+          type: integer
+      required:
+        - hold
+        - beat_ms
+        - max_s
+      additionalProperties: false
+    LaserInputs:
+      type: object
+      properties:
+        enclosure_closed:
+          type: boolean
+        air_assist_on:
+          type: boolean
+        focused:
+          type: boolean
+      required:
+        - enclosure_closed
+        - air_assist_on
+        - focused
+      additionalProperties: false
     ObjectsRequest:
       type: object
       properties:
@@ -16586,6 +17073,9 @@ components:
         app:
           type: string
           description: "The application the login is for: one of `GET /auth/apps` (`studio`, `android`, `ios`, `watch`, `hmi`, `pcb`, `cam`...)."
+        station_key:
+          type: string
+          description: "The key of a registered station: the login is made at it, with the application it was registered as."
       required:
         - name
         - password
@@ -16607,6 +17097,9 @@ components:
           description: "Shown in the list of sessions; the token never is."
         expires_s:
           type: integer
+        station:
+          type: boolean
+          description: True when the login was made at a registered station.
       required:
         - token
         - name
@@ -16658,6 +17151,10 @@ components:
               items:
                 type: string
             - type: "null"
+        station:
+          oneOf:
+            - type: string
+            - type: "null"
       required:
         - name
         - role
@@ -16686,6 +17183,10 @@ components:
           type: string
         current:
           type: boolean
+        station:
+          oneOf:
+            - type: string
+            - type: "null"
       required:
         - id
         - name
@@ -16694,6 +17195,48 @@ components:
         - created
         - expires
         - current
+      additionalProperties: false
+    Station:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        app:
+          type: string
+        created:
+          type: integer
+        key:
+          type: string
+          description: "Only in the answer that registers it: shown once, never kept."
+      required:
+        - id
+        - name
+        - app
+        - created
+      additionalProperties: false
+    StationList:
+      type: object
+      properties:
+        stations:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Station"
+      required:
+        - stations
+      additionalProperties: false
+    NewStation:
+      type: object
+      properties:
+        name:
+          type: string
+        app:
+          type: string
+          description: "One of `GET /auth/apps`."
+      required:
+        - name
+        - app
       additionalProperties: false
     AuthSessionList:
       type: object

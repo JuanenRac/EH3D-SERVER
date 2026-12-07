@@ -3402,7 +3402,7 @@ async fn with_the_network_open_the_first_administrator_is_local_without_the_swit
 }
 
 #[tokio::test]
-async fn the_stop_of_a_machine_ends_the_job_that_runs_on_it_whoever_asks_and_a_viewer_cannot() {
+async fn the_stop_of_a_machine_ends_the_job_that_runs_on_it_whoever_asks_a_viewer_too() {
     let s = server("stop-machine");
     let boss = admin(&s).await;
     let operator = user_with_role(&s, &boss, "op1", "operator").await;
@@ -3415,9 +3415,10 @@ async fn the_stop_of_a_machine_ends_the_job_that_runs_on_it_whoever_asks_and_a_v
         (StatusCode::OK, json!(false)),
         "{body}"
     );
+    // stopping only makes a machine safer: a viewer may do it too
     assert_eq!(
         post(&s, &viewer, "/api/v1/machines/m1/stop", None).await.0,
-        StatusCode::FORBIDDEN
+        StatusCode::OK
     );
     assert_eq!(
         post(&s, &operator, "/api/v1/machines/nope/stop", None)
@@ -3724,7 +3725,9 @@ async fn a_program_token_can_expire_and_the_list_says_when_it_was_last_used() {
     let created = laptop["created"].as_u64().unwrap();
     assert_eq!(laptop["expires"].as_u64(), Some(created + 30 * 86_400));
     assert!(laptop["last_used"].is_null());
-    assert!(list[1]["expires"].is_null());
+    // made without days, it lasts token_default_days (90 by default)
+    let fixed = list[1]["created"].as_u64().unwrap();
+    assert_eq!(list[1]["expires"].as_u64(), Some(fixed + 90 * 86_400));
     // the program uses it: the list shows it
     let (status, _) = call(&s, Method::GET, "/api/v1/machines", Some(&secret), None).await;
     assert_eq!(status, StatusCode::OK);

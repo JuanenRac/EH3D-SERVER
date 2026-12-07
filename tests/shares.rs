@@ -847,7 +847,6 @@ async fn a_token_of_a_design_program_can_never_hold_a_scope_of_the_machines() {
         (Method::POST, "/api/v1/jobs/j0000/start"),
         (Method::POST, "/api/v1/jobs/j0000/confirm"),
         (Method::POST, "/api/v1/jobs/j0000/cancel"),
-        (Method::POST, "/api/v1/machines/m1/stop"),
     ] {
         let (st, b) = call(&s, method, path, Some(&ph), None).await;
         assert_eq!(

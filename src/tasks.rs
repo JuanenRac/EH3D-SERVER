@@ -752,6 +752,26 @@ impl AppState {
         };
         {
             let mut book = self.tasks.book.locked();
+            // the same request sent twice at once: the second one finds the first here, under the lock in which the first was added
+            if let Some(mine) = &record.idempotency {
+                let oldest = now().saturating_sub(limits.idempotency_ttl_s);
+                let earlier = book.list().iter().find(|t| {
+                    t.owner == owner
+                        && t.created >= oldest
+                        && t.idempotency.as_ref().is_some_and(|i| i.key == mine.key)
+                });
+                if let Some(t) = earlier {
+                    let same = t
+                        .idempotency
+                        .as_ref()
+                        .is_some_and(|i| i.body_sha256 == mine.body_sha256);
+                    return if same {
+                        Ok((t.clone(), true))
+                    } else {
+                        Err(TaskError::IdempotencyConflict)
+                    };
+                }
+            }
             let (all, mine) = book.unfinished(&owner);
             if all >= limits.max_tasks {
                 return Err(TaskError::QueueFull);

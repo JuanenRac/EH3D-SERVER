@@ -258,6 +258,7 @@ PATH_PARAMS = {
     "catalog": "The name of a catalog (`materials`, `tools`, `machine-profiles`, `footprints`, `symbols` or `components`).",
     "item": "The name of an item of the catalog (the value of its `id`, or of its `name` for footprints and symbols).",
     "app": "The application that owns the projects (`studio`, `android`, `pcb`...; see docs/AUTH.md).",
+    "hold": "The id of a hold-to-run button, as `POST /work/machines/{id}/hold` gave it.",
 }
 TAGS = [
     ("system", "Health, first set-up and the live session."),
@@ -363,8 +364,8 @@ op("DELETE", "/machines/{id}", "machines", "admin", "Remove a machine", scope="m
 op("GET", "/machines/{id}/spindle", "machines", "viewer", "Read the spindle and its limits", scope="machines:view", ok=(200, "Spindle", "application/json"), errors=MACHINE_ERR)
 op("PUT", "/machines/{id}/spindle", "machines", "admin", "Set the spindle, its switch and its limits", scope="machines:manage", body="SpindleChange", ok=(200, "Spindle", "application/json"),
    errors=MACHINE_ERR + ["bad_spindle"], desc="`guard` is `reject` (the default) or `warn`. Nothing changes when a value cannot be used.")
-op("POST", "/machines/{id}/stop", "machines", "operator", "Stop the machine now", scope="jobs:cancel", ok=(200, "StopResult", "application/json"), errors=MACHINE_ERR,
-   desc="The stop button: ends the job that is active on the machine without naming it. `stopped` is false when this server has no job on the machine.")
+op("POST", "/machines/{id}/stop", "machines", "any", "Stop the machine now", ok=(200, "StopResult", "application/json"), errors=MACHINE_ERR,
+   desc="The stop button: ends the job that is active on the machine without naming it. Every login may stop, a viewer or a phone included, with no scope. `stopped` is false when this server has no job on the machine.")
 op("GET", "/fleet", "machines", "viewer", "Every machine at once, grouped by station", scope="machines:view", ok=(200, "Fleet", "application/json"))
 
 # -- jobs
@@ -782,8 +783,11 @@ SCHEMAS.update({
     }, ["version", "checksum", "blocks", "gcode_bytes"], description="What a binary G-code file holds. A file packed with MeatPack is refused with `bgcode_unsupported`."),
     "CompatKeyRevoked": obj({"machine": s(), "revoked": B}, ["machine", "revoked"]),
     "MachineOperation": {"type": "object", "additionalProperties": True, "description": "What the operation of the plugin answers; each route says what it has."},
-    "JogRequest": obj({"axis": s("`x`, `y` or `z`."), "distance_mm": N, "feed": N}, ["axis", "distance_mm"], description="The distance is signed and at most `jog_max_mm`; the feed at most `jog_max_feed` (mm/min)."),
-    "TestFireRequest": obj({"power_pct": N, "seconds": N}, ["power_pct"], description="At most `test_fire_max_pct` of the full power and `test_fire_max_s` seconds."),
+    "JogRequest": obj({"axis": s("`x`, `y` or `z`."), "distance_mm": N, "feed": N, "hold": s("The live hold-to-run of a login that was not made at a station.")}, ["axis", "distance_mm"], description="The distance is signed and at most `jog_max_mm`; the feed at most `jog_max_feed` (mm/min)."),
+    "TestFireRequest": obj({"power_pct": N, "seconds": N, "hold": s("The live hold-to-run of a login that was not made at a station.")}, ["power_pct"], description="At most `test_fire_max_pct` of the full power and `test_fire_max_s` seconds."),
+    "HoldRequest": obj({"confirm": B}, ["confirm"], description="The person confirmed apart that the machine may move."),
+    "HoldTaken": obj({"hold": s(), "beat_ms": I, "max_s": I}, ["hold", "beat_ms", "max_s"]),
+    "LaserInputs": obj({"enclosure_closed": B, "air_assist_on": B, "focused": B}, ["enclosure_closed", "air_assist_on", "focused"]),
     "ObjectsRequest": obj({"paths": arr({"type": "object", "additionalProperties": True, "description": "`layer`, `points` and `closed` as in a vector job, and optionally `id`, `name` and `part`."}),
                            "operations": arr({"type": "object", "additionalProperties": True, "description": "The operations of the vector job (`layer`, `mode`, `power_pct`, `speed`, `passes`)."}),
                            "artifact_text": s("The JSON of a vector job, instead of `paths` and `operations`.")}, [],
@@ -876,20 +880,32 @@ OP_ERR = MACHINE_ERR + ["not_supported", "machine_alarm"]
 op("GET", "/work/machines/{id}/position", "work", "viewer", "Where a CNC machine is", scope="machines:view", errors=MACHINE_ERR + ["not_supported"], **MOP,
    desc="Only for a machine of the `cnc` plugin: the machine and the work position, the state word (`Idle`, `Run`, `Alarm`), the turns of the spindle and the values of the overrides.")
 op("POST", "/work/machines/{id}/jog", "work", "operator", "Jog a CNC machine", scope="jobs:start", body="JogRequest", errors=OP_ERR + ["bad_axis", "bad_feed", "jog_while_running", "out_of_travel", "bad_plugin_request"], **MOP,
-   desc="One move along an axis inside the travel of the machine, refused while a job runs or is held and while the machine is latched.", example={"axis": "x", "distance_mm": 5, "feed": 600})
+   desc="One move along an axis inside the travel of the machine, refused while a job runs or is held and while the machine is latched. A login that was not made at a registered station names a live hold-to-run in `hold` (`403 hold_required` otherwise).", example={"axis": "x", "distance_mm": 5, "feed": 600})
+op("POST", "/work/machines/{id}/hold", "work", "operator", "Take a hold-to-run button of a machine, after a confirmation apart", scope="jobs:start", body="HoldRequest", ok=(200, "HoldTaken", "application/json"),
+   errors=MACHINE_ERR + ["not_supported", "bad_request", "queue_full", "forbidden"],
+   desc="Only a person. The hold lives while the phone beats it at least every `phone_deadman_ms` and at most `phone_hold_max_s`; a jog or a test fire from a login that was not made at a registered station names it in `hold`. When it ends without a release the server stops the machine.",
+   example={"confirm": True})
+op("POST", "/work/machines/{id}/hold/{hold}/beat", "work", "any", "Keep a hold-to-run alive while the finger is on the button", ok=(200, "MachineOperation", "application/json"), errors=["hold_required"],
+   desc="The hold lives `phone_deadman_ms` longer. Only the login that took it beats it.")
+op("DELETE", "/work/machines/{id}/hold/{hold}", "work", "any", "Let a hold-to-run go", ok=(200, "MachineOperation", "application/json"), errors=["hold_required"],
+   desc="The finger left the button: the hold ends and, when a move it allowed may still be going, the machine is stopped (`stopped`).")
 op("POST", "/work/machines/{id}/emergency-stop", "work", "operator", "Stop a CNC machine or a 3D printer at once and latch it", scope="jobs:cancel", errors=MACHINE_ERR + ["not_supported", "printer_disconnected"], **MOP,
    desc="The job that runs ends at once, the spindle or the heaters go off and the machine is latched (`machine_alarm`, `printer_latched`) until an administrator releases it. It needs no body and does not wait for the queue.")
 op("POST", "/work/machines/{id}/release", "work", "admin", "Release the latch of an emergency stop of a CNC machine or a 3D printer", scope="machines:manage", errors=MACHINE_ERR + ["not_supported"], **MOP,
    desc="Only an administrator. A 3D printer is told to start again from the emergency stop; if it cannot be reached it is released all the same and the answer says it was not reset.")
 op("POST", "/work/machines/{id}/laser/test-fire", "work", "operator", "Fire a laser machine for a moment, to focus", scope="jobs:start", body="TestFireRequest",
    errors=MACHINE_ERR + ["not_supported", "laser_estop_latched", "machine_busy", "enclosure_open", "air_assist_off", "laser_power_limit", "test_fire_refused", "bad_plugin_request"], **MOP,
-   desc="A short pulse with the limits of a job and of `test_fire_max_pct`; refused while a job runs, while the machine is latched and while the enclosure or the air assist input is not in its safe position.",
+   desc="A short pulse with the limits of a job and of `test_fire_max_pct`; refused while a job runs, while the machine is latched and while the enclosure or the air assist input is not in its safe position. A login that was not made at a registered station names a live hold-to-run in `hold` (`403 hold_required` otherwise).",
    example={"power_pct": 1, "seconds": 0.1})
 op("POST", "/work/machines/{id}/phone-file", "work", "operator", "Queue a program file of a phone for a CNC or laser machine, held", scope="jobs:prepare", body="NewPhoneFile", ok=(201, "WorkJob", "application/json"),
    errors=MACHINE_ERR + ["phone_file_off", "phone_file_refused", "queue_full", "bad_gcode", "no_work", "too_big", "outside_course", "out_of_travel", "spindle_limit", "machine_alarm",
                          "laser_power_limit", "laser_feed_limit", "laser_estop_latched", "enclosure_open", "air_assist_off", "focus_not_checked"],
    desc="Off by default (`phone_files_cnc_enabled`, `phone_files_laser_enabled`). The server takes only the G-code words of a short list, then runs the checks of every job. The job is always held and marked `from_phone`: nothing starts it, and `authorize`, `start` and `resume` answer `403 phone_start_refused` to every login but a person of `studio`, `hmi`, `phoenix-cnc` or `phoenix-laser`. Simulator only.",
    example={"name": "part.nc", "text": "G21\nG0 X1\n"})
+op("POST", "/work/machines/{id}/laser/inputs", "work", "admin", "Report the inputs of the enclosure, the air assist and the focus of a laser machine", scope="machines:manage", body="LaserInputs",
+   errors=MACHINE_ERR + ["not_supported", "bad_plugin_request"], **MOP,
+   desc="With `interlock_source = live` (the default) these readings are the inputs of the machine; one older than `interlock_max_age_s`, or none, counts as the enclosure open, the air off and the head not focused.",
+   example={"enclosure_closed": True, "air_assist_on": True, "focused": True})
 op("POST", "/work/machines/{id}/laser/release", "work", "admin", "Release the latch of an emergency stop of a laser machine", scope="machines:manage", errors=MACHINE_ERR + ["not_supported"], **MOP,
    desc="Only an administrator: the operator who stopped the machine cannot release it.")
 op("POST", "/work/machines/{id}/laser/objects", "work", "operator", "List the objects of a vector job of a laser machine", scope="jobs:prepare", body="ObjectsRequest",
@@ -962,17 +978,22 @@ op("GET", "/work/machines/{id}/compat/octoprint", "work", "viewer", "The state o
 
 # -- the single login of every application (docs/AUTH.md)
 SCHEMAS.update({
-    "AppLoginRequest": obj({"name": s(), "password": s(), "app": s("The application the login is for: one of `GET /auth/apps` (`studio`, `android`, `ios`, `watch`, `hmi`, `pcb`, `cam`...).")},
+    "AppLoginRequest": obj({"name": s(), "password": s(), "app": s("The application the login is for: one of `GET /auth/apps` (`studio`, `android`, `ios`, `watch`, `hmi`, `pcb`, `cam`...)."),
+                            "station_key": s("The key of a registered station: the login is made at it, with the application it was registered as.")},
                            ["name", "password", "app"]),
-    "AppLoginResponse": obj({"token": s(), "name": s(), "role": ref("Role"), "app": s(), "session_id": s("Shown in the list of sessions; the token never is."), "expires_s": I},
+    "AppLoginResponse": obj({"token": s(), "name": s(), "role": ref("Role"), "app": s(), "session_id": s("Shown in the list of sessions; the token never is."), "expires_s": I,
+                             "station": {"type": "boolean", "description": "True when the login was made at a registered station."}},
                             ["token", "name", "role", "app", "session_id", "expires_s"]),
     "AuthClaims": obj({
         "name": s(), "role": ref("Role"), "is_token": B, "app": nullable(S), "session_id": nullable(S), "created": nullable(I), "last_seen": nullable(I),
-        "expires": nullable(I), "token_id": nullable(S), "template": nullable(S), "scopes": nullable(arr(S)),
+        "expires": nullable(I), "token_id": nullable(S), "template": nullable(S), "scopes": nullable(arr(S)), "station": nullable(S),
     }, ["name", "role", "is_token"], description="The claims of the login: who, with which role, for which application, limited to which scopes (a token of a program has no session, so `app` is null)."),
     "AuthSession": obj({
-        "id": s(), "name": s(), "role": ref("Role"), "app": s("Empty for a login made with `POST /login`."), "created": I, "last_seen": I, "expires": I, "ip": s(), "current": B,
+        "id": s(), "name": s(), "role": ref("Role"), "app": s("Empty for a login made with `POST /login`."), "created": I, "last_seen": I, "expires": I, "ip": s(), "current": B, "station": nullable(S),
     }, ["id", "name", "role", "app", "created", "expires", "current"]),
+    "Station": obj({"id": s(), "name": s(), "app": s(), "created": I, "key": s("Only in the answer that registers it: shown once, never kept.")}, ["id", "name", "app", "created"]),
+    "StationList": obj({"stations": arr(ref("Station"))}, ["stations"]),
+    "NewStation": obj({"name": s(), "app": s("One of `GET /auth/apps`.")}, ["name", "app"]),
     "AuthSessionList": obj({"sessions": arr(ref("AuthSession"))}, ["sessions"]),
     "Refreshed": obj({"expires_s": I}, ["expires_s"]),
     "LoggedOutAll": obj({"closed": I}, ["closed"]),
@@ -1033,6 +1054,13 @@ op("DELETE", "/auth/sessions/{id}", "auth", "person", "Close one login", errors=
    desc="A person closes their own logins; an administrator closes anybody's. The id is the one the list shows. The token of that login stops working at once.")
 op("GET", "/auth/policy", "auth", "admin", "See the switches of security", scope="admin:policy", ok=(200, "AuthPolicy", "application/json"),
    desc="What Studio shows in its security page: the values of the switches in `server.cfg` and which of them deserve attention. No secret is ever in it.")
+op("GET", "/auth/stations", "auth", "admin", "List the registered stations", scope="admin:tokens", ok=(200, "StationList", "application/json"),
+   desc="Never their keys.")
+op("POST", "/auth/stations", "auth", "admin", "Register a station", scope="admin:tokens", body="NewStation", ok=(201, "Station", "application/json"), errors=["bad_app", "bad_name", "station_limit"],
+   desc="A station is a computer or a panel of the workshop. The answer has its key, shown this once; a login made with it gets the application given here. With `auth_start_needs_station` on, only a login at a station sets a machine that moves going.",
+   example={"name": "bench-1", "app": "studio"})
+op("DELETE", "/auth/stations/{id}", "auth", "admin", "Remove a station", scope="admin:tokens", ok=(200, "MachineOperation", "application/json"), errors=["unknown_station"],
+   desc="Its key no longer logs in and the logins made with it are closed (`closed`).")
 op("GET", "/auth/apps", "auth", "any", "The applications the server accepts", ok=(200, "AuthApps", "application/json"))
 op("GET", "/settings/contract", "admin", "admin", "The contract of the settings and their values", scope="admin:policy", ok=(200, "SettingsContract", "application/json"),
    desc="Every key of `server.cfg` with its type, range, default, group, label, short help and warning in eight languages, whether a change is read at once or when the server starts, "

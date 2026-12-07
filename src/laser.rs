@@ -41,11 +41,13 @@ pub const SETTINGS_HELP: &[(&str, &str)] = &[
     ("test_fire_max_s", "the longest test fire, 0.01 to 10 seconds (1 by default)"),
     ("test_fire_max_pct", "the most power of a test fire, in percent of max_s, 0 to 10 (1 by default)"),
     ("require_enclosure_closed", "no job and no test fire while the enclosure input says open (true by default)"),
-    ("enclosure_closed", "the input of the enclosure: true when it is closed (true by default; the simulator takes it from here)"),
+    ("interlock_source", "where the inputs of the enclosure, the air assist and the focus come from: `live` (default), the readings the machine sends to POST .../laser/inputs, which count as open, off and not focused when none came within interlock_max_age_s; or `simulator`, the three settings below"),
+    ("interlock_max_age_s", "how old a reading of the inputs may be before it counts as missing, 0.2 to 60 seconds (2 by default)"),
+    ("enclosure_closed", "with interlock_source = simulator only: the input of the enclosure, true when it is closed (true by default)"),
     ("require_air_assist", "no job and no test fire while the air assist input says off (true by default)"),
-    ("air_assist_on", "the input of the air assist: true when it blows (true by default)"),
+    ("air_assist_on", "with interlock_source = simulator only: the input of the air assist, true when it blows (true by default)"),
     ("focus_check", "no job while the focus input says the head is not focused (true by default; a test fire does not need it)"),
-    ("focused", "the input of the focus: true when the head is focused (true by default)"),
+    ("focused", "with interlock_source = simulator only: the input of the focus, true when the head is focused (true by default)"),
     ("latch_on_door_open", "the enclosure opened while a job runs ends the job and latches the machine (true by default)"),
     ("m3_run_up_mm", "the run-up and run-out with the laser off of a vector job with laser_mode m3, 0.1 to 50 mm (2 by default)"),
     ("sim_rate","how many times faster than real time the simulated machine works, 0 to 100000 (1 by default; 0 is no waiting)"),
@@ -80,6 +82,12 @@ pub struct LaserConfig {
     pub latch_on_door_open: bool,
     pub m3_run_up: f64,
     pub sim_rate: f64,
+    /// The inputs come from the readings the machine sends (`true`, the default) or from the settings of the simulator.
+    pub interlock_live: bool,
+    /// How old a reading of the inputs may be, in seconds, before it counts as missing.
+    pub interlock_max_age_s: f64,
+    /// Where the three inputs in force were taken from: `settings`, `reading` or `missing` (no fresh reading: open, off and not focused).
+    pub inputs_from: &'static str,
 }
 
 impl Default for LaserConfig {
@@ -104,7 +112,41 @@ impl Default for LaserConfig {
             latch_on_door_open: true,
             m3_run_up: 2.0,
             sim_rate: 1.0,
+            interlock_live: true,
+            interlock_max_age_s: 2.0,
+            inputs_from: "settings",
         }
+    }
+}
+
+/// A reading of the inputs of a laser machine, as its node or controller sends it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Inputs {
+    pub enclosure_closed: bool,
+    pub air_assist_on: bool,
+    pub focused: bool,
+}
+
+impl Inputs {
+    /// Reads `{"enclosure_closed": bool, "air_assist_on": bool, "focused": bool}`: all three, and nothing else.
+    pub fn from_body(body: &Value) -> Result<Inputs, String> {
+        const KEYS: [&str; 3] = ["enclosure_closed", "air_assist_on", "focused"];
+        let map = body
+            .as_object()
+            .ok_or("the body is {\"enclosure_closed\", \"air_assist_on\", \"focused\"}")?;
+        if let Some(other) = map.keys().find(|k| !KEYS.contains(&k.as_str())) {
+            return Err(format!("{other} is not an input of a laser machine"));
+        }
+        let get = |key: &str| -> Result<bool, String> {
+            map.get(key)
+                .and_then(Value::as_bool)
+                .ok_or_else(|| format!("{key} is true or false and is always sent"))
+        };
+        Ok(Inputs {
+            enclosure_closed: get("enclosure_closed")?,
+            air_assist_on: get("air_assist_on")?,
+            focused: get("focused")?,
+        })
     }
 }
 
@@ -159,6 +201,15 @@ impl LaserConfig {
         if let Some(n) = number_in(settings, "sim_rate", 0.0, 100_000.0)? {
             cfg.sim_rate = n;
         }
+        if let Some(n) = number_in(settings, "interlock_max_age_s", 0.2, 60.0)? {
+            cfg.interlock_max_age_s = n;
+        }
+        match settings.get("interlock_source").map(Value::as_str) {
+            None => {}
+            Some(Some("live")) => cfg.interlock_live = true,
+            Some(Some("simulator")) => cfg.interlock_live = false,
+            Some(_) => return Err("interlock_source is `live` or `simulator`".into()),
+        }
         for (key, slot) in [
             (
                 "require_enclosure_closed",
@@ -193,6 +244,20 @@ impl LaserConfig {
 
     /// Refuses what the inputs of the machine do not allow: the enclosure open, the air assist off and, for a job that cuts, the head not focused.
     pub fn guard(&self, focus_needed: bool) -> Result<(), LaserError> {
+        let missing = self.inputs_from == "missing";
+        if missing
+            && (self.require_enclosure_closed
+                || self.require_air_assist
+                || (focus_needed && self.focus_check))
+        {
+            return fail(
+                "enclosure_open",
+                format!(
+                    "no reading of the inputs of the machine came within {} s (interlock_max_age_s): the enclosure counts as open, the air assist as off and the head as not focused",
+                    num(self.interlock_max_age_s)
+                ),
+            );
+        }
         if self.require_enclosure_closed && !self.enclosure_closed {
             return fail(
                 "enclosure_open",
@@ -1325,6 +1390,8 @@ impl LaserJob {
 pub struct LaserEngine {
     jobs: Mutex<HashMap<String, LaserJob>>,
     now: Mutex<HashMap<String, MachineNow>>,
+    /// The last reading of the inputs each machine sent, and when it came.
+    readings: Mutex<HashMap<String, (Inputs, std::time::Instant)>>,
 }
 
 /// The refusal of a job on a machine that an emergency stop latched.
@@ -1365,10 +1432,57 @@ impl LaserEngine {
         self.now.locked().get(machine).is_some_and(|m| m.latched)
     }
 
+    /// Keeps a reading of the inputs the machine sent (its node or controller): the enclosure, the air assist and the focus as they are now.
+    pub fn record_inputs(&self, machine: &str, inputs: Inputs) -> Value {
+        self.readings
+            .locked()
+            .insert(machine.to_string(), (inputs, std::time::Instant::now()));
+        json!({
+            "enclosure_closed": inputs.enclosure_closed, "air_assist_on": inputs.air_assist_on, "focused": inputs.focused,
+        })
+    }
+
+    /// Puts in `cfg` the inputs in force: with `interlock_source = live` the last reading if it is not older than `interlock_max_age_s`, and otherwise the enclosure
+    /// open, the air assist off and the head not focused (no reading is no permission); with `simulator`, the settings as they are.
+    pub fn resolve_inputs(&self, machine: &str, cfg: &mut LaserConfig) {
+        self.resolve_inputs_at(machine, cfg, std::time::Instant::now());
+    }
+
+    fn resolve_inputs_at(&self, machine: &str, cfg: &mut LaserConfig, now: std::time::Instant) {
+        if !cfg.interlock_live {
+            cfg.inputs_from = "settings";
+            return;
+        }
+        let fresh = self.readings.locked().get(machine).and_then(|(r, at)| {
+            (now.saturating_duration_since(*at).as_secs_f64() <= cfg.interlock_max_age_s)
+                .then_some(*r)
+        });
+        match fresh {
+            Some(r) => {
+                cfg.enclosure_closed = r.enclosure_closed;
+                cfg.air_assist_on = r.air_assist_on;
+                cfg.focused = r.focused;
+                cfg.inputs_from = "reading";
+            }
+            None => {
+                cfg.enclosure_closed = false;
+                cfg.air_assist_on = false;
+                cfg.focused = false;
+                cfg.inputs_from = "missing";
+            }
+        }
+    }
+
     /// What a client sees of the machine besides its state: the latch, where the head and the beam are, and the limits in force.
     pub fn detail(&self, machine: &str, cfg: &LaserConfig) -> Value {
         let now = self.now.locked().get(machine).cloned().unwrap_or_default();
         json!({
+            "inputs": {
+                "source": if cfg.interlock_live { "live" } else { "simulator" },
+                "from": cfg.inputs_from,
+                "enclosure_closed": cfg.enclosure_closed, "air_assist_on": cfg.air_assist_on, "focused": cfg.focused,
+                "max_age_s": cfg.interlock_max_age_s,
+            },
             "estop_latched": now.latched,
             "position_mm": { "x": now.x, "y": now.y },
             "beam_on": now.beam,
@@ -1598,7 +1712,8 @@ impl LaserEngine {
         }
     }
 
-    /// The enclosure opened while the job runs: when the machine says so, the job ends at once and the machine is latched.
+    /// The enclosure opened while the job runs: when the machine says so, the job ends at once and the machine is latched. With live inputs a reading that stopped
+    /// coming counts as an open enclosure.
     pub fn door_opened(&self, native_id: &str, cfg: &LaserConfig) -> bool {
         if !(cfg.latch_on_door_open && cfg.require_enclosure_closed && !cfg.enclosure_closed) {
             return false;

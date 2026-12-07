@@ -484,20 +484,25 @@ fn stop(c: &mut dyn Controller, shared: &Shared) -> Result<(), String> {
 /// Asks the controller until it says that the machine stands still, at most `limit`.
 fn standing(c: &mut dyn Controller, limit: Duration) -> StopRecord {
     let end = Instant::now() + limit;
+    // a hold may still be braking (`Hold:1`) and the state the controller gives does not tell: it counts as still when two reports in a row put the machine at the
+    // same place
+    let mut held_at: Option<[f64; 3]> = None;
     loop {
         match c.status() {
-            Ok(s)
-                if matches!(
-                    s.state,
-                    State::Idle | State::Hold | State::Check | State::Sleep
-                ) =>
-            {
+            Ok(s) if matches!(s.state, State::Idle | State::Check | State::Sleep) => {
                 return StopRecord::at([s.machine_mm[0], s.machine_mm[1], s.machine_mm[2]])
+            }
+            Ok(s) if s.state == State::Hold => {
+                let at = [s.machine_mm[0], s.machine_mm[1], s.machine_mm[2]];
+                if held_at == Some(at) {
+                    return StopRecord::at(at);
+                }
+                held_at = Some(at);
             }
             Ok(s) if s.state == State::Alarm => {
                 return StopRecord::unknown("the controller is in alarm")
             }
-            Ok(_) => {}
+            Ok(_) => held_at = None,
             Err(e) => return StopRecord::unknown(format!("the state could not be read ({e})")),
         }
         if Instant::now() >= end {
@@ -1801,5 +1806,71 @@ mod tests {
         assert_eq!(wait(&run, GState::finished), GState::Cancelled);
         assert!(recorder.0.lock().unwrap().iter().any(|c| c == "finish 3"));
         assert_eq!(run.stop_record(), Some(StopRecord::at([1.0, 2.0, 3.0])));
+    }
+
+    /// A controller that answers the request of the state with the next report of its list (the last one for ever).
+    struct Reports {
+        inner: SimController,
+        list: std::collections::VecDeque<(State, [f64; 3])>,
+    }
+
+    impl Controller for Reports {
+        fn family(&self) -> eh3d_controller::Family {
+            self.inner.family()
+        }
+        fn capabilities(&self) -> eh3d_controller::Capabilities {
+            self.inner.capabilities()
+        }
+        fn status(&mut self) -> Result<eh3d_controller::Status, eh3d_controller::Error> {
+            let (state, at) = if self.list.len() > 1 {
+                self.list.pop_front().unwrap()
+            } else {
+                *self.list.front().unwrap()
+            };
+            let mut s = self.inner.status()?;
+            s.state = state;
+            s.machine_mm[..3].copy_from_slice(&at);
+            Ok(s)
+        }
+        fn command(&mut self, command: Command) -> Result<(), eh3d_controller::Error> {
+            self.inner.command(command)
+        }
+        fn send_line(&mut self, line: &str) -> Result<(), eh3d_controller::Error> {
+            self.inner.send_line(line)
+        }
+    }
+
+    #[test]
+    fn a_hold_is_taken_as_still_only_when_the_machine_stays_where_it_was() {
+        let mut braking = Reports {
+            inner: SimController::new(),
+            list: [
+                (State::Hold, [1.0, 2.0, 3.0]),
+                (State::Hold, [1.5, 2.0, 3.0]),
+                (State::Hold, [2.0, 2.0, 3.0]),
+                (State::Hold, [2.0, 2.0, 3.0]),
+            ]
+            .into(),
+        };
+        assert_eq!(
+            standing(&mut braking, Duration::from_secs(5)),
+            StopRecord::at([2.0, 2.0, 3.0])
+        );
+        // a machine that never stops braking is not taken as still
+        let mut moving = Reports {
+            inner: SimController::new(),
+            list: (0..200)
+                .map(|i| (State::Hold, [f64::from(i), 0.0, 0.0]))
+                .collect(),
+        };
+        assert!(!standing(&mut moving, Duration::from_millis(300)).known);
+        let mut idle = Reports {
+            inner: SimController::new(),
+            list: [(State::Idle, [4.0, 5.0, 6.0])].into(),
+        };
+        assert_eq!(
+            standing(&mut idle, Duration::from_secs(1)),
+            StopRecord::at([4.0, 5.0, 6.0])
+        );
     }
 }

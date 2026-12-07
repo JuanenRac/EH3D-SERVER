@@ -874,7 +874,16 @@ impl AppState {
             view: prepared.view,
             decile: 0,
         };
-        self.work.jobs.locked().add(job.clone())?;
+        {
+            // the queue is looked at again in the lock in which the job is added: jobs prepared at the same time must not pass the limit together
+            let mut jobs = self.work.jobs.locked();
+            if jobs.queued_count() >= self.cfg.work_queue_max {
+                drop(jobs);
+                plugin.discard(self, machine, &job.native, &who.name);
+                return Err(WError::QueueFull.into());
+            }
+            jobs.add(job.clone())?;
+        }
         self.announce_job("job.created", &job);
         Ok(job)
     }

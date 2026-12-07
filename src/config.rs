@@ -284,6 +284,19 @@ pub struct ServerConfig {
     pub design_max_parallel: u64,
     /// The certificate (PEM) the reverse proxy in front of the server shows, so that `GET /auth/keys` can tell its SHA-256 fingerprint. The server does not terminate TLS itself.
     pub tls_cert_file: Option<PathBuf>,
+    /// Only a login made at a registered station (with its key) is taken to be at Studio or at a panel: any other login of a person is treated as a phone, so it does
+    /// not start, confirm or resume a machine that moves. On by default; off, the application a login names is believed, as in the first versions.
+    pub auth_start_needs_station: bool,
+    /// The longest gap between two beats of the hold-to-run button of a phone, in milliseconds: past it the hold ends and a move it allowed is stopped.
+    pub phone_deadman_ms: u64,
+    /// The longest a hold-to-run of a phone lasts in all, in seconds, however it beats.
+    pub phone_hold_max_s: u64,
+    /// Plain HTTP is answered only for clients on this computer or a private network (10/8, 172.16/12, 192.168/16, link-local, fc00::/7); a client at any other
+    /// address has to come through HTTPS (the reverse proxy of docs/DEPLOY.md). On by default.
+    pub plain_http_private_only: bool,
+    /// The pages of Studio carry a Content-Security-Policy that lets them load only from this server. On by default; the headers against framing and sniffing go
+    /// out in any case.
+    pub studio_csp: bool,
 }
 
 impl ServerConfig {
@@ -391,7 +404,7 @@ impl Default for ServerConfig {
             exit_on_panic: true,
             trust_forwarded_for: false,
             persist_sessions: false,
-            token_default_days: 0,
+            token_default_days: 90,
             events_ping_s: 30,
             events_idle_s: 90,
             audit_file: true,
@@ -446,6 +459,11 @@ impl Default for ServerConfig {
             design_max_output_kb: 4096,
             design_max_parallel: 1,
             tls_cert_file: None,
+            auth_start_needs_station: false,
+            phone_deadman_ms: 500,
+            phone_hold_max_s: 60,
+            plain_http_private_only: true,
+            studio_csp: true,
         }
     }
 }
@@ -822,6 +840,17 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
                     Some(PathBuf::from(value))
                 }
             }
+            "auth_start_needs_station" => {
+                c.auth_start_needs_station = flag(&key, value).map_err(at)?
+            }
+            "phone_deadman_ms" => {
+                c.phone_deadman_ms = number(&key, value, 100, 2_000).map_err(at)?
+            }
+            "phone_hold_max_s" => c.phone_hold_max_s = number(&key, value, 5, 600).map_err(at)?,
+            "plain_http_private_only" => {
+                c.plain_http_private_only = flag(&key, value).map_err(at)?
+            }
+            "studio_csp" => c.studio_csp = flag(&key, value).map_err(at)?,
             other => return Err(at(format!("unknown key '{other}'"))),
         }
     }
@@ -1141,8 +1170,32 @@ mod tests {
         assert!(!c.persist_sessions && c.audit_file && c.job_log);
         assert_eq!(
             (c.token_default_days, c.events_ping_s, c.events_idle_s),
-            (0, 30, 90)
+            (90, 30, 90)
         );
+        assert!(!c.auth_start_needs_station && c.plain_http_private_only && c.studio_csp);
+        assert_eq!((c.phone_deadman_ms, c.phone_hold_max_s), (500, 60));
+        let c = parse(
+            "auth_start_needs_station = true
+plain_http_private_only = no
+studio_csp = off
+phone_deadman_ms = 250
+phone_hold_max_s = 30
+token_default_days = 0
+",
+        )
+        .unwrap();
+        assert!(c.auth_start_needs_station && !c.plain_http_private_only && !c.studio_csp);
+        assert_eq!(
+            (c.phone_deadman_ms, c.phone_hold_max_s, c.token_default_days),
+            (250, 30, 0)
+        );
+        for bad in [
+            "phone_deadman_ms = 50\n",
+            "phone_deadman_ms = 5000\n",
+            "phone_hold_max_s = 1\n",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
         let c = parse(
             "exit_on_panic = off
 trust_forwarded_for = yes

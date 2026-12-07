@@ -24,7 +24,7 @@ use crate::auth::{Identity, Role};
 use crate::feed::{ClientGuard, FeedEvent, Filter};
 use crate::jobs::now;
 use crate::machines::valid_id;
-use crate::phone_files::{Kind, PHONE_APPS, START_APPS};
+use crate::phone_files::{Client, Kind};
 use crate::plugins::PluginError;
 use crate::state::AppState;
 use crate::sync::Locked;
@@ -43,6 +43,12 @@ pub fn routes() -> Router<Shared> {
         )
         .route("/api/v1/work/machines/:id/position", get(op_position))
         .route("/api/v1/work/machines/:id/jog", post(op_jog))
+        .route("/api/v1/work/machines/:id/hold", post(hold_arm))
+        .route(
+            "/api/v1/work/machines/:id/hold/:hold",
+            axum::routing::delete(hold_release),
+        )
+        .route("/api/v1/work/machines/:id/hold/:hold/beat", post(hold_beat))
         .route(
             "/api/v1/work/machines/:id/emergency-stop",
             post(op_emergency_stop),
@@ -55,6 +61,10 @@ pub fn routes() -> Router<Shared> {
         .route(
             "/api/v1/work/machines/:id/laser/release",
             post(op_laser_release),
+        )
+        .route(
+            "/api/v1/work/machines/:id/laser/inputs",
+            post(op_laser_inputs),
         )
         .route(
             "/api/v1/work/machines/:id/laser/objects",
@@ -346,11 +356,16 @@ fn role_of(name: &str) -> Role {
     }
 }
 
+/// The operations that move a machine or fire its beam outside a job: from a phone they need a live hold-to-run (`POST .../hold`).
+const HELD_OPS: [&str; 2] = ["jog", "laser/test-fire"];
+
 /// Does one of the routes a plugin adds under `/work/machines/{id}/`: the machine has to be of a plugin that has the route, and the caller has the role and the scope that
-/// the plugin names for it. The body is JSON, or nothing (an emergency stop must not need a body).
+/// the plugin names for it. The body is JSON, or nothing (an emergency stop must not need a body). An emergency stop is open to any valid login or token (a stop
+/// only makes the machine safer). A jog or a test fire from a phone names a live hold-to-run of its login in `hold`.
 async fn machine_op(
     s: &Shared,
     who: &Identity,
+    token: &str,
     id: &str,
     method: &'static str,
     route: &'static str,
@@ -371,8 +386,10 @@ async fn machine_op(
         .ok_or(PluginError::NotSupported(
             "this kind of machine has no such operation",
         ))?;
-    crate::api::need(who, role_of(spec.role))?;
-    crate::api::need_scope(who, spec.scope)?;
+    if route != "emergency-stop" {
+        crate::api::need(who, role_of(spec.role))?;
+        crate::api::need_scope(who, spec.scope)?;
+    }
     let body: Value = if raw.iter().all(u8::is_ascii_whitespace) {
         Value::Null
     } else {
@@ -385,10 +402,29 @@ async fn machine_op(
         })?
     };
     // a write with no body is an empty object (an emergency stop does not need a body); a read has none
-    let body = if method != "GET" && body.is_null() {
+    let mut body = if method != "GET" && body.is_null() {
         json!({})
     } else {
         body
+    };
+    // a phone moves the machine or fires the beam only while its button is held, and only with a hold it asked for apart
+    let hold = if HELD_OPS.contains(&route) && from_a_phone(s, who, token) {
+        let named = body
+            .as_object_mut()
+            .and_then(|o| o.remove("hold"))
+            .and_then(|v| v.as_str().map(str::to_string))
+            .ok_or_else(hold_missing)?;
+        sweep_holds(s);
+        s.holds
+            .locked()
+            .allow(&named, id, token, std::time::Instant::now())
+            .map_err(|_| hold_missing())?;
+        Some(named)
+    } else {
+        if let Some(o) = body.as_object_mut() {
+            o.remove("hold");
+        }
+        None
     };
     let state = s.clone();
     let (machine, by) = (id.to_string(), who.name.clone());
@@ -397,24 +433,192 @@ async fn machine_op(
             .operation(&state, &machine, route, &body, &by)
             .map_err(Fail::Plugin)
     })
-    .await?;
+    .await;
+    if let Some(named) = &hold {
+        // the move is over when the plugin answers; a hold that ended meanwhile stops the machine
+        let alive = s
+            .holds
+            .locked()
+            .alive(named, id, token, std::time::Instant::now());
+        s.holds.locked().settled(named);
+        if !alive {
+            stop_after_hold(s, id);
+        }
+    }
+    let answer = answer?;
     if method != "GET" {
-        crate::api::note(s, "work_machine_op", who, &[("machine", id), ("op", route)]);
+        let mut more = vec![("machine", id), ("op", route)];
+        if hold.is_some() {
+            more.push(("hold", "phone"));
+        }
+        crate::api::note(s, "work_machine_op", who, &more);
     }
     Ok(Json(answer))
+}
+
+fn hold_missing() -> ApiError {
+    ApiError::new(
+        StatusCode::FORBIDDEN,
+        "hold_required",
+        "from a phone a jog or a test fire needs a live hold-to-run of this login and machine: POST /api/v1/work/machines/{id}/hold with {\"confirm\": true}, beat it, and name it in `hold`",
+    )
+}
+
+/// Ends the holds that stopped beating and stops each machine on which one of them allowed a move that may still be going.
+fn sweep_holds(s: &Shared) {
+    let lapsed = s.holds.locked().sweep(std::time::Instant::now());
+    for machine in lapsed {
+        stop_after_hold(s, &machine);
+    }
+}
+
+/// A hold-to-run ended while a move it allowed may still be going: the machine gets its emergency stop when its plugin has one. The simulated machines finish a
+/// jog or a test fire before they answer, so this only acts on a machine that answers before it is done.
+fn stop_after_hold(s: &Shared, machine: &str) {
+    let Some(plugin) = s.work_find(machine) else {
+        return;
+    };
+    if plugin
+        .routes()
+        .iter()
+        .any(|r| r.method == "POST" && r.path == "emergency-stop")
+    {
+        let _ = plugin.operation(s, machine, "emergency-stop", &json!({}), "hold-to-run");
+    }
+    s.audit.event(
+        "hold_lapsed_stop",
+        &[("machine", machine), ("by", "server")],
+    );
 }
 
 macro_rules! machine_op {
     ($name:ident, $method:literal, $route:literal) => {
         async fn $name(
             State(s): State<Shared>,
-            Authed(who, _): Authed,
+            Authed(who, token): Authed,
             Path(id): Path<String>,
             body: axum::body::Bytes,
         ) -> ApiResult {
-            machine_op(&s, &who, &id, $method, $route, &body).await
+            machine_op(&s, &who, &token, &id, $method, $route, &body).await
         }
     };
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HoldAsk {
+    /// The person confirmed apart, on the phone, that the machine may move or fire while the button is held.
+    confirm: bool,
+}
+
+/// The machine has an operation that needs the hold-to-run from a phone.
+async fn holdable(s: &Shared, id: &str) -> Result<(), ApiError> {
+    let (state, wanted) = (s.clone(), id.to_string());
+    let plugin = run(move || {
+        state
+            .work_find(&wanted)
+            .ok_or(Fail::Work(WError::UnknownMachine))
+    })
+    .await?;
+    if plugin.routes().iter().any(|r| HELD_OPS.contains(&r.path)) {
+        Ok(())
+    } else {
+        Err(PluginError::NotSupported("this kind of machine has no jog and no test fire").into())
+    }
+}
+
+/// Gives a hold-to-run of a machine to the login that asks, after the person confirmed apart: it lives while the phone beats it (`.../beat`) at least every
+/// `phone_deadman_ms`, and `phone_hold_max_s` at the most.
+async fn hold_arm(
+    State(s): State<Shared>,
+    Authed(who, token): Authed,
+    Path(id): Path<String>,
+    ApiJson(b): ApiJson<HoldAsk>,
+) -> ApiResult {
+    crate::api::need(&who, Role::Operator)?;
+    crate::api::need_scope(&who, "jobs:start")?;
+    if who.is_token {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "a hold-to-run is held by a person",
+        ));
+    }
+    if !b.confirm {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "bad_request",
+            "the person confirms apart that the machine may move: {\"confirm\": true}",
+        ));
+    }
+    holdable(&s, &id).await?;
+    sweep_holds(&s);
+    let beat = Duration::from_millis(s.cfg.phone_deadman_ms);
+    let longest = Duration::from_secs(s.cfg.phone_hold_max_s);
+    let hold = s
+        .holds
+        .locked()
+        .arm(&id, &token, beat, longest, std::time::Instant::now())
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "queue_full",
+                "too many hold-to-run buttons are held at once",
+            )
+        })?;
+    // a watcher of the holds runs while there are any, so a button that stops beating stops the machine even when the phone sends nothing more
+    if s.holds.locked().start_watch() {
+        let st = s.clone();
+        let every = (beat / 4).max(Duration::from_millis(25));
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(every).await;
+                sweep_holds(&st);
+                if st.holds.locked().stop_watch_if_idle() {
+                    break;
+                }
+            }
+        });
+    }
+    crate::api::note(&s, "hold_arm", &who, &[("machine", &id)]);
+    Ok(Json(json!({
+        "hold": hold, "beat_ms": s.cfg.phone_deadman_ms, "max_s": s.cfg.phone_hold_max_s,
+    })))
+}
+
+/// A beat of the hold-to-run button: the hold lives `phone_deadman_ms` longer.
+async fn hold_beat(
+    State(s): State<Shared>,
+    Authed(_, token): Authed,
+    Path((id, hold)): Path<(String, String)>,
+) -> ApiResult {
+    sweep_holds(&s);
+    let beat = Duration::from_millis(s.cfg.phone_deadman_ms);
+    s.holds
+        .locked()
+        .beat(&hold, &id, &token, beat, std::time::Instant::now())
+        .map_err(|_| hold_missing())?;
+    Ok(Json(
+        json!({ "ok": true, "beat_ms": s.cfg.phone_deadman_ms }),
+    ))
+}
+
+/// The finger left the button: the hold ends, and a move it allowed that may still be going is stopped.
+async fn hold_release(
+    State(s): State<Shared>,
+    Authed(who, token): Authed,
+    Path((id, hold)): Path<(String, String)>,
+) -> ApiResult {
+    let moving = s
+        .holds
+        .locked()
+        .release(&hold, &id, &token)
+        .map_err(|_| hold_missing())?;
+    if moving {
+        stop_after_hold(&s, &id);
+    }
+    crate::api::note(&s, "hold_release", &who, &[("machine", &id)]);
+    Ok(Json(json!({ "ok": true, "stopped": moving })))
 }
 
 machine_op!(op_position, "GET", "position");
@@ -422,6 +626,7 @@ machine_op!(op_jog, "POST", "jog");
 machine_op!(op_emergency_stop, "POST", "emergency-stop");
 machine_op!(op_release, "POST", "release");
 machine_op!(op_test_fire, "POST", "laser/test-fire");
+machine_op!(op_laser_inputs, "POST", "laser/inputs");
 machine_op!(op_laser_release, "POST", "laser/release");
 machine_op!(op_laser_objects, "POST", "laser/objects");
 machine_op!(op_laser_objects_check, "POST", "laser/objects/check");
@@ -597,9 +802,9 @@ async fn create_job(
         Some(_) => return Err(bad_app()),
         None => s.auth.locked().app_of(&token).unwrap_or_default(),
     };
-    refuse_phone_generic(&s, &token, &b.machine).await?;
+    refuse_phone_generic(&s, &who, &token, &b.machine).await?;
     // a Bungard job asked by a phone waits, held and marked, for a person at Studio or at a panel
-    let from_phone = phone_bungard(&s, &token, &b.machine).await?;
+    let from_phone = phone_bungard(&s, &who, &token, &b.machine).await?;
     let state = s.clone();
     let (machine, name, request, by) = (b.machine, b.name, b.request, who.clone());
     let hold = b.hold || from_phone;
@@ -629,10 +834,19 @@ async fn create_job(
 
 // ---- program files from a phone (src/phone_files.rs) ------------------------------------------------------------------------------------
 
+/// Whether the request comes from a phone, as the server knows it (see [`Client::is_phone`]).
+pub(crate) fn from_a_phone(s: &Shared, who: &Identity, token: &str) -> bool {
+    Client::of(&s.auth.locked(), who, token).is_phone(s.cfg.auth_start_needs_station)
+}
+
 /// A login of a phone makes no job of a CNC or a laser machine through the generic route: its files go through `phone-file`, which keeps them held.
-async fn refuse_phone_generic(s: &Shared, token: &str, machine: &str) -> Result<(), ApiError> {
-    let from = s.auth.locked().app_of(token).unwrap_or_default();
-    if !PHONE_APPS.contains(&from.as_str()) {
+async fn refuse_phone_generic(
+    s: &Shared,
+    who: &Identity,
+    token: &str,
+    machine: &str,
+) -> Result<(), ApiError> {
+    if !from_a_phone(s, who, token) {
         return Ok(());
     }
     let (state, wanted) = (s.clone(), machine.to_string());
@@ -648,9 +862,13 @@ async fn refuse_phone_generic(s: &Shared, token: &str, machine: &str) -> Result<
 }
 
 /// Whether a login of a phone is asking for a job of a Bungard machine.
-async fn phone_bungard(s: &Shared, token: &str, machine: &str) -> Result<bool, ApiError> {
-    let from = s.auth.locked().app_of(token).unwrap_or_default();
-    if !PHONE_APPS.contains(&from.as_str()) {
+async fn phone_bungard(
+    s: &Shared,
+    who: &Identity,
+    token: &str,
+    machine: &str,
+) -> Result<bool, ApiError> {
+    if !from_a_phone(s, who, token) {
         return Ok(false);
     }
     let (state, wanted) = (s.clone(), machine.to_string());
@@ -662,23 +880,35 @@ async fn phone_bungard(s: &Shared, token: &str, machine: &str) -> Result<bool, A
     .await
 }
 
-/// A job that came from a phone is authorized, started or resumed only by a person logged in with an application of `START_APPS`.
-fn refuse_phone_release(s: &Shared, who: &Identity, token: &str, id: &str) -> Result<(), ApiError> {
-    let (from_phone, bungard) = s
+/// A job of a machine that moves (Bungard, CNC, laser) is not authorized, started or resumed from a phone, nor, with `auth_start_needs_station` on, by a program
+/// token whose own list does not name the scope; a job that came from a phone is authorized, started or resumed only by a person at Studio or at a panel (`START_APPS`, at a registered station when
+/// `auth_start_needs_station` is on).
+fn refuse_phone_release(
+    s: &Shared,
+    who: &Identity,
+    token: &str,
+    id: &str,
+    scope: &str,
+) -> Result<(), ApiError> {
+    let (from_phone, plugin) = s
         .work
         .jobs
         .locked()
         .get(id)
-        .map_or((false, false), |j| (j.from_phone, j.plugin == "bungard"));
-    // no phone sets a Bungard machine going, whoever prepared the job
-    if bungard {
-        crate::api::refuse_phone_run(s, token)?;
+        .map_or((false, String::new()), |j| (j.from_phone, j.plugin.clone()));
+    let moves = plugin == "bungard" || Kind::of(&plugin).is_some();
+    let client = Client::of(&s.auth.locked(), who, token);
+    let needs_station = s.cfg.auth_start_needs_station;
+    // no phone sets a machine that moves going, whoever prepared the job
+    if moves {
+        if client.is_phone(needs_station) {
+            return Err(crate::api::phone_run_refused());
+        }
+        if needs_station {
+            crate::api::need_explicit_scope(who, scope)?;
+        }
     }
-    if !from_phone {
-        return Ok(());
-    }
-    let from = s.auth.locked().app_of(token).unwrap_or_default();
-    if !who.is_token && START_APPS.contains(&from.as_str()) {
+    if !from_phone || client.may_release(needs_station) {
         return Ok(());
     }
     Err(ApiError::new(
@@ -1058,7 +1288,7 @@ async fn authorize_job(
 ) -> ApiResult {
     crate::api::need(&who, Role::Operator)?;
     crate::api::need_scope(&who, "jobs:authorize")?;
-    refuse_phone_release(&s, &who, &token, &id)?;
+    refuse_phone_release(&s, &who, &token, &id, "jobs:authorize")?;
     let hash = named_hash(&body)?.ok_or_else(|| {
         ApiError::new(
             StatusCode::BAD_REQUEST,
@@ -1086,7 +1316,7 @@ async fn start_job(
 ) -> ApiResult {
     crate::api::need(&who, Role::Operator)?;
     crate::api::need_scope(&who, "jobs:start")?;
-    refuse_phone_release(&s, &who, &token, &id)?;
+    refuse_phone_release(&s, &who, &token, &id, "jobs:start")?;
     let hash = named_hash(&body)?;
     let state = s.clone();
     let (wanted, by) = (id.clone(), who.clone());
@@ -1116,7 +1346,7 @@ async fn resume_job(
 ) -> ApiResult {
     crate::api::need(&who, Role::Operator)?;
     crate::api::need_scope(&who, "jobs:start")?;
-    refuse_phone_release(&s, &who, &token, &id)?;
+    refuse_phone_release(&s, &who, &token, &id, "jobs:start")?;
     let state = s.clone();
     let (wanted, by) = (id.clone(), who.clone());
     let job = run(move || state.work_resume(&wanted, &by)).await?;
