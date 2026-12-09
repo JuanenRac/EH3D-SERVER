@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/printer_drivers.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! How the server talks to a 3D printer: the normalized state of a printer, the driver that every kind of printer has to be, and the drivers for the printers that answer
 //! over HTTP, Klipper through Moonraker and OctoPrint. The machines of the plugin `printer3d` (`src/printer3d.rs`) work on a driver and do not know which printer is behind.
 //!

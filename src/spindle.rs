@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/spindle.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The spindle a machine carries and what it can hold. A machine has two spindles it can be fitted with: the one it leaves the factory with (`original`) and one with a
 //! variable-frequency drive that the node of the machine drives (`vfd`). Each has limits: the slowest and the fastest turns, the fastest feed along the cut (XY) and of the plunge
 //! (Z), the power and the thickest bit. The server keeps which one a machine carries and, with the safety switch on (the default), refuses a job that asks for more than that

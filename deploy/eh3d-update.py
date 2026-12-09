@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+# =============================================================================
+# EH3D-SERVER - deploy/eh3d-update.py
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
 # EH3D-SERVER - deploy/eh3d-update.py
 # Copyright (C) 2026 JuanenRac (Electro Hobby 3D). GPL-3.0-or-later.
 """The helper that updates the installed EH3D services from the releases of GitHub.

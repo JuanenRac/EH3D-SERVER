@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/machine_scopes.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The scopes of the requests about the machines and their head: a token that has scopes needs the scope of each request even if its role would
 //! allow it, and a token without scopes keeps whatever its role allows.
 

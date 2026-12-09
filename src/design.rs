@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/design.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Runs the design program on a board of a project and keeps its report as a file of the project: `POST /api/v1/apps/pcb/jobs`.
 //!
 //! The server does not make the design work itself: it runs the program that is installed on the computer (`phoenix`), and only when the settings say so. The run is

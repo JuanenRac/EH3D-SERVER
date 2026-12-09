@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/projects.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Projects, their revisions and who they are shared with.
 //!
 //! A project is a name, an owner and a line of **revisions**; each revision points to an artifact (the file of the design at that moment). The server keeps the file as it is

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/tickets.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Tickets: a way to open the camera or the websocket from a place that cannot send a header (a browser's `<img>` and `WebSocket`) without putting the
 //! token of the session in the address, where it would stay in the history, in the logs of a proxy and in the `Referer`.
 //!

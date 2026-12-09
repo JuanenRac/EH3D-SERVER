@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/pcb.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The board station with no machine behind: jobs that make a report about a board and move nothing. The plugin `pcb` (`src/plugin_pcb.rs`) only hands the stations of the
 //! server to this engine.
 //!

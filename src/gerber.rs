@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/gerber.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The Gerber and drill files read and checked, with no machine and no movement at all: the plugin `gerber` (`src/plugin_gerber.rs`) hands the workers of the server to this
 //! engine. A job here is a report: `load` reads the files and lists the layers (function, units, box, apertures), `drc` goes over a basic set of rules (the width of the
 //! tracks, the gap between pads, the size of the holes, the ring left around a hole, the distance to the edge of the board) and `report` gives both as text or as data.

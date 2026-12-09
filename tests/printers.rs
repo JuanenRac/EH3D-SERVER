@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/printers.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The printers the server watches, through the real router: the switch, the roles, the secret that is never shown or audited, several printers read at once from printers
 //! in memory (a Moonraker on `127.0.0.1` with a port the system gives, that writes down every request), and the proof that no route and no reading can write to a
 //! printer. No test opens a real network and nothing here has run on a real printer.

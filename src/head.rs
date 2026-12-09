@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/head.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The node of the drill head (EH3D-NODE-BUNGARD-AUX) seen through the server: the server asks the node for its status, its camera and its measure of the table with
 //! the address and the token that are in the machine's configuration (`head_address`, `head_token`), so a program or a browser that cannot reach the node (another
 //! network) reaches it through the server, with the same login as everything else.

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/secrets.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The keys that settings of a machine hold and that nobody reads back: the key of the API of a printer is kept in the settings of its machine (it is how the server reaches
 //! the printer) and is shown as a row of stars wherever the settings are shown. A person who changes the settings and sends the stars back keeps the key that is there.
 

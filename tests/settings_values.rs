@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/settings_values.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The light, read-only view of the settings (`GET /api/v1/settings/values`) end to end through the real router: who may read it (a viewer, an operator, an administrator, a
 //! login of the `hmi` application and a token with other scopes; nobody who is not logged in), that it has no text, no secret and no path and is small, that its `ETag` and
 //! `If-None-Match` work, that a change of the policy changes the tag and shows as `override`, that a query that does not fit is refused with a name, and that a refusal is in the

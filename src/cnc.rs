@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/cnc.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The CNC machines with no hardware behind: routers, mills and engravers driven by G-code, held to the travel of the machine, with a jog that has limits and an emergency
 //! stop that latches the machine until an administrator releases it. The plugin `cnc` (`src/plugin_cnc.rs`) only hands the machines of the server to this engine.
 //!

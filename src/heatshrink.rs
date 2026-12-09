@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/heatshrink.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The compression the files of binary G-code use for their blocks when a printer with little memory reads them: an LZSS stream in which each item is a tag bit and then either
 //! a literal byte (tag 1, 8 bits) or a copy of bytes that came before (tag 0, then the distance minus one in `window` bits and the length minus one in `lookahead` bits).
 //! The bits are packed from the highest bit of each byte and the last byte is filled with zeros. The two shapes in use are a window of 11 bits with a lookahead of 4 and a

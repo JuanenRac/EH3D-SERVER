@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/api_catalogs.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The interface of the shared catalogs, under `/api/v1/catalogs`: everybody who is logged in reads (search, filters, sorting, pages, `ETag` and `If-None-Match`), an
 //! administrator writes. The rules are in `src/catalogs.rs` and `docs/CATALOGS.md`.
 

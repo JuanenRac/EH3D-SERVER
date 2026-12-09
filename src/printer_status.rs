@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/printer_status.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The contract of what a 3D printer says, whatever its family (`eh3d.printers.status/1`), and the readers of what each family says: the `print` report of a Bambu Lab printer
 //! in LAN mode and the objects of Klipper through Moonraker. Everything here is **read-only** and pure: it turns JSON that came from a machine on the network into the words
 //! of the contract.

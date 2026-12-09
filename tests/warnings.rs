@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/warnings.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The catalog of the warnings of a routing or drilling view (`src/errors.rs`, `WARNINGS`) against the source of the plan: a warning the plan can give that the
 //! catalog does not have, or a warning of the catalog that the plan no longer gives, fails here. Each has its sentence in the eight languages, the catalog is
 //! written to `docs/warning-codes.json` for the clients, and `docs/API.md` names every code.

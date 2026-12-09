@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/tasks.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The computing tasks end to end: the requests go through the real router and the engine of the self-test runs on its own thread. What is tested includes what must be
 //! refused: other people's tasks, a second request with the same key and another body, a queue that is full, a cancel at the wrong moment.
 

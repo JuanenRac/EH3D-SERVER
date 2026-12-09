@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/bambu_source.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Where the messages of the report of a Bambu Lab printer come from, as a contract that can only read: [`MessageSource`] hands out one message at a time and has **no way to
 //! send anything**, so nothing built on it can change what a printer does. Three sources exist:
 //!

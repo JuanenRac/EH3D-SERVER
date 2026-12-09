@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/bambu.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! A Bambu Lab printer in LAN mode, as far as the server needs it: what the printer reports over MQTT (the temperatures, the layer, the progress), the commands the server
 //! sends it (hold, go on, cancel, a line of G-code, start a file it was given over FTPS), the chain of trust of the connection and a printer in memory that does all of that so
 //! the driver (`src/printer_lan.rs`) is tried without one. This is an EXPERIMENT: the connection to a real printer (MQTT over TLS on port 8883, with the access code

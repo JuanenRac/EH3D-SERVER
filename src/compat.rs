@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/compat.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The keys of the compatibility routes: a machine of the plugin `printer3d` that programs written for Moonraker or OctoPrint may read has an API key of its own, and
 //! the server keeps only the SHA-256 of it (in `compat-keys.json` of the data folder), never the key. The key is shown once, when an administrator makes it
 //! (`POST /api/v1/work/machines/{id}/compat/key`), and a new one replaces the old. The routes themselves are in `src/api_compat.rs`; they answer only while the switch

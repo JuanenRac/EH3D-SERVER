@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/auth.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Who may use the server: users with a role, the sessions they log in with and the long-lived tokens that programs use.
 //!
 //! Three roles: a **viewer** reads, an **operator** also prepares, starts, stops and confirms jobs, an **administrator** also manages users,

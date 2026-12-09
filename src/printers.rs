@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/printers.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The 3D printers the server watches, **read-only**: a list of printers (their family of protocol, their address and the key of each), a reader for each one
 //! (`src/printer_readers.rs`) and what each said last, in the contract `eh3d.printers.status/1` (`src/printer_status.rs`). Nothing here can ask a printer to do anything:
 //! there is no pause, no stop, no temperature to set, no G-code and no file to give; the machines of the plugin `printer3d` that print are another thing and are not

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/machine_feasibility.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! A feasibility pass over every machine configuration the server can simulate (`laser`, `pnp`, `cnc`, `pcb`, `printer3d`, `cam`, `gerber`, `vision`, `cad`, the machines of
 //! `bungard` and the `demo` machine): each one is made, shows up in the list of the machines, is at rest, keeps limits that make sense and says in its detail that it has only
 //! run against a simulator, so that no client shows it as proven on hardware. It is the check that runs in the CI on every one of them at once.

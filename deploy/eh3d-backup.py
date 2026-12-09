@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+# =============================================================================
+# EH3D-SERVER - deploy/eh3d-backup.py
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
 # EH3D-SERVER - deploy/eh3d-backup.py
 # Copyright (C) 2026 JuanenRac (Electro Hobby 3D). GPL-3.0-or-later.
 """Copies the data folder of the EH3D server (users, tokens, machines, jobs) into one archive, and keeps only the newest ones.

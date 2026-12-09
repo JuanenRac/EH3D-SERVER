@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/settings_contract.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The contract of the settings (`GET /api/v1/settings/contract`, `docs/settings-contract.json`) end to end through the real router: who may read it, that every key the
 //! policy writes can be written the way the contract says, that a refusal names the key, that a change says whether it needs a restart and is in the audit with the old and the
 //! new value, and that a key the contract marks as secret never has a value. Nothing here is random: every value comes from the contract itself.

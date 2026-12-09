@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/printer_readers.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The readers of the printers, one for each family of protocol. A reader **only reads**: the trait [`StatusReader`] has no way to ask a printer to do anything, the reader of
 //! Moonraker is built on [`GetOnly`], which refuses every request that is not a `GET` with no body, and the reader of a Bambu printer writes only what MQTT needs to be
 //! told (the connection, the subscription to the reports, the acknowledgements and the pings) and the one request that asks for the whole state (`pushall`).

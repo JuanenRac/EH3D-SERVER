@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/auth_apps.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The single login of every application end to end through the real router: the claims, the list and the closing of the sessions, the limits, the policy of the passwords,
 //! the switches of security that Studio shows, and what the audit says (and does not say).
 

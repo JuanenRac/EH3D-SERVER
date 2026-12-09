@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/work.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The generic work of the machines end to end through the real router: the plugins, their machines, the queue of jobs with its history, the adapter of the Bungard
 //! machines, the stream of events (server-sent events) and the notifications.
 

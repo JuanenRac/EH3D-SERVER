@@ -1,3 +1,8 @@
+# =============================================================================
+# EH3D-SERVER - tests/test_backup.py
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
 # EH3D-SERVER - tests/test_backup.py: the backup of the data folder (deploy/eh3d-backup.py).    python -I tests/test_backup.py
 import importlib.util
 import os

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/phone_bungard.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! A login of a phone prepares a Bungard job but never sets the machine going, on either job route. Everything runs on the demo machine; nothing here has run on a real one.
 
 mod common;

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/plugin_pnp.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The `pnp` plugin: pick-and-place machines that the server runs in simulation until a real machine is connected behind the same operations. The work is in
 //! `src/pnp.rs` (the feeders, the placement jobs, the head and the simulated run); this file hands it the machines that were made with `POST /api/v1/work/machines` for the
 //! plugin `pnp`.

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/plugins.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The machine plugins: how the server talks to a kind of machine without knowing which.
 //!
 //! The generic queue of jobs (`/api/v1/work/jobs`, `src/work.rs`) and the stream of events do not know what a drill or a laser is: they ask the **plugin** of the machine to

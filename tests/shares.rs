@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/shares.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Who owns what, who it is shared with, and what a token may do: projects with their revisions, the sharing of projects and of artifacts, the scopes and the templates of the
 //! tokens of programs. Most of these tests are about what must be refused.
 

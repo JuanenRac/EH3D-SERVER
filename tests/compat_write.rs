@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/compat_write.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The routes of Moonraker and OctoPrint that WRITE: off behind a switch of their own (`compat_write`), opened only by a key that was made to write, acting as an operator that
 //! exists for one machine, and never starting a print by themselves: an uploaded file waits in the queue, a program may start it only when the machine says so
 //! (`compat_start`), and pausing and cancelling work on what runs.

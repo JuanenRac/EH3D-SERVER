@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/routes_doc.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The checklist of the routes: every route that the files of the tasks, the artifacts and the projects register has to be written down in `docs/API.md`, with the same shape
 //! (the names of the parameters may differ), and the document must not describe a request of these families that is not there. The contract of all the routes is the
 //! OpenAPI document (`docs/openapi.yaml`, with `docs/openapi.json` and the table `docs/ROUTES.md`), which `tests/openapi.rs` compares with the router; this file keeps

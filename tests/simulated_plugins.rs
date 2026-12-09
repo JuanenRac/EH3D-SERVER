@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/simulated_plugins.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The plugins `laser`, `pnp`, `pcb`, `cnc`, `gerber`, `cam` and `printer3d` end to end through the real router: their machines and settings, the checks of the jobs, the
 //! limits, the emergency stop that latches a laser, a CNC machine or a printer until an administrator releases it, the feeders of a pick-and-place machine, the reports of a
 //! board station and the checks of the heaters. They are simulators: nothing here has run on a real machine.

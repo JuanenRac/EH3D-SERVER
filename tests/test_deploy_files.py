@@ -1,3 +1,8 @@
+# =============================================================================
+# EH3D-SERVER - tests/test_deploy_files.py
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
 # EH3D-SERVER - tests/test_deploy_files.py: the files of the deployment (systemd units, the Caddy example) say what the guide says they do.    python -I tests/test_deploy_files.py
 import importlib.util
 import re

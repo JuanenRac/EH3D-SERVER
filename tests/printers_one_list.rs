@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/printers_one_list.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The one list of the printers: the machines of the plugin `bambu` in `GET /api/v1/printers`, off by default, read only and without private data.
 //! Everything here is simulated; nothing is connected to.
 

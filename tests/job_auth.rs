@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/job_auth.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The authorization of a job by the hash of what it will do (`POST /api/v1/work/jobs/:id/authorize`, and the hash a start may name), through the real router, against the
 //! simulated machines. Off by default (`work_require_authorization`): a job then starts as it always did. Nothing here has run on a real machine.
 

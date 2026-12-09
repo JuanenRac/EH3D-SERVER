@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/plugin_cad.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The `cad` plugin: checks and reports of the project file of EH3D-PHOENIX-CAD, made by a simulated station. There is no geometry kernel here: the station reads the structure of the
 //! file (the parts, the sketches and the features and how they point to one another) and counts and checks that, so a program is tried against the whole chain (a project, a check,
 //! a report as an artifact) without the program that draws. It says `evidence: simulator` everywhere.

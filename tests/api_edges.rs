@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/api_edges.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The edges of the interface: requests that are wrong in some way must get a client error with a body that can be read, never a server error or a panic.
 
 use std::path::PathBuf;

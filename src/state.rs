@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/state.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! What the server is made of while it runs: the users, the machines, the jobs, the jobs that are running and the channel that tells every
 //! client what changes. The running of a job is the library of EH3D-DRILLPRO (`RealRun`: its own thread, the handshake, the arming, the items,
 //! the stop); the server only starts it, follows it and relays what it says.

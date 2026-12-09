@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/programs.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The programs and the server together: the run of EH3D-DRILLPRO and EH3D-ROUTEPRO that sends its job to the server (`connection = server`)
 //! against the real server on a real port, with the machine on the simulator.
 

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/check.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! `eh3d-server --check [--config FILE]`: verifies what the server would start from, without starting it and without writing anything: the file of the settings, the file of
 //! the changes of the security page (`policy.json`) in the data folder and the contract of the settings the server embeds.
 //!

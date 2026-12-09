@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/bambu_read.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The plugin `bambu` end to end through the real router: machines that only READ the state of a Bambu Lab printer. What is checked here: the plugin is listed as read only and as a
 //! simulator; it is off until the switch of the security page and the setting of the machine are on; a simulated print and the captures written below are read into the normalized
 //! state (a complete report, a partial one, extra fields, values out of range, a cut file, an error of the health list, the AMS); the interval between two readings and the size

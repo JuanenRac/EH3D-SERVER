@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/errors.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The catalog of the error codes of the API: every refusal is `{"error": "<code>", "detail": "..."}` and the code is one of these. The catalog is the one list: the
 //! test `tests/errors.rs` reads the source of the server and fails when a code is used that is not here (or is here and no longer used), and writes
 //! `docs/error-codes.json`, which the clients read in their own tests to be sure that each code reaches the person as a sentence of their language.

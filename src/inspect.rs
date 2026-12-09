@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/inspect.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The check of the work through the camera of the drill head. The server turns the ring of LEDs on, takes a picture from the node, runs the analyser of the shop on it (the
 //! library `eh3d-inspect`, the same the desktop program uses), makes the ring say how it went (green, or red blinking) and keeps the last report of the machine so the screen next
 //! to the machine can show it. The profile of the shop (the tolerances and which checks are on) is kept by the server for each machine.

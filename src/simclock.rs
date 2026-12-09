@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/simclock.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The clock of the simulated machines: it counts the seconds a job ran, stops while the job is held and can be made to run faster than real time.
 //!
 //! The plugins that have no real machine behind (`laser`, `pnp`, `pcb`) all keep the time of a job this way, so a job takes as long as its work would

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/bambu_net.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The real link of a machine of the plugin `bambu`: it **only reads**. MQTT 3.1.1 over TLS to the broker of the printer (port 8883 by default, the user `bblp` and the access
 //! code as the password), a subscription to `device/<serial>/report` and, on `device/<serial>/request`, the one question for the whole state (`pushing.pushall`). Nothing else
 //! is ever published: this module has no way to send an order, and the orders of the plugin only reach the simulated printer.

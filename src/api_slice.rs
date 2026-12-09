@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/api_slice.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Slicing on the server: `POST /api/v1/slice` takes a mesh (an STL, or a 3MF whose model is stored or deflated) and the profile of a printer and gives G-code that stays
 //! inside the limits of that profile, as text or, with `format: "bgcode"`, as a binary G-code file (`src/bgcode.rs`); `POST /api/v1/slice/bgcode` reads such a file back (its
 //! metadata, its pictures and, when asked, its G-code). It is **off** unless the switch `slice_enabled` of the security page is on (`404 slice_off`), and it is for trying the chain of the server

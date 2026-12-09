@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/plugin_cnc.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The `cnc` plugin: routers, mills and engravers driven by G-code, run in simulation until a real machine is connected behind the same operations. The work is in
 //! `src/cnc.rs` (the reading of a program against the travel of the machine, the jog, the emergency stop and its latch, the simulated run); this file hands it the machines
 //! that were made with `POST /api/v1/work/machines` for the plugin `cnc`.

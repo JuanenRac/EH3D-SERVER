@@ -4,6 +4,7 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **Every code file carries the header of authorship with the mail of the author:** the name of the repository and the path of the file, the author with his mail and the licence; `tools/headers.py` writes it (`--write`) and `tools/ci_validate.py` fails on a code file without it.
 - **The validation of the repository refuses the address of a real machine of the workshop:** `tools/ci_validate.py` (the shared copy) fails when a tracked file holds it and asks for an address of the documentation range (192.0.2.0/24).
 - **The inputs of a laser are read from the pins of its GRBL controller (safety):** `POST .../laser/inputs` also takes `{"pins": "..."}`, the status report of GRBL or its `Pn:` field, and the server reads the enclosure, the air assist and the focus from those pins by the new settings of the machine `pin_enclosure_closed` (`!D` by default: the door pin is reported while the door is open), `pin_air_assist_on` and `pin_focused` (a capital letter or digit, `!` first to read it the other way). An input with no rule counts as open, off or not focused, so the laser still does not fire without a reading. 1 new test.
 - **Line endings fixed by `.gitattributes`:** text files are normalised, shell scripts keep LF and Windows batch files keep CRLF on every platform.

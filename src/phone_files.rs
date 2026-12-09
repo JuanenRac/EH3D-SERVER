@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/phone_files.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! A program file chosen on a phone for a CNC or a laser machine (`POST /api/v1/work/machines/{id}/phone-file`). Nothing here starts anything: the job is always held, and a
 //! job made this way is started, authorized or resumed only by a person at one of the applications of [`START_APPS`], never from a phone.
 //!

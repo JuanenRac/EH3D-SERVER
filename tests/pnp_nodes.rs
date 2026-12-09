@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/pnp_nodes.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The nodes of the pick-and-place machines (a feeder node and a head node) through the real router, against nodes in memory: each is a small server on `127.0.0.1` with a
 //! port the system gives, that answers the words of the contract of its node (`GET /api/status` open, the reads and the orders with the token) from a model of the node.
 //! No test opens a real network, and nothing here has run on a real feeder or head.

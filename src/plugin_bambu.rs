@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/plugin_bambu.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The `bambu` plugin: Bambu Lab printers whose state the server reads (`GET /api/v1/work/machines/{id}/state`) and to which it may send a few orders and only those
 //! (`POST .../bambu/light`, `fan`, `temperature` and `print`; `src/bambu_command.rs`). A machine has no job of the queue: everything of a job is `405 bambu_read_only`, and
 //! the routes of the other plugins are `501 not_supported`. The orders are **off by default**: they need the general switch `bambu_write_enabled`, the switch of the group,

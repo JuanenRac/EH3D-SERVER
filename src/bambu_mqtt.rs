@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/bambu_mqtt.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The link to a real Bambu Lab printer in LAN mode: a small MQTT 3.1.1 client (the packets of connecting, subscribing, publishing and answering, nothing more) over the TLS of
 //! `src/tls_pin.rs`, and the link (`BambuLink`) that the driver of `src/printer_lan.rs` uses with it. It is an **experiment** and everything here is tried against a printer in
 //! memory behind a TLS server that the tests make; nothing has run on a real A1, P1S or other Bambu printer (`evidence` is `simulator`).

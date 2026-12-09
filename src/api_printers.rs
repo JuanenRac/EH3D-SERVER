@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/api_printers.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The interface of the 3D printers the server watches, under `/api/v1/printers`. The state is **read** with `GET` and nothing else: there is no route to hold, stop or
 //! start anything, to set a temperature, to send G-code or to give a file. The other methods register, change and remove a printer of the list (an administrator), as for
 //! the nodes of the pick-and-place machines, and they touch the list of the server only, never the printer. With the switch `printers_machines_view` the list also shows the machines of the plugins that are printers, which are not changed here. The reading never opens a connection (it shows what the

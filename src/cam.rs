@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/cam.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The CAM worker: jobs that make or check G-code and move no machine. The plugin `cam` (`src/plugin_cam.rs`) hands the workers of the server to this engine. A job here is
 //! a computed result: the G-code to drill the holes of an Excellon file, to cut the outline of a board, to isolate the tracks of a copper layer, or the report of a program
 //! that somebody else made (`verify`). The G-code and the report are in the `view` of the job.

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/bambu_command.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The orders the plugin `bambu` may send to a Bambu Lab printer, and **only these**: the chamber light, the part cooling fan, a target temperature of the nozzle or of the bed
 //! (under a ceiling and switched off by itself after a time) and hold or stop of a print. There is no order to start a job, move an axis, extrude, give, delete or read a file,
 //! or send a line of G-code of the caller: an [`Order`] has no variant for any of them and no text of a client ever reaches a message. The lines of G-code are written here

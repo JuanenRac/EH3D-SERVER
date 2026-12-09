@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/openapi_route.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The server serves its own contract at `GET /api/v1/openapi.json`: the same document as `docs/openapi.json`, for any login (a viewer), with a tag that lets a client ask
 //! whether it changed and a time it may be kept. A client uses it to notice the routes the server it talks to no longer has.
 

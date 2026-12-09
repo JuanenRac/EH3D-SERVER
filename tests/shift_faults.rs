@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/shift_faults.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! A shift at the workshop with things going wrong, through the real router and the simulated machine: a machine whose node does not answer, a job that is stopped and
 //! removed, and a seeded storm of requests (make, start, stop) that must never answer with a server error and never leave two jobs working on one machine.
 //! The storm comes from a seeded generator, so every run is the same. Nothing here has run with a real machine.

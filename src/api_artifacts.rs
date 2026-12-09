@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/api_artifacts.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The interface of the artifacts and the uploads, under `/api/v1/artifacts`, `/api/v1/blobs` and `/api/v1/uploads`. An artifact is seen by its owner and the administrators;
 //! for anybody else it does not exist (`404 unknown_artifact`), and the question "is this blob here?" is answered only about bytes the caller can see.
 

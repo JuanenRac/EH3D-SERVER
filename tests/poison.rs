@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/poison.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! A thread that panics while it holds a lock of the state must not leave the server dead. It is a test file of its own because the count of the locks that were taken
 //! over is of the whole process: in the same process as the other tests it would make their health checks `degraded`.
 

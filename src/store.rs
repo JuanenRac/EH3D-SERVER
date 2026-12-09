@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/store.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The files the server keeps (users, tokens, machines, jobs): JSON, written through a temporary file so that a power cut never leaves a
 //! half-written one, and read with a clear difference between "there is no file yet" and "the file is damaged" (the second is an error:
 //! the server never starts over silently on top of data it could not read).

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/cutter.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The compensation of the radius of the cutter of the routing jobs: a machine whose tuning gives the diameter (`cutter_mm`, `cutter_mm_tN`) cuts closed
 //! outlines outside the line and cut-outs inside it, as EH3D-ROUTEPRO does; one that gives none plans as before. The view is the way that is really cut.
 //! Everything here runs on the planner and the simulator.

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/lib.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The EH3D server: the center of the EH3D programs. DRILLPRO, ROUTEPRO, the Android app, the Studio and the panel next to the machine
 //! send it jobs; it plans them, runs them on the machine through its node and tells everybody how they go.
 //!

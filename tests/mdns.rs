@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/mdns.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The announcement of the server on the local network is a switch of the security page that is off by default, takes effect at once and needs the confirmation to be turned
 //! on; the same goes for the routes of Moonraker and OctoPrint at the root of the address.
 

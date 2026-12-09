@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/panic.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! What the server does when a thread panics.
 //!
 //! The default is to stop the machines that are running and to exit, so that the service manager starts the server again with its data in order (`Restart=on-failure` of the

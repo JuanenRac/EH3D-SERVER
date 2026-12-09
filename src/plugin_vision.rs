@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/plugin_vision.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The `vision` plugin: the results of the camera programs (EH3D-VISION-STUDIO and the programs that look through a camera) as artifacts of the store, and a station that makes
 //! them up in the simulator. Nothing here looks at a picture: the station is given the size and the hash of a picture and gives findings that depend on them and on a seed, always
 //! the same for the same input, so a program is tried against the whole chain (job, result, artifact) without a camera. It says `evidence: simulator` everywhere.

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/mdns.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The announcement of the server on the local network (mDNS, `_eh3d._tcp`), so that the programs and the apps can find it without being told its address.
 //!
 //! It is off by default: the switch `mdns_announce` (`server.cfg` and the security page of Studio, `PUT /api/v1/auth/policy`) turns it on and off while the server runs. While it

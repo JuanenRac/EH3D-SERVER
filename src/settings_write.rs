@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/settings_write.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The settings of `server.cfg` that an administrator may change from a client (`PUT /api/v1/settings/values`), and the writing of the file.
 //!
 //! Which key may be written is a list of what is ALLOWED ([`WRITABLE`], any value in range, and [`TIGHTEN_ONLY`], the limits, only to a stricter value); every

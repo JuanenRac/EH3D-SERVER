@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/update_unsigned.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! An update is installed only with a signature unless an administrator allows the hash alone: the switch of the security page, its confirmation, and what the request to the
 //! helper of the updates carries.
 

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/pstore.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The project store: the projects and the files of every application, kept by the server.
 //!
 //! A project belongs to one application (`studio`, `android`, `pcb`...) and to a person. It holds files with a name that may have folders in it (`layers/top.gbr`); a file

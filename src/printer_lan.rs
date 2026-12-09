@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/printer_lan.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The drivers of two more kinds of 3D printer, both **simulated only** for now: a Marlin printer on a serial line (`marlin`) and a Bambu Lab printer in LAN mode
 //! (`bambu_lan`, an experiment). Each driver speaks the protocol of its printer through a small trait (`SerialLink`, `BambuLink`) and the link the server serves is a
 //! printer in memory (`src/marlin.rs`, `src/bambu.rs`) and, for Bambu only and behind the switch `bambu_lan_enabled`, the TLS link of `src/bambu_mqtt.rs`; the drivers are tried against the printers in memory and nothing has run on a real Marlin, A1, P1S or other printer.

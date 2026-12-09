@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/openapi.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The contract of the interface: `docs/openapi.json` (and `docs/openapi.yaml`, the same document in YAML, and the table `docs/ROUTES.md`) must say what the router registers.
 //! Every route of the files of the router is in the document with the same method, and the document has no other; every operation has a summary, a tag, a role and
 //! responses; the error codes an operation names are in the catalog `docs/error-codes.json` with a status the operation answers; every reference resolves.

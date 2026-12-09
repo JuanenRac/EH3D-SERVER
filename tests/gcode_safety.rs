@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/gcode_safety.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! What a G-code program must not get past: the server refuses, with the reason, whatever the controller or the printer would read differently from the way the server read it.
 //! Everything here is the reading of text; no machine is involved.
 

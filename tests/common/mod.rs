@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/common/mod.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! What the tests of the common services share: a server on a temporary folder, requests through the real router, the first administrator and users with a role.
 #![allow(dead_code)]
 

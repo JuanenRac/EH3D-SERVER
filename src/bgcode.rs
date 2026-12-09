@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/bgcode.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Binary G-code (`.bgcode`), read and written from the public description of the format and from nothing else. A file is a header of 10 bytes (the magic `GCDE`, the version as
 //! a 32-bit number, which is 1, and the kind of checksum as a 16-bit number: 0 none, 1 CRC-32) followed by blocks. A block is a header (its type, its compression, the size
 //! of its data before compression and, only when it is compressed, the size after), the parameters of its type, the data and, when the file has a checksum, the CRC-32 of

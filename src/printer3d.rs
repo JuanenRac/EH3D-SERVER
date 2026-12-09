@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/printer3d.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The 3D printers of the server: a queue of prints with the hands of a person on it, the limits of temperature of each model, the checks that go on while a printer heats and
 //! prints, and an emergency stop that latches until an administrator releases it. The plugin `printer3d` (`src/plugin_printer3d.rs`) only hands the machines of the server to this
 //! engine; the printer itself is behind a driver (`src/printer_drivers.rs`): the simulator that is here, Klipper through Moonraker, or OctoPrint.

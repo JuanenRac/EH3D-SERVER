@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/work.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The generic work of the machines: the machines of the plugins, the queue of jobs with its history, and the notifications.
 //!
 //! A **job** of the generic queue is made from a request that the plugin of the machine checked (`POST /api/v1/work/jobs`): it is `queued` until a person starts it, then

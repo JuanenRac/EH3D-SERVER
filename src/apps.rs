@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/apps.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The applications of EH3D that use this server, and the small rules every common service shares about them.
 //!
 //! The server is not only the server of the Bungard programs: the Studio, the mobile apps, the panel next to the machine, the PCB, CAM and laser tools keep their projects,

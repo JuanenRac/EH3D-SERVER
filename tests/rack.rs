@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/rack.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The chaining of the tool changer on the interface (`request_version: 2` with a `rack`): a request of the first version is planned as it always was, the second
 //! chains the changes of the tools and gives the tools their places, what does not fit is refused with `422 bad_rack`, and a field of a later version is left out
 //! with a warning. The machine is the one of the sample file of the programs with the automatic tool change, when the sibling repository is next to this one.

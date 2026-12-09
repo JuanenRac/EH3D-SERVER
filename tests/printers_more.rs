@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/printers_more.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! More 3D printers through the real router, all of them simulators: a Marlin printer on a simulated serial line, a Bambu Lab printer in LAN mode (an experiment whose
 //! certificate is never accepted unless it is the pinned one), and the farm that shares a print among the free printers and leaves each copy waiting for a person.
 

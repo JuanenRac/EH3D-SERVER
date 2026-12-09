@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/cli_check.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! `eh3d-server --check`: the exit code is 0 when the verification passes and 2 when it does not, and nothing is written or started.
 
 use std::path::PathBuf;

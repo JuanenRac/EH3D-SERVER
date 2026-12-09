@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/api_auth.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The single login of every application of EH3D, under `/api/v1/auth`: a login that says which application it is for (`app`), with an expiry that can be renewed up to a
 //! limit, a list of the open logins of a person that they can close one by one, the policy of the passwords and of the lockout from `server.cfg`, and the audit of the
 //! logins, the logouts and the refusals. The first version of the login (`POST /login`, `POST /logout`, `GET /session`) is not touched: it makes the same kind of login

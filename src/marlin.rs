@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/marlin.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! A Marlin printer on a serial line, as far as the server needs it: the lines of the protocol (the checksum of a numbered line, the reading of the answers to `M105` and
 //! `M27`) and a firmware in memory that answers the way Marlin does, so the driver (`src/printer_lan.rs`) is tried without a printer. Nothing here touches a serial port: the
 //! simulated line is the only one the server serves, and nothing has run on a real Marlin printer.

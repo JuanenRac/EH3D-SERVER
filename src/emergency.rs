@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/emergency.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The way to stop a GRBL machine, from another thread than the one that is sending the lines.
 //!
 //! The thread of a G-code job writes a line and then waits for its `ok` for as long as the controller needs (seconds, or minutes for a homing

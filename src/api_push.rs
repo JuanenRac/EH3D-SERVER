@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/api_push.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The phones that get notices (`src/push.rs`): a person who may run jobs registers the phone they are logged in with, and takes it away. A token of a program has no
 //! phone. Registering works while `push_enabled` is off, and the answer says that nothing is sent.
 

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/gcode_run.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The running of a G-code job: its own thread opens the controller of the machine (the simulator, or GRBL on a serial port), sends the lines one by
 //! one, and can be held, resumed and stopped from outside. The server follows it the way it follows the run of a drilling job.
 //!

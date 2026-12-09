@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/tls_pin.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! A TLS client that only talks to a server whose certificate it was told in advance: the SHA-256 fingerprint of the certificate is **pinned** and the handshake is refused
 //! unless the certificate the server shows has it. This is how the server reaches a Bambu Lab printer in LAN mode, which shows a certificate that it signed itself, so there is
 //! no authority to ask and no name that could be checked.

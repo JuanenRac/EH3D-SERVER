@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/inflate.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The small pieces of compression the server needs and nothing else: the CRC-32 of the checksums of a file, the checksum of a zlib stream, a reader of deflate data (RFC 1951,
 //! raw or wrapped as zlib, RFC 1950) and a writer that wraps data in deflate blocks that are stored (valid, and not smaller). They are written from the public descriptions of the
 //! formats, work on plain bytes, read no file and run nothing, so they are tried without the rest of the server. A reader never gives more bytes than the limit it was told, so a

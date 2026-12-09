@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/machines.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The machines the server knows: for each one how to reach it (a node over the network, or a simulator), the constants of its
 //! configuration files (`DRILLPRO.DCF` and `ROUTEPRO.RCF`, as text) and the values tuned on the real machine (a text in the format of the
 //! programs' machine file). The planning of a job takes its numbers from here, so the machine's calibration lives in one place for every

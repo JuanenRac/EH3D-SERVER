@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/sync.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Locks that a panic does not turn into a dead server.
 //!
 //! When a thread panics while it holds a `std::sync::Mutex`, the mutex is "poisoned" and every later `lock().expect(..)` panics too: the

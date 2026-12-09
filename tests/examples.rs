@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/examples.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The examples of what the server answers (`tests/examples/*.json`). The tests make them from the real router and compare them with the files, so they cannot drift
 //! from the server; the clients (EH3D-STUDIO, EH3D-ANDROID-CONTROL and EH3D-IOS-CONTROL) keep a copy of them (`tools/sync_api_examples.py` copies them) and read them
 //! in their own tests, so a change of the answers that a client does not follow shows up in its tests.

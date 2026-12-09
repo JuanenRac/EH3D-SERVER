@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/plugin_cam.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The `cam` plugin: workers that make G-code (drilling, the outline of a board, the isolation of tracks) and check a program that somebody else made. They move nothing:
 //! the result is in the `view` of the job. The work is in `src/cam.rs`; this file hands it the workers that were made with `POST /api/v1/work/machines` for the plugin `cam`.
 

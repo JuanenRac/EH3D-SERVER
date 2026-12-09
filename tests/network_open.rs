@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/network_open.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The server listens on this computer only until an administrator opens it to the network: the default address, the switch of the security page, its confirmation and the
 //! restart it needs.
 

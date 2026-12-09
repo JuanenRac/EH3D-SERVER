@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/design.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! What Studio needs of the server for the design and factory pages, through the real router: the run of the design program on a board of a project (and the refusals while
 //! the server is not set up for it), the audit, the identifiers of the keys, the change of the switches of security while the server runs, and the quota of the store.
 //!

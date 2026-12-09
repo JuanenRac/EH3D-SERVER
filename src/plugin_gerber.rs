@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/plugin_gerber.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The `gerber` plugin: workers that read Gerber and drill files, list the layers and check a board against a basic set of rules. They move nothing: a job is a report.
 //! The work is in `src/gerber.rs`; this file hands it the workers that were made with `POST /api/v1/work/machines` for the plugin `gerber`.
 

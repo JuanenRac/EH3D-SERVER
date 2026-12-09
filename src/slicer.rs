@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/slicer.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! A small slicer of the server: a closed mesh (STL, or 3MF, whose model is stored or deflated) cut into flat layers, each with the outline of the object as its wall and a
 //! rectilinear infill, written as G-code that stays inside the limits of the profile it was asked for. It is the minimum that gives a program the printer plugin accepts; it has
 //! no supports, no bridges, no seams, no variable width and the wall is the outline itself (it is not moved inwards), so it is for trying the chain of the server and for simple

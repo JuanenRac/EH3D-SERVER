@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/plugin_pcb.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The `pcb` plugin: board stations that make reports and checks and move nothing. The work is in `src/pcb.rs` (the checks of the rules of a board, the reports of drilling,
 //! of the list of parts and of an inspection, and the simulated run); this file hands it the stations that were made with `POST /api/v1/work/machines` for the plugin `pcb`.
 

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/sigterm.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The real binary, stopped the way `systemctl stop` stops it: SIGTERM must end it in order (the machines that are running are stopped first) with a success
 //! status, as Ctrl-C does. Only on systems that have signals.
 #![cfg(unix)]

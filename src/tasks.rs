@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/tasks.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Computing tasks: work the server does for a program that has no effect on any machine (checking a design, making the files for a factory, running a simulation).
 //! They are a family of their own, apart from the jobs of the machines: a task may start by itself according to the queue and the limits, a job never does; a task has an
 //! engine, a job has a connection to a machine.

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/feed.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The feed of events of the common services: what happens to the projects, the machines and the jobs of every application, as it happens.
 //!
 //! Every event has a number that goes up by one, a kind (`project.file`, `job.state`...), the machine, the project and the job it is about (so a client can listen to

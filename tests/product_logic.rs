@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/product_logic.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Edge cases of the pure parts of the server that decide things: the file of the settings and its ranges, the switches of the security page, the feed of events, the shared
 //! catalogs (the upload, the search and the order), the ranges of an upload, the names, the versions, the announcement on the network and the readers of STL and 3MF files.
 //! Nothing here starts a server; what is written goes to a folder of its own that is removed at the end.

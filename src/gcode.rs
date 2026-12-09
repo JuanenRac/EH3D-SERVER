@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/gcode.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Free G-code on the server: the text of a program is cleaned into the lines that are sent to the controller, read for what it asks of the spindle,
 //! and, when it goes on after a stop, the codes that were in force and the place the program had reached are rebuilt from the lines before it, with
 //! the lines that take the machine back there. Nothing here touches a machine.

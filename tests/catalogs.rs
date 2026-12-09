@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/catalogs.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The shared catalogs end to end through the real router: who reads and who writes, the search, the filters, the pages, the tag, and what an upload has to be.
 
 mod common;

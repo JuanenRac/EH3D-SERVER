@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/settings_write.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The route that writes a setting of `server.cfg` (`PUT /api/v1/settings/values`) end to end through the real router: who may use it, that only the allowed keys are
 //! written and with the checks of the reader of the file, that the file keeps its comments and is never left changed by a refusal, that the change is in the audit and
 //! that the answer says a restart is needed.

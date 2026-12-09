@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/api_compat.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The compatibility routes: a few read-only routes at the root of the address that answer the way Moonraker and OctoPrint do, so that a program written for them can read the
 //! state of a 3D printer of the plugin `printer3d`. They are **off** unless the switch `compat_api` of the security page is on (`404 compat_off` otherwise), and each needs
 //! the API key of one machine in the header `X-Api-Key` (made by an administrator with `POST /api/v1/work/machines/{id}/compat/key`); the key opens that machine and no other.

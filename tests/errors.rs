@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/errors.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The catalog of the error codes (`src/errors.rs`) against the source of the server: a code that the server can answer with and the catalog does not have, or a code of
 //! the catalog that no longer exists, fails here. The catalog is also written to `docs/error-codes.json` for the clients, and `docs/API.md` has to name every code.
 //!

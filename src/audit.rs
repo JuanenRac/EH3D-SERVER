@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/audit.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! What the server tells about what happens: the audit (who did what) and the log of the jobs.
 //!
 //! Both are lines of `key=value` text. The audit line goes to the console (the journal of the service keeps it with its date) and, when the settings say so, to

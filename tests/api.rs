@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/api.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The server's interface end to end: the requests go through the real router, the jobs run on the simulator, nothing is mocked inside.
 
 use std::path::PathBuf;

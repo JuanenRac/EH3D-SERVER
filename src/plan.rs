@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/plan.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! From what a client sends to the items the machine runs: a drilling job (holes and tools, or an Excellon file and a tool table) or a
 //! routing job (paths and tools, or an HP-GL file and a tool table) is planned here with the libraries of EH3D-DRILLPRO and EH3D-ROUTEPRO,
 //! using the constants and the tuning of the machine it is for. The same planning is what a preview shows, so what a client draws is what the

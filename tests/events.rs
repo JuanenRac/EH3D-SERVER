@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/events.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The websocket of the events, on a real socket: it pings, it closes a connection that goes quiet, and it tells a client that fell behind to ask again.
 //! The client is written by hand (the handshake and the frames) so the test needs nothing but the standard protocol.
 

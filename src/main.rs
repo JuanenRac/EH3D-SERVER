@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/main.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! `eh3d-server [--config FILE]`: starts the EH3D server. It listens where `server.cfg` says (port 18200 by default), keeps its data in the
 //! data folder and, while there is no user, shows a set-up code on this console to make the first administrator.
 

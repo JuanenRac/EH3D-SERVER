@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/settings.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The contract of the settings of the server (`GET /api/v1/settings/contract`): every key of `server.cfg` with its type, range, default, group, whether it changes while the server
 //! runs, which route changes it and its label, short help and warning in the eight languages.
 //!

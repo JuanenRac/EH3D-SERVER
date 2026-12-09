@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/pnp.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The pick-and-place machines with no hardware behind: the table of feeders of each machine, the queue of placement jobs, the state of the head and the simulated run. The
 //! plugin `pnp` (`src/plugin_pnp.rs`) only hands the machines of the server to this engine.
 //!

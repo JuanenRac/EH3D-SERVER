@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/api.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The server's HTTP and websocket interface, under `/api/v1/`. Every answer is JSON; a mistake is `{"error": "<code>", "detail": "..."}` with
 //! the status that fits. Everything but the health check, the set-up and the login needs `Authorization: Bearer <token>`: the token of a
 //! login or the token of a program. A viewer may read, an operator may also prepare, start, stop and confirm jobs, an administrator may also

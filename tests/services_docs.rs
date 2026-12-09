@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/services_docs.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The four common services against their documents: the overview names them, the contract tags them, and the settings they add are in `server.cfg.example` with the
 //! values the server starts with.
 

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/api_projects.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The interface of the projects and of the sharing, under `/api/v1/projects` and `/api/v1/artifacts/:id/shares`. A project is seen by its owner, by the administrators and by
 //! the people it was shared with; for anybody else it does not exist (`404 unknown_project`). Sharing is explicit, one person at a time, and is the owner's.
 

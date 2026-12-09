@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/admin_scopes.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The scopes of the requests of administration: a token that has scopes needs the scope of the request even if it is an administrator's, a token
 //! without scopes does whatever its role allows, and a limited token cannot make a looser one.
 

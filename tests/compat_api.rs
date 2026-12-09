@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/compat_api.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The routes of Moonraker and OctoPrint at the root of the address: off until the switch `compat_api` is on, opened by the key of one machine of the plugin `printer3d`
 //! (made by an administrator, shown once, kept only as a hash), read-only, and for the shape the machine is set to give.
 

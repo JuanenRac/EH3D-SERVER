@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/policy.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The switches of security that can be changed while the server runs (`PUT /api/v1/auth/policy`).
 //!
 //! Only the settings that the server reads each time they matter are here: whether the address may carry the token (`url_token`), whether refusals go to the audit

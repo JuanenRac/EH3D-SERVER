@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/artifacts.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The artifacts and the blobs: the files the design programs keep on the server and the files the tasks make.
 //!
 //! **Two identities that are never confused.** The `blob_sha256` is the identity of the *bytes*: it is the key under which the bytes are stored once, however many

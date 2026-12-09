@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/multipart.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The reading of a `multipart/form-data` body, for the compatibility routes that take a file the way Moonraker and OctoPrint do (`POST /server/files/upload`,
 //! `POST /api/files/local`). It reads what the programs send (a part with a `name`, perhaps a `filename`, and its bytes) and refuses everything it cannot read whole; it does
 //! not stream, so the caller has already limited the size of the body.

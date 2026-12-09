@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/update_keep_logins.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The logins can be kept for the restart that an update of the server makes: the switch of the security page, what it is by default, and what happens to the logins when
 //! the server starts again.
 

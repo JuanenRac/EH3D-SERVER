@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/product_bugs.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Edge cases of the pure parts of the server that talk to a printer, the drill head, the log and the binary G-code: the lines of the Marlin protocol and the firmware in
 //! memory, tickets, hidden keys, the request to the node of the head, the audit, the limits of a spindle and the reader and writer of `.bgcode`.
 //! Nothing here starts a server; the files it writes are in a folder of its own that is removed at the end.

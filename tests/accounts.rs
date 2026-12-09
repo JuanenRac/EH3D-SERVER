@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/accounts.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! What a token can hand to others, and who owns what when a user is deleted and another gets the name: a token limited to scopes never gives more than it has, what a
 //! token that expires makes does not outlive it, and a new user inherits nothing. The data of a server from before users had an identifier stays with its people.
 

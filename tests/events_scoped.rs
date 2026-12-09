@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/events_scoped.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The events of things that have an owner (tasks), on a real websocket: the owner and the administrators receive them, anybody else never does.
 
 use std::net::SocketAddr;

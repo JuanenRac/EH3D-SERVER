@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/api_pnp_nodes.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The interface of the nodes of the pick-and-place machines, under `/api/v1/pnp/nodes`: register a feeder node or a head node (its address, its token and the machine it
 //! belongs to), read what it said last, ask it now, change it and remove it. The reading never opens a connection (it shows what the poller found); only `poll` does, and
 //! only to the node it names. The token of a node is never shown.

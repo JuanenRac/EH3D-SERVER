@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/fuzz_inputs.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Readers of input fed with damaged and made-up data from a fixed seed (the same run every time): binary G-code, 3MF files (zip), the deflate and heatshrink readers, and the
 //! JSON bodies of the routes that take files and jobs. Nothing may panic and no route may answer with a 5xx: damaged input is a refusal, never a crash and never a half answer.
 

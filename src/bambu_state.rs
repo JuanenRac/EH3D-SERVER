@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/bambu_state.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The state of a Bambu Lab printer as the local report of its MQTT link tells it, **read only** and pure. A printer in LAN mode publishes JSON messages on
 //! `device/<serial>/report`: the first one (the answer to a request for the whole state) carries everything and the following ones carry only what changed, so the state is built
 //! by applying the messages one after the other. Where the messages come from is `src/bambu_source.rs`; what a client sees is the document of [`BambuState::to_json`]

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/objects.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The settings of one object of a laser job: which objects a drawing has, and whether a list of overrides (`power`, `speed`, `passes`, `mode`, `layer` of one object) is inside
 //! the rules. The words, the keys and the codes are those of the contract of EH3D-PHOENIX-LASER (`docs/objects-contract.md` there), so that a client written from one is
 //! right for the other.

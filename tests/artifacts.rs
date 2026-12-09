@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/artifacts.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The artifacts, the blobs and the uploads end to end through the real router: two identities (the bytes and the record), who sees what, the check of the hash, the limits,
 //! and the tasks that work on an artifact and make new ones.
 

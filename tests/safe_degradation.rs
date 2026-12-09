@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/safe_degradation.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The rule "when something goes wrong, go towards what is safer" (`docs/SAFE_DEGRADATION.md`), tried on the error paths of the server: a plugin that fails, a value of a safety
 //! setting that is not understood, a write that is refused, a login that is closed or unknown, a policy file that is missing, wrong or unreadable. Each test fails when a path
 //! loosens a restriction (the emergency stop, an interlock, a limit, a role) or goes on as if the thing had worked.

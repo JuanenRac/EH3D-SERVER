@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/api_work.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The interface of the generic work of the machines: the plugins and their machines (`/api/v1/plugins`, `/api/v1/work/machines`), the queue of jobs with its history
 //! (`/api/v1/work/jobs`), the stream of events (`/api/v1/events/stream`, server-sent events) and the notifications (`/api/v1/notifications`). The old routes of the machines
 //! and of the jobs (`/api/v1/machines`, `/api/v1/jobs`) are not touched; the `bungard` plugin works on the same machines and the same jobs. The rules are in `src/work.rs`

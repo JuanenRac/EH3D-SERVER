@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/laser.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The laser machines with no hardware behind: the reading and checking of a G-code job, the limits of power, feed and bed, the latch of the emergency stop and the
 //! simulated run. The plugin `laser` (`src/plugin_laser.rs`) only hands the machines of the server to this engine.
 //!

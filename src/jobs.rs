@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/jobs.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The jobs the server holds: what was asked, where it stands and how far it got. A job is **ready** when it has been planned and
 //! accepted, and it starts only when a person with the right to says so (the board must be on the table); it then runs until it is done,
 //! cancelled or failed. The list is kept on disk, so a restart of the server does not lose it, but a job that was running then is marked as

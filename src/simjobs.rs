@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/simjobs.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The jobs of the simulated machines: what the plugins that have no real machine behind (`cnc`, `gerber`, `cam`, `printer3d`) share. A job here is a list of items
 //! (lines of a program, checks of a report, layers of a print) with the second each one ends at; a clock counts the seconds it ran, stops while the job is held and can be
 //! made to run faster than real time, so the state of the job is worked out from the clock whenever somebody asks for it and nothing runs in a thread of its own.

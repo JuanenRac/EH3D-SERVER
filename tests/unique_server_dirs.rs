@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/unique_server_dirs.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The tests of one file run at the same time and `common::server(name)` keeps its data in a folder named after `name` (and the process), so two tests of a file that give
 //! the same name share one folder: the one that starts later empties it while the other writes, and a write fails with `500 storage`. This test reads the files of `tests/`
 //! and fails when a file builds two servers with the same name.

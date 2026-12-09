@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/slice.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Slicing on the server (`POST /api/v1/slice`): off until the switch `slice_enabled` is on, a mesh and the profile of a printer in, G-code out that stays inside the limits of the
 //! profile (a refusal, never a program cut down), kept in the store when asked, and a program that a simulated printer then prints. The small slicer is tried here end to end;
 //! the program of the suite (`slice_phoenix_bin`) only on the paths that do not need it to exist.

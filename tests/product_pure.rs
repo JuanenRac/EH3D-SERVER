@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/product_pure.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Behaviour of the pure parts of the server: ids, the two compressions, the multipart reader, the simulated clock, the G-code helpers and the catalog of errors.
 //! Nothing here starts a server or touches a file.
 

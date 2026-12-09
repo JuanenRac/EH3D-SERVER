@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/bambu_orders.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The orders of the plugin `bambu` end to end through the real router: everything is off by default, each group has its own switch, every refusal has its stable code, the
 //! ceilings can only be made stricter, nothing but the few orders exists, a heater is switched off by itself and every order is written in the audit. Only the simulated
 //! printer takes orders: nothing here reaches a printer.

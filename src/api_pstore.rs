@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/api_pstore.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The interface of the project store, under `/api/v1/apps/:app/projects`: the projects and the files of every application of EH3D, with versions, `If-Match`, editing
 //! locks and the import and export of the `.eh3dproj` container. A project is seen by its owner and the administrators (and by everybody with access to the store when
 //! `project_shared` is on); for anybody else it does not exist (`404 unknown_project`). The rules are in `src/pstore.rs` and `docs/PROJECT_STORE.md`.

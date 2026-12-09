@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/api_tasks.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The interface of the computing tasks, under `/api/v1/tasks`. A task is work for the computer (checking a design, making the files for a factory): it never
 //! moves a machine, and the jobs of the machines (`/api/v1/jobs`) are a family of their own. Who sees what: the owner of a task and the administrators; for anybody
 //! else a task is as if it did not exist (`404 unknown_task`).

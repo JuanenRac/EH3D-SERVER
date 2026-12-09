@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/phone_files.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! Program files from a phone for CNC and laser machines (`src/phone_files.rs`): off by default, a short list of what a file may hold, always held, and no way for a phone to
 //! authorize, start or resume them. Everything runs on the simulated machines; nothing here has run on a real one.
 

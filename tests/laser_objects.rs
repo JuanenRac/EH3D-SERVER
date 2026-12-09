@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/laser_objects.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The settings of one object of a laser job end to end through the real router: the section `objects` of the contract of the settings, the route that lists the
 //! objects of a vector job and the route that checks the overrides against the rules (who may call them, the code and the object of the first rule that fails, the limits
 //! that can only be hardened). The check route applies nothing; a vector job applies the overrides it carries; the data here is made up and nothing was tried on a laser.

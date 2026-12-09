@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/store.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The project store end to end through the real router: the projects and the files of an application, the versions and `If-Match`, the locks, the names that are refused,
 //! the limits, the check of the bytes on the disk and the `.eh3dproj` container.
 

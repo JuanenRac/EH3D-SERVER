@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/config.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The server's own settings: one small text file of `key = value` lines, as the machine file of the programs. Every key is optional, an
 //! unknown key or a value out of range is an error (nothing is silently replaced by a default).
 

@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - tests/vision_cad.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The plugins `vision` and `cad` end to end through the real router: simulated stations that make the results of the camera programs and the checks of the project file of
 //! PHOENIX-CAD, kept as artifacts with the names the convention says, and the project store of the application `phoenix-cad` with `If-Match`, where a CAD project lives.
 

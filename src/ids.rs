@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/ids.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The identifiers the server makes for the things it keeps: tasks, artifacts, uploads and projects. Each is a prefix, a hyphen and a UUID version 7
 //! (a time-ordered UUID: the first 48 bits are the milliseconds since 1970, so a list sorted by id is a list sorted by creation, and the rest is random).
 //!

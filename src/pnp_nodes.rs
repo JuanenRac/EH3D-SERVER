@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/pnp_nodes.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The nodes of a pick-and-place machine (EH3D-NODE-PNP-FEEDER and EH3D-NODE-PNP-HEAD) seen through the server: the server keeps a list of them (the address and the token
 //! of each, and the pick-and-place machine each one belongs to), asks them for their status and tells every client what they are doing, in `GET /api/v1/pnp/nodes` and in
 //! the fleet.

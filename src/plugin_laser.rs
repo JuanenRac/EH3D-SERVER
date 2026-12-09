@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/plugin_laser.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The `laser` plugin: laser machines that the server runs in simulation until a real machine is connected behind the same operations. The work is in `src/laser.rs`
 //! (the reading of a G-code job against the limits of the machine, the emergency stop and its latch, the simulated run); this file hands it the machines that were made
 //! with `POST /api/v1/work/machines` for the plugin `laser`.

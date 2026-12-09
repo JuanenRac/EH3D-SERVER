@@ -1,3 +1,8 @@
+// =============================================================================
+// EH3D-SERVER - src/catalogs.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
 //! The shared catalogs: data the applications read and do not own, the same for all of them. Materials of the boards (the database of `eh3d-materials`, built in), the tools
 //! of the tool store of EH3D-TOOL-MANAGER, the profiles of the machines, the libraries of footprints and of symbols and the components base of the PCB tool
 //! (`phoenix-parts/1`), the last five as datasets that an administrator uploads as JSON or CSV.
