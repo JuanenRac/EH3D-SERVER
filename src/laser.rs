@@ -54,7 +54,7 @@ pub const SETTINGS_HELP: &[(&str, &str)] = &[
     ("focus_check", "no job while the focus input says the head is not focused (true by default; a test fire does not need it)"),
     ("focused", "with interlock_source = simulator only: the input of the focus, true when the head is focused (true by default)"),
     ("latch_on_door_open", "the enclosure opened while a job runs ends the job and latches the machine (true by default)"),
-    ("pin_enclosure_closed", "with interlock_source = live: the input of the GRBL status report (its `Pn:` field) that tells the enclosure, a letter or digit of that field, `!` first when the enclosure is closed while the pin is NOT reported; `!D` by default (the door pin of GRBL is reported while the door is open); empty: not read from the pins"),
+    ("pin_enclosure_closed", "with interlock_source = live: the input of the GRBL status report (its `Pn:` field) that tells the enclosure, a letter or digit of that field, `!` first when the enclosure is closed while the pin is NOT reported (`!D` for the door pin of GRBL, which is reported while the door is open); empty by default (not read from the pins, so the enclosure counts as open and the laser does not fire)"),
     ("pin_air_assist_on", "with interlock_source = live: the input of the `Pn:` field that tells the air assist (for example an auxiliary input of grblHAL), `!` first when it blows while the pin is NOT reported; empty by default (not read from the pins, so it counts as off)"),
     ("pin_focused", "with interlock_source = live: the input of the `Pn:` field that tells the focus, `!` first when the head is focused while the pin is NOT reported; empty by default (not read from the pins, so it counts as not focused)"),
     ("m3_run_up_mm", "the run-up and run-out with the laser off of a vector job with laser_mode m3, 0.1 to 50 mm (2 by default)"),
@@ -181,10 +181,7 @@ impl Default for LaserConfig {
             interlock_live: true,
             interlock_max_age_s: 2.0,
             inputs_from: "settings",
-            pin_enclosure_closed: Some(PinRule {
-                pin: 'D',
-                inverted: true,
-            }),
+            pin_enclosure_closed: None,
             pin_air_assist_on: None,
             pin_focused: None,
         }
@@ -2802,16 +2799,26 @@ mod tests {
     #[test]
     fn the_inputs_are_read_from_the_pins_of_the_grbl_status_by_the_rules_of_the_machine() {
         let d = LaserConfig::default();
-        // the door pin of GRBL is reported while the door is open; air and focus have no pin by default, so they count as off and not focused
+        // no pin is set by default: the enclosure counts as open, the air as off and the head as not focused, whatever the pins say
         assert_eq!(
-            Inputs::from_pins("", &d),
-            Inputs {
-                enclosure_closed: true,
-                air_assist_on: false,
-                focused: false
-            }
+            (d.pin_enclosure_closed, d.pin_air_assist_on, d.pin_focused),
+            (None, None, None)
         );
-        assert!(!Inputs::from_pins("XD", &d).enclosure_closed);
+        for pins in ["", "D", "XD", "3P"] {
+            assert_eq!(
+                Inputs::from_pins(pins, &d),
+                Inputs {
+                    enclosure_closed: false,
+                    air_assist_on: false,
+                    focused: false
+                },
+                "{pins}"
+            );
+        }
+        // with the door pin of GRBL set (reported while the door is open), the enclosure is closed while the pin is not reported
+        let door = LaserConfig::from_settings(&json!({"pin_enclosure_closed": "!D"})).unwrap();
+        assert!(Inputs::from_pins("", &door).enclosure_closed);
+        assert!(!Inputs::from_pins("XD", &door).enclosure_closed);
         let cfg = LaserConfig::from_settings(
             &json!({"pin_enclosure_closed": "!D", "pin_air_assist_on": "3", "pin_focused": "!P"}),
         )
@@ -2856,11 +2863,19 @@ mod tests {
         assert!(pins_of_status("Pn:d;rm").is_err());
         // a reading made from the pins is the reading in force
         let e = LaserEngine::default();
-        e.record_inputs("l1", Inputs::from_pins("D", &d));
+        e.record_inputs("l1", Inputs::from_pins("D", &door));
         let mut live = LaserConfig::default();
         e.resolve_inputs("l1", &mut live);
         assert_eq!(
             (live.inputs_from, live.enclosure_closed),
+            ("reading", false)
+        );
+        // with no pin set, a fresh reading still keeps the laser from firing: the enclosure counts as open
+        e.record_inputs("l2", Inputs::from_pins("", &d));
+        let mut unset = LaserConfig::default();
+        e.resolve_inputs("l2", &mut unset);
+        assert_eq!(
+            (unset.inputs_from, unset.enclosure_closed),
             ("reading", false)
         );
     }
