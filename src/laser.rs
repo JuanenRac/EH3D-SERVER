@@ -49,6 +49,9 @@ pub const SETTINGS_HELP: &[(&str, &str)] = &[
     ("focus_check", "no job while the focus input says the head is not focused (true by default; a test fire does not need it)"),
     ("focused", "with interlock_source = simulator only: the input of the focus, true when the head is focused (true by default)"),
     ("latch_on_door_open", "the enclosure opened while a job runs ends the job and latches the machine (true by default)"),
+    ("pin_enclosure_closed", "with interlock_source = live: the input of the GRBL status report (its `Pn:` field) that tells the enclosure, a letter or digit of that field, `!` first when the enclosure is closed while the pin is NOT reported; `!D` by default (the door pin of GRBL is reported while the door is open); empty: not read from the pins"),
+    ("pin_air_assist_on", "with interlock_source = live: the input of the `Pn:` field that tells the air assist (for example an auxiliary input of grblHAL), `!` first when it blows while the pin is NOT reported; empty by default (not read from the pins, so it counts as off)"),
+    ("pin_focused", "with interlock_source = live: the input of the `Pn:` field that tells the focus, `!` first when the head is focused while the pin is NOT reported; empty by default (not read from the pins, so it counts as not focused)"),
     ("m3_run_up_mm", "the run-up and run-out with the laser off of a vector job with laser_mode m3, 0.1 to 50 mm (2 by default)"),
     ("sim_rate","how many times faster than real time the simulated machine works, 0 to 100000 (1 by default; 0 is no waiting)"),
 ];
@@ -88,6 +91,64 @@ pub struct LaserConfig {
     pub interlock_max_age_s: f64,
     /// Where the three inputs in force were taken from: `settings`, `reading` or `missing` (no fresh reading: open, off and not focused).
     pub inputs_from: &'static str,
+    /// How the three inputs are read from the pins of the GRBL status report (`Pn:`): the pin and whether the input is true while it is NOT reported.
+    pub pin_enclosure_closed: Option<PinRule>,
+    pub pin_air_assist_on: Option<PinRule>,
+    pub pin_focused: Option<PinRule>,
+}
+
+/// One input read from the pins of a GRBL status report: the letter or digit of the `Pn:` field and whether the input is true while the pin is NOT
+/// reported (`!D`: the enclosure is closed while the door pin is not reported).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PinRule {
+    pub pin: char,
+    pub inverted: bool,
+}
+
+impl PinRule {
+    /// Reads `D`, `!D`, `3`...; an empty text is no rule.
+    pub fn parse(text: &str) -> Result<Option<PinRule>, String> {
+        let t = text.trim();
+        if t.is_empty() {
+            return Ok(None);
+        }
+        let (inverted, rest) = match t.strip_prefix('!') {
+            Some(r) => (true, r),
+            None => (false, t),
+        };
+        let mut chars = rest.chars();
+        match (chars.next(), chars.next()) {
+            (Some(c), None) if c.is_ascii_uppercase() || c.is_ascii_digit() => Ok(Some(PinRule { pin: c, inverted })),
+            _ => Err("a pin is one capital letter or digit of the Pn: field of GRBL, with `!` first to read it the other way".into()),
+        }
+    }
+
+    /// The value of the input for the pins reported (the text of the `Pn:` field).
+    pub fn read(self, pins: &str) -> bool {
+        pins.contains(self.pin) != self.inverted
+    }
+}
+
+/// The text of the pins of a GRBL status report: the `Pn:` field of `<Idle|MPos:...|Pn:XD>`, or the field alone; empty when no pin is reported.
+pub fn pins_of_status(text: &str) -> Result<String, String> {
+    let t = text.trim();
+    let field = if t.starts_with('<') {
+        t.trim_start_matches('<')
+            .trim_end_matches('>')
+            .split('|')
+            .find_map(|part| part.strip_prefix("Pn:"))
+            .unwrap_or("")
+    } else {
+        t.strip_prefix("Pn:").unwrap_or(t)
+    };
+    if field.len() > 32
+        || !field
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+    {
+        return Err("the pins are the capital letters and digits of the Pn: field of GRBL".into());
+    }
+    Ok(field.to_string())
 }
 
 impl Default for LaserConfig {
@@ -115,6 +176,12 @@ impl Default for LaserConfig {
             interlock_live: true,
             interlock_max_age_s: 2.0,
             inputs_from: "settings",
+            pin_enclosure_closed: Some(PinRule {
+                pin: 'D',
+                inverted: true,
+            }),
+            pin_air_assist_on: None,
+            pin_focused: None,
         }
     }
 }
@@ -128,6 +195,17 @@ pub struct Inputs {
 }
 
 impl Inputs {
+    /// The three inputs from the pins of a GRBL status report, by the rules of the machine; an input with no rule is not known, so it counts as open,
+    /// off or not focused.
+    pub fn from_pins(pins: &str, cfg: &LaserConfig) -> Inputs {
+        let read = |rule: Option<PinRule>| rule.is_some_and(|r| r.read(pins));
+        Inputs {
+            enclosure_closed: read(cfg.pin_enclosure_closed),
+            air_assist_on: read(cfg.pin_air_assist_on),
+            focused: read(cfg.pin_focused),
+        }
+    }
+
     /// Reads `{"enclosure_closed": bool, "air_assist_on": bool, "focused": bool}`: all three, and nothing else.
     pub fn from_body(body: &Value) -> Result<Inputs, String> {
         const KEYS: [&str; 3] = ["enclosure_closed", "air_assist_on", "focused"];
@@ -203,6 +281,17 @@ impl LaserConfig {
         }
         if let Some(n) = number_in(settings, "interlock_max_age_s", 0.2, 60.0)? {
             cfg.interlock_max_age_s = n;
+        }
+        for (key, slot) in [
+            ("pin_enclosure_closed", &mut cfg.pin_enclosure_closed),
+            ("pin_air_assist_on", &mut cfg.pin_air_assist_on),
+            ("pin_focused", &mut cfg.pin_focused),
+        ] {
+            match settings.get(key) {
+                None => {}
+                Some(Value::String(t)) => *slot = PinRule::parse(t).map_err(|e| format!("{key}: {e}"))?,
+                Some(_) => return Err(format!("{key} is a text: a pin of the Pn: field, `!` first to read it the other way, or empty")),
+            }
         }
         match settings.get("interlock_source").map(Value::as_str) {
             None => {}
@@ -2703,5 +2792,71 @@ mod tests {
         assert!(matches!(e.status(&id), Err(PluginError::Failed(_))));
         assert!(matches!(e.start("l1", &id), Err(PluginError::Bad(_))));
         assert!(matches!(e.stop("nope"), Err(PluginError::Bad(_))));
+    }
+
+    #[test]
+    fn the_inputs_are_read_from_the_pins_of_the_grbl_status_by_the_rules_of_the_machine() {
+        let d = LaserConfig::default();
+        // the door pin of GRBL is reported while the door is open; air and focus have no pin by default, so they count as off and not focused
+        assert_eq!(
+            Inputs::from_pins("", &d),
+            Inputs {
+                enclosure_closed: true,
+                air_assist_on: false,
+                focused: false
+            }
+        );
+        assert!(!Inputs::from_pins("XD", &d).enclosure_closed);
+        let cfg = LaserConfig::from_settings(
+            &json!({"pin_enclosure_closed": "!D", "pin_air_assist_on": "3", "pin_focused": "!P"}),
+        )
+        .unwrap();
+        assert_eq!(
+            Inputs::from_pins("3", &cfg),
+            Inputs {
+                enclosure_closed: true,
+                air_assist_on: true,
+                focused: true
+            }
+        );
+        assert_eq!(
+            Inputs::from_pins("DP", &cfg),
+            Inputs {
+                enclosure_closed: false,
+                air_assist_on: false,
+                focused: false
+            }
+        );
+        let none = LaserConfig::from_settings(&json!({"pin_enclosure_closed": ""})).unwrap();
+        assert!(
+            !Inputs::from_pins("", &none).enclosure_closed,
+            "no rule: the enclosure counts as open"
+        );
+        for bad in [
+            json!({"pin_focused": "dd"}),
+            json!({"pin_focused": "d"}),
+            json!({"pin_air_assist_on": 3}),
+        ] {
+            assert!(LaserConfig::from_settings(&bad).is_err(), "{bad}");
+        }
+        assert_eq!(
+            pins_of_status("<Idle|MPos:0.000,0.000,0.000|FS:0,0|Pn:XD>").unwrap(),
+            "XD"
+        );
+        assert_eq!(
+            pins_of_status("<Idle|MPos:0.000,0.000,0.000|FS:0,0>").unwrap(),
+            ""
+        );
+        assert_eq!(pins_of_status("Pn:D").unwrap(), "D");
+        assert!(pins_of_status("Pn:d;rm").is_err());
+        // a reading made from the pins is the reading in force
+        let e = LaserEngine::default();
+        e.record_inputs("l1", Inputs::from_pins("D", &d));
+        let mut live = LaserConfig::default();
+        e.resolve_inputs("l1", &mut live);
+        assert_eq!(
+            (live.inputs_from, live.enclosure_closed),
+            ("reading", false)
+        );
     }
 }

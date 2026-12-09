@@ -179,7 +179,17 @@ impl MachinePlugin for LaserPlugin {
         let cfg = self.config(st, machine)?;
         match route {
             "laser/inputs" => {
-                let inputs = crate::laser::Inputs::from_body(body).map_err(PluginError::Bad)?;
+                // the controller may send the pins of its status report (`{"pins": "<Idle|...|Pn:D>"}` or the Pn field alone): they are read by the rules of the machine
+                let inputs = match body.get("pins") {
+                    Some(p) if body.as_object().is_some_and(|m| m.len() == 1) => {
+                        let text = p.as_str().ok_or_else(|| {
+                            PluginError::Bad("pins is the text of the Pn: field of GRBL".into())
+                        })?;
+                        let pins = crate::laser::pins_of_status(text).map_err(PluginError::Bad)?;
+                        crate::laser::Inputs::from_pins(&pins, &cfg)
+                    }
+                    _ => crate::laser::Inputs::from_body(body).map_err(PluginError::Bad)?,
+                };
                 Ok(self.engine.record_inputs(machine, inputs))
             }
             "laser/test-fire" => self.engine.test_fire(machine, &cfg, body),
