@@ -475,7 +475,7 @@ version = "0.0.1"
 
 [[package]]
 name = "eh3d-common"
-version = "0.4.0"
+version = "0.4.5"
 dependencies = [
  "chrono",
  "eh3d-container",
@@ -494,6 +494,7 @@ name = "eh3d-container"
 version = "0.0.1"
 dependencies = [
  "eh3d-diagnostic",
+ "eh3d-safepath",
  "flate2",
  "serde",
  "serde_json",
@@ -520,7 +521,7 @@ dependencies = [
 
 [[package]]
 name = "eh3d-drillpro"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "eh3d-archive",
  "eh3d-bungard-formats",
@@ -545,6 +546,9 @@ dependencies = [
 [[package]]
 name = "eh3d-filekind"
 version = "0.0.1"
+dependencies = [
+ "eh3d-safepath",
+]
 
 [[package]]
 name = "eh3d-fleet"
@@ -576,11 +580,11 @@ dependencies = [
 
 [[package]]
 name = "eh3d-parser-common"
-version = "0.1.5"
+version = "0.1.6"
 
 [[package]]
 name = "eh3d-parser-gcode"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "eh3d-parser-common",
 ]
@@ -606,7 +610,7 @@ dependencies = [
 
 [[package]]
 name = "eh3d-routepro"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "eh3d-bungard-formats",
  "eh3d-drillpro",
@@ -624,6 +628,10 @@ version = "0.0.1"
 dependencies = [
  "eh3d-drillpro-protocol",
 ]
+
+[[package]]
+name = "eh3d-safepath"
+version = "0.0.1"
 
 [[package]]
 name = "eh3d-server"
@@ -663,6 +671,11 @@ dependencies = [
 [[package]]
 name = "eh3d-serverclient"
 version = "0.0.1"
+dependencies = [
+ "ring",
+ "rustls",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "eh3d-summary"
