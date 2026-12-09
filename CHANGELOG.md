@@ -4,6 +4,7 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **The validation of the repository refuses the address of a real machine of the workshop:** `tools/ci_validate.py` (the shared copy) fails when a tracked file holds it and asks for an address of the documentation range (192.0.2.0/24).
 - **The inputs of a laser are read from the pins of its GRBL controller (safety):** `POST .../laser/inputs` also takes `{"pins": "..."}`, the status report of GRBL or its `Pn:` field, and the server reads the enclosure, the air assist and the focus from those pins by the new settings of the machine `pin_enclosure_closed` (`!D` by default: the door pin is reported while the door is open), `pin_air_assist_on` and `pin_focused` (a capital letter or digit, `!` first to read it the other way). An input with no rule counts as open, off or not focused, so the laser still does not fire without a reading. 1 new test.
 - **Line endings fixed by `.gitattributes`:** text files are normalised, shell scripts keep LF and Windows batch files keep CRLF on every platform.
 - **Addresses of the documentation range in the examples, texts and tests:** the address of a real machine is replaced by `192.0.2.10` in the settings, examples and docs, and by the private `10.20.30.40` where a test needs an address of the local network.

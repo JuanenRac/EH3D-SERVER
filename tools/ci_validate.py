@@ -60,6 +60,10 @@ PRIVATE_FILES = re.compile(
 MAX_TRACKED_BYTES = 1_500_000
 
 
+# The address of a real machine of the workshop must not be published; it is written in two pieces so that this file does not hold it.
+PRIVATE_ADDRESS = re.compile(rb"(?<![0-9.])" + re.escape(b"192.168.0." + b"180") + rb"(?![0-9])")
+
+
 def hygiene_problems() -> list[str]:
     """Build folders, private data, keys, logs and big files must never be tracked by git."""
     import subprocess
@@ -84,6 +88,12 @@ def hygiene_problems() -> list[str]:
         path = ROOT / name
         if path.is_file() and path.stat().st_size > MAX_TRACKED_BYTES and path.suffix.lower() not in {".png", ".jpg", ".svg", ".pdf", ".stl", ".step"}:
             found.append(f"{name} is bigger than {MAX_TRACKED_BYTES // 1000} KB: build output does not belong in the repository")
+        elif path.is_file() and name != "tools/ci_validate.py":
+            try:
+                if PRIVATE_ADDRESS.search(path.read_bytes()):
+                    found.append(f"{name} holds the address of a real machine of the workshop: use one of the documentation range 192.0.2.0/24")
+            except OSError:
+                pass
     for folder, count in sorted(folders.items()):
         found.append(f"{folder}/ is a build or private folder and {count} of its files are tracked")
     return found
@@ -193,6 +203,14 @@ def _run_check(root: Path, module: str, label: str) -> list[str]:
     except Exception as error:  # a broken tool must fail the validation, not skip it
         return [f"tools/{module}.py does not import ({error.__class__.__name__}: {error}), so the {label} check cannot run"]
     return tool.run_in_ci(root)
+
+
+def _headers_ci(root: Path) -> list[str]:
+    """Every code file carries the header of authorship with the mail of the author, in a repository that has tools/headers.py (it is copied to a
+    repository once its files carry the header); see tools/headers.py."""
+    if not (root / "tools" / "headers.py").is_file():
+        return []
+    return _run_check(root, "headers", "header of authorship")
 
 
 def _universal_readme_ci(root: Path) -> list[str]:
@@ -398,6 +416,7 @@ def _main() -> int:
     problems.extend(hygiene_problems())
     problems.extend(tree_problems())
     problems.extend(_universal_readme_ci(ROOT))
+    problems.extend(_headers_ci(ROOT))
     problems.extend(_status_lights_ci(ROOT))
     problems.extend(_banner_ci(ROOT))
     problems.extend(_structure_ci(ROOT))
