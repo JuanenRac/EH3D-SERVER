@@ -38,6 +38,8 @@ fn server(name: &str) -> Server {
         data_dir: dir.clone(),
         // these tests answer a job without naming its question
         answer_needs_question: false,
+        // the rule of the registered stations (on by default) is tried in tests/station_start.rs
+        auth_start_needs_station: false,
         ..ServerConfig::default()
     };
     let state = AppState::open(cfg).unwrap();

@@ -246,9 +246,9 @@ password_deny_name = true
 audit_denials = true
 # Only a login made at a registered station (POST /api/v1/auth/stations gives its key; the login sends it as station_key) counts as Studio or a panel. Every other
 # login of a person is taken as a phone, whatever application it names: it prepares jobs but does not start, confirm or resume a Bungard, CNC or laser machine,
-# and its jogs and test fires need the hold-to-run below. Off (the default, so that the clients of earlier versions keep working): the application a login names
-# is believed. Turn it on once Studio and the panels log in with the key of their station.
-auth_start_needs_station = false
+# and its jogs and test fires need the hold-to-run below. On by default: Studio, the panels and the machine programs send the key of their station (server_station_key).
+# Off: the application a login names is believed, as in the first versions (only for clients that do not send the key yet).
+auth_start_needs_station = true
 # The hold-to-run of a phone (a jog or a test fire): the longest gap between two beats of the button in milliseconds (100 to 2000), past which the hold ends and a
 # move it allowed is stopped, and the longest a hold lasts in all, in seconds (5 to 600).
 phone_deadman_ms = 500

@@ -34,6 +34,8 @@ fn server(name: &str) -> Server {
     let cfg = ServerConfig {
         data_dir: dir.clone(),
         answer_needs_question: false,
+        // these tests log in as Studio by the name of the application; the station rule (on by default) is tried in tests/station_start.rs
+        auth_start_needs_station: false,
         ..ServerConfig::default()
     };
     let state = AppState::open(cfg).unwrap();
@@ -51,6 +53,8 @@ fn server_needing_question(name: &str) -> Server {
     let cfg = ServerConfig {
         data_dir: dir.clone(),
         answer_needs_question: true,
+        // these tests log in as Studio by the name of the application; the station rule (on by default) is tried in tests/station_start.rs
+        auth_start_needs_station: false,
         ..ServerConfig::default()
     };
     let state = AppState::open(cfg).unwrap();
@@ -68,6 +72,8 @@ fn server_persisting(name: &str) -> Server {
     let cfg = ServerConfig {
         data_dir: dir.clone(),
         persist_sessions: true,
+        // these tests log in as Studio by the name of the application; the station rule (on by default) is tried in tests/station_start.rs
+        auth_start_needs_station: false,
         ..ServerConfig::default()
     };
     let state = AppState::open(cfg).unwrap();
@@ -950,6 +956,8 @@ async fn machines_keep_their_node_token_secret_and_survive_a_restart_of_the_serv
     // a restart of the server: the data folder is read again
     let again = AppState::open(ServerConfig {
         data_dir: s.dir.clone(),
+        // these tests log in as Studio by the name of the application; the station rule (on by default) is tried in tests/station_start.rs
+        auth_start_needs_station: false,
         ..ServerConfig::default()
     })
     .unwrap();
@@ -1089,6 +1097,8 @@ async fn the_pages_of_studio_are_served_at_the_root_when_the_folder_is_set() {
     let state = AppState::open(ServerConfig {
         data_dir: base.join("data"),
         studio_dir: Some(pages.clone()),
+        // these tests log in as Studio by the name of the application; the station rule (on by default) is tried in tests/station_start.rs
+        auth_start_needs_station: false,
         ..ServerConfig::default()
     })
     .unwrap();
@@ -1115,6 +1125,8 @@ async fn the_pages_of_studio_are_served_at_the_root_when_the_folder_is_set() {
     // without the folder the server answers only the API
     let plain = AppState::open(ServerConfig {
         data_dir: base.join("data2"),
+        // these tests log in as Studio by the name of the application; the station rule (on by default) is tried in tests/station_start.rs
+        auth_start_needs_station: false,
         ..ServerConfig::default()
     })
     .unwrap();
@@ -1162,6 +1174,8 @@ async fn the_updates_are_offered_to_an_administrator_when_the_server_has_a_folde
     let cfg = ServerConfig {
         data_dir: dir.join("data"),
         updates_dir: Some(folder.clone()),
+        // these tests log in as Studio by the name of the application; the station rule (on by default) is tried in tests/station_start.rs
+        auth_start_needs_station: false,
         ..ServerConfig::default()
     };
     let state = AppState::open(cfg).unwrap();
@@ -1240,6 +1254,8 @@ async fn an_administrator_puts_back_the_version_an_update_left_behind_and_emptie
     let cfg = ServerConfig {
         data_dir: dir.join("data"),
         updates_dir: Some(folder.clone()),
+        // these tests log in as Studio by the name of the application; the station rule (on by default) is tried in tests/station_start.rs
+        auth_start_needs_station: false,
         ..ServerConfig::default()
     };
     let state = AppState::open(cfg).unwrap();
@@ -3315,6 +3331,8 @@ async fn with_local_until_setup_only_this_computer_makes_the_first_administrator
     let state = AppState::open(ServerConfig {
         data_dir: dir.clone(),
         local_until_setup: true,
+        // these tests log in as Studio by the name of the application; the station rule (on by default) is tried in tests/station_start.rs
+        auth_start_needs_station: false,
         ..ServerConfig::default()
     })
     .unwrap();
@@ -3369,6 +3387,8 @@ async fn with_the_network_open_the_first_administrator_is_local_without_the_swit
     let state = AppState::open(ServerConfig {
         data_dir: open.clone(),
         network_open: true,
+        // these tests log in as Studio by the name of the application; the station rule (on by default) is tried in tests/station_start.rs
+        auth_start_needs_station: false,
         ..ServerConfig::default()
     })
     .unwrap();
@@ -3391,6 +3411,8 @@ async fn with_the_network_open_the_first_administrator_is_local_without_the_swit
         network_open: true,
         local_until_setup: false,
         local_until_setup_set: true,
+        // these tests log in as Studio by the name of the application; the station rule (on by default) is tried in tests/station_start.rs
+        auth_start_needs_station: false,
         ..ServerConfig::default()
     })
     .unwrap();
@@ -3643,6 +3665,8 @@ async fn the_audit_and_the_log_of_the_jobs_can_be_turned_off() {
         data_dir: dir.clone(),
         audit_file: false,
         job_log: false,
+        // these tests log in as Studio by the name of the application; the station rule (on by default) is tried in tests/station_start.rs
+        auth_start_needs_station: false,
         ..ServerConfig::default()
     })
     .unwrap();
@@ -3743,6 +3767,8 @@ async fn the_default_life_of_a_token_is_a_setting() {
     let state = AppState::open(ServerConfig {
         data_dir: dir.clone(),
         token_default_days: 7,
+        // these tests log in as Studio by the name of the application; the station rule (on by default) is tried in tests/station_start.rs
+        auth_start_needs_station: false,
         ..ServerConfig::default()
     })
     .unwrap();
@@ -3797,6 +3823,8 @@ async fn a_login_survives_a_restart_of_the_server_and_a_logout_does_not() {
     let state = AppState::open(ServerConfig {
         data_dir: s.dir.clone(),
         persist_sessions: true,
+        // these tests log in as Studio by the name of the application; the station rule (on by default) is tried in tests/station_start.rs
+        auth_start_needs_station: false,
         ..ServerConfig::default()
     })
     .unwrap();
@@ -3831,6 +3859,8 @@ async fn a_login_survives_a_restart_of_the_server_and_a_logout_does_not() {
     let state = AppState::open(ServerConfig {
         data_dir: s.dir.clone(),
         persist_sessions: false,
+        // these tests log in as Studio by the name of the application; the station rule (on by default) is tried in tests/station_start.rs
+        auth_start_needs_station: false,
         ..ServerConfig::default()
     })
     .unwrap();

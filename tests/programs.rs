@@ -70,6 +70,8 @@ async fn start_server(name: &str) -> Running {
     let _ = std::fs::remove_dir_all(&dir);
     let state = AppState::open(ServerConfig {
         data_dir: dir.clone(),
+        // the rule of the registered stations (on by default) is tried in tests/station_start.rs
+        auth_start_needs_station: false,
         ..ServerConfig::default()
     })
     .unwrap();

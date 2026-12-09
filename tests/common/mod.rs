@@ -34,6 +34,8 @@ pub fn server_with(name: &str, change: impl FnOnce(&mut ServerConfig)) -> Server
     let _ = std::fs::remove_dir_all(&dir);
     let mut cfg = ServerConfig {
         data_dir: dir.clone(),
+        // the tests log in by the name of the application; the rule of the registered stations (on by default) is switched on by the tests that try it
+        auth_start_needs_station: false,
         ..ServerConfig::default()
     };
     change(&mut cfg);

@@ -1201,7 +1201,7 @@
       "key": "auth_start_needs_station",
       "group": "login",
       "type": "boolean",
-      "default": false,
+      "default": true,
       "apply": "restart",
       "write": {
         "via": "file",

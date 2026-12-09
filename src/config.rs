@@ -459,7 +459,7 @@ impl Default for ServerConfig {
             design_max_output_kb: 4096,
             design_max_parallel: 1,
             tls_cert_file: None,
-            auth_start_needs_station: false,
+            auth_start_needs_station: true,
             phone_deadman_ms: 500,
             phone_hold_max_s: 60,
             plain_http_private_only: true,
@@ -1172,10 +1172,10 @@ mod tests {
             (c.token_default_days, c.events_ping_s, c.events_idle_s),
             (90, 30, 90)
         );
-        assert!(!c.auth_start_needs_station && c.plain_http_private_only && c.studio_csp);
+        assert!(c.auth_start_needs_station && c.plain_http_private_only && c.studio_csp);
         assert_eq!((c.phone_deadman_ms, c.phone_hold_max_s), (500, 60));
         let c = parse(
-            "auth_start_needs_station = true
+            "auth_start_needs_station = false
 plain_http_private_only = no
 studio_csp = off
 phone_deadman_ms = 250
@@ -1184,7 +1184,7 @@ token_default_days = 0
 ",
         )
         .unwrap();
-        assert!(c.auth_start_needs_station && !c.plain_http_private_only && !c.studio_csp);
+        assert!(!c.auth_start_needs_station && !c.plain_http_private_only && !c.studio_csp);
         assert_eq!(
             (c.phone_deadman_ms, c.phone_hold_max_s, c.token_default_days),
             (250, 30, 0)
@@ -1540,7 +1540,7 @@ design_max_output_kb = 64
         let wide = parse("listen = 0.0.0.0:18200\n").unwrap();
         assert_eq!(wide.bind_address(false), wide.listen);
         assert_eq!(wide.bind_address(true), wide.listen);
-        let lan = parse("listen = 192.168.0.180:18200\n").unwrap();
+        let lan = parse("listen = 10.20.30.40:18200\n").unwrap();
         assert_eq!(lan.bind_address(true), lan.listen);
     }
 
@@ -1555,7 +1555,7 @@ design_max_output_kb = 64
             plain.local_until_setup_in_force(true),
             "network_open turns it on"
         );
-        let lan = parse("listen = 192.168.0.180:18200\n").unwrap();
+        let lan = parse("listen = 10.20.30.40:18200\n").unwrap();
         assert!(
             lan.local_until_setup_in_force(false),
             "a listen address of the network turns it on"
