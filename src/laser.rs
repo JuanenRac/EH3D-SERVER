@@ -57,6 +57,10 @@ pub const SETTINGS_HELP: &[(&str, &str)] = &[
     ("pin_enclosure_closed", "with interlock_source = live: the input of the GRBL status report (its `Pn:` field) that tells the enclosure, a letter or digit of that field, `!` first when the enclosure is closed while the pin is NOT reported (`!D` for the door pin of GRBL, which is reported while the door is open); empty by default (not read from the pins, so the enclosure counts as open and the laser does not fire)"),
     ("pin_air_assist_on", "with interlock_source = live: the input of the `Pn:` field that tells the air assist (for example an auxiliary input of grblHAL), `!` first when it blows while the pin is NOT reported; empty by default (not read from the pins, so it counts as off)"),
     ("pin_focused", "with interlock_source = live: the input of the `Pn:` field that tells the focus, `!` first when the head is focused while the pin is NOT reported; empty by default (not read from the pins, so it counts as not focused)"),
+    ("grbl_link", "`off` (default) or `tcp`: the server asks the GRBL controller of the machine for its status report over TCP (only the real-time `?`, nothing that moves the machine or lights the laser) and reads the enclosure, the air assist and the focus from its pins by the pin_* settings; the jobs still run in the simulator"),
+    ("grbl_address", "with grbl_link = tcp: host:port of the controller (a grblHAL board with a network port, or a serial port behind a network bridge); empty by default"),
+    ("grbl_poll_ms", "with grbl_link = tcp: how often the status report is asked for, 100 to 5000 ms (250 by default); keep it well under interlock_max_age_s"),
+    ("grbl_timeout_ms", "with grbl_link = tcp: how long the controller may take to connect or to answer, 100 to 10000 ms (1000 by default); a report that does not come records nothing"),
     ("m3_run_up_mm", "the run-up and run-out with the laser off of a vector job with laser_mode m3, 0.1 to 50 mm (2 by default)"),
     ("sim_rate","how many times faster than real time the simulated machine works, 0 to 100000 (1 by default; 0 is no waiting)"),
 ];
@@ -100,6 +104,13 @@ pub struct LaserConfig {
     pub pin_enclosure_closed: Option<PinRule>,
     pub pin_air_assist_on: Option<PinRule>,
     pub pin_focused: Option<PinRule>,
+    /// The server reads the status report of the GRBL controller over TCP (`grbl_link = tcp`; off by default): see `src/laser_grbl.rs`.
+    pub grbl_link: bool,
+    /// `host:port` of the controller.
+    pub grbl_address: String,
+    /// How often the status report is asked for, and how long the controller may take, in milliseconds.
+    pub grbl_poll_ms: u64,
+    pub grbl_timeout_ms: u64,
 }
 
 /// One input read from the pins of a GRBL status report: the letter or digit of the `Pn:` field and whether the input is true while the pin is NOT
@@ -184,6 +195,10 @@ impl Default for LaserConfig {
             pin_enclosure_closed: None,
             pin_air_assist_on: None,
             pin_focused: None,
+            grbl_link: false,
+            grbl_address: String::new(),
+            grbl_poll_ms: 250,
+            grbl_timeout_ms: 1000,
         }
     }
 }
@@ -294,6 +309,42 @@ impl LaserConfig {
                 Some(Value::String(t)) => *slot = PinRule::parse(t).map_err(|e| format!("{key}: {e}"))?,
                 Some(_) => return Err(format!("{key} is a text: a pin of the Pn: field, `!` first to read it the other way, or empty")),
             }
+        }
+        match settings.get("grbl_link").map(Value::as_str) {
+            None | Some(Some("off")) => {}
+            Some(Some("tcp")) => cfg.grbl_link = true,
+            Some(_) => return Err("grbl_link is `off` or `tcp`".into()),
+        }
+        match settings.get("grbl_address") {
+            None => {}
+            Some(Value::String(a)) => {
+                let a = a.trim();
+                let port_ok = a
+                    .rsplit_once(':')
+                    .is_some_and(|(h, p)| !h.is_empty() && p.parse::<u16>().is_ok_and(|n| n > 0));
+                if !a.is_empty()
+                    && (!port_ok
+                        || a.len() > 255
+                        || a.chars()
+                            .any(|c| c.is_whitespace() || c.is_control() || c == '/'))
+                {
+                    return Err(
+                        "grbl_address is host:port of the controller, with no space and no path"
+                            .into(),
+                    );
+                }
+                cfg.grbl_address = a.to_string();
+            }
+            Some(_) => return Err("grbl_address is a text: host:port of the controller".into()),
+        }
+        if let Some(n) = number_in(settings, "grbl_poll_ms", 100.0, 5000.0)? {
+            cfg.grbl_poll_ms = n as u64;
+        }
+        if let Some(n) = number_in(settings, "grbl_timeout_ms", 100.0, 10000.0)? {
+            cfg.grbl_timeout_ms = n as u64;
+        }
+        if cfg.grbl_link && cfg.grbl_address.is_empty() {
+            return Err("grbl_link = tcp needs grbl_address, host:port of the controller".into());
         }
         match settings.get("interlock_source").map(Value::as_str) {
             None => {}

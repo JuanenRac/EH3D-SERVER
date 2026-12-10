@@ -31,7 +31,9 @@ const ROUTES: &[MachineRoute] = &[
 /// The laser machines of the server.
 #[derive(Default)]
 pub struct LaserPlugin {
-    engine: LaserEngine,
+    engine: Arc<LaserEngine>,
+    /// The links to the GRBL controllers of the machines whose settings ask for one (`grbl_link = tcp`; off by default).
+    links: Arc<crate::laser_grbl::GrblLinks>,
 }
 
 impl LaserPlugin {
@@ -40,6 +42,8 @@ impl LaserPlugin {
         let settings =
             work_machine_settings(st, machine, "laser").ok_or(PluginError::UnknownMachine)?;
         let mut cfg = LaserConfig::from_settings(&settings).map_err(PluginError::Bad)?;
+        // the link to the controller starts the first time the machine is asked about (nothing happens with grbl_link off, the default)
+        self.links.ensure(st, &self.engine, machine, &cfg);
         self.engine.resolve_inputs(machine, &mut cfg);
         Ok(cfg)
     }
@@ -102,7 +106,13 @@ impl MachinePlugin for LaserPlugin {
 
     fn detail(&self, st: &Arc<AppState>, machine: &str) -> Value {
         match self.config(st, machine) {
-            Ok(cfg) => self.engine.detail(machine, &cfg),
+            Ok(cfg) => {
+                let mut detail = self.engine.detail(machine, &cfg);
+                if let Value::Object(map) = &mut detail {
+                    map.insert("grbl_link".into(), self.links.view(machine, &cfg));
+                }
+                detail
+            }
             Err(_) => Value::Null,
         }
     }
