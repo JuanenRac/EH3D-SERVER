@@ -57,10 +57,11 @@ pub const SETTINGS_HELP: &[(&str, &str)] = &[
     ("pin_enclosure_closed", "with interlock_source = live: the input of the GRBL status report (its `Pn:` field) that tells the enclosure, a letter or digit of that field, `!` first when the enclosure is closed while the pin is NOT reported (`!D` for the door pin of GRBL, which is reported while the door is open); empty by default (not read from the pins, so the enclosure counts as open and the laser does not fire)"),
     ("pin_air_assist_on", "with interlock_source = live: the input of the `Pn:` field that tells the air assist (for example an auxiliary input of grblHAL), `!` first when it blows while the pin is NOT reported; empty by default (not read from the pins, so it counts as off)"),
     ("pin_focused", "with interlock_source = live: the input of the `Pn:` field that tells the focus, `!` first when the head is focused while the pin is NOT reported; empty by default (not read from the pins, so it counts as not focused)"),
-    ("grbl_link", "`off` (default) or `tcp`: the server asks the GRBL controller of the machine for its status report over TCP (only the real-time `?`, nothing that moves the machine or lights the laser) and reads the enclosure, the air assist and the focus from its pins by the pin_* settings; the jobs still run in the simulator"),
+    ("grbl_link", "`off` (default) or `tcp`: the server asks the GRBL controller of the machine for its status report over TCP (the real-time `?`) and reads the enclosure, the air assist and the focus from its pins by the pin_* settings; the jobs run in the simulator unless `laser_grbl_jobs` is on in server.cfg, and then they go to this controller"),
     ("grbl_address", "with grbl_link = tcp: host:port of the controller (a grblHAL board with a network port, or a serial port behind a network bridge); empty by default"),
     ("grbl_poll_ms", "with grbl_link = tcp: how often the status report is asked for, 100 to 5000 ms (250 by default); keep it well under interlock_max_age_s"),
     ("grbl_timeout_ms", "with grbl_link = tcp: how long the controller may take to connect or to answer, 100 to 10000 ms (1000 by default); a report that does not come records nothing"),
+    ("grbl_rx_buffer_bytes", "with laser_grbl_jobs on in server.cfg: the bytes of the receive buffer of the controller that the lines sent and not yet answered may fill, 32 to 4096 (128 by default, the buffer of GRBL 1.1; grblHAL has more)"),
     ("m3_run_up_mm", "the run-up and run-out with the laser off of a vector job with laser_mode m3, 0.1 to 50 mm (2 by default)"),
     ("sim_rate","how many times faster than real time the simulated machine works, 0 to 100000 (1 by default; 0 is no waiting)"),
 ];
@@ -111,6 +112,8 @@ pub struct LaserConfig {
     /// How often the status report is asked for, and how long the controller may take, in milliseconds.
     pub grbl_poll_ms: u64,
     pub grbl_timeout_ms: u64,
+    /// The bytes of the receive buffer of the controller that the lines in flight of a job sent to it may fill (character counting).
+    pub grbl_rx_buffer: usize,
 }
 
 /// One input read from the pins of a GRBL status report: the letter or digit of the `Pn:` field and whether the input is true while the pin is NOT
@@ -199,6 +202,7 @@ impl Default for LaserConfig {
             grbl_address: String::new(),
             grbl_poll_ms: 250,
             grbl_timeout_ms: 1000,
+            grbl_rx_buffer: 128,
         }
     }
 }
@@ -342,6 +346,9 @@ impl LaserConfig {
         }
         if let Some(n) = number_in(settings, "grbl_timeout_ms", 100.0, 10000.0)? {
             cfg.grbl_timeout_ms = n as u64;
+        }
+        if let Some(n) = number_in(settings, "grbl_rx_buffer_bytes", 32.0, 4096.0)? {
+            cfg.grbl_rx_buffer = n as usize;
         }
         if cfg.grbl_link && cfg.grbl_address.is_empty() {
             return Err("grbl_link = tcp needs grbl_address, host:port of the controller".into());
@@ -1511,6 +1518,11 @@ struct LaserJob {
     rate: f64,
     latch_on_stop: bool,
     message: String,
+    /// The lines that would be sent, as the job was checked.
+    lines: Vec<String>,
+    /// The job went to the real controller of the machine (`laser_grbl_jobs`): its progress is the lines the controller answered, not the clock.
+    real: bool,
+    real_done: usize,
 }
 
 impl LaserJob {
@@ -1522,6 +1534,7 @@ impl LaserJob {
         match self.state {
             WorkState::Queued => 0,
             WorkState::Done => self.steps.len(),
+            _ if self.real => self.real_done.min(self.steps.len()),
             _ => finished_items(&self.cumulative, self.work_s()),
         }
     }
@@ -1740,6 +1753,9 @@ impl LaserEngine {
                 rate: cfg.sim_rate,
                 latch_on_stop: cfg.latch_on_stop,
                 message: String::new(),
+                lines: analysis.lines,
+                real: false,
+                real_done: 0,
             },
         );
         Ok(Prepared { native_id, view })
@@ -1947,7 +1963,7 @@ impl LaserEngine {
     pub fn status(&self, native_id: &str) -> PluginResult<PluginStatus> {
         let mut jobs = self.jobs.locked();
         let job = jobs.get_mut(native_id).ok_or_else(lost)?;
-        if job.state == WorkState::Running && job.done() >= job.steps.len() {
+        if job.state == WorkState::Running && !job.real && job.done() >= job.steps.len() {
             job.clock.hold();
             job.state = WorkState::Done;
         }
@@ -1972,6 +1988,57 @@ impl LaserEngine {
             total: job.steps.len() as u64,
             message: job.message.clone(),
         })
+    }
+
+    /// The job that runs or is held on the machine, if there is one.
+    pub fn active_on(&self, machine: &str) -> Option<String> {
+        self.jobs
+            .locked()
+            .iter()
+            .find(|(_, j)| j.machine == machine && j.state.active())
+            .map(|(id, _)| id.clone())
+    }
+
+    /// Marks a queued job as one that goes to the real controller and gives its lines, as they were checked.
+    pub fn take_real(&self, native_id: &str) -> PluginResult<Vec<String>> {
+        let mut jobs = self.jobs.locked();
+        let job = jobs.get_mut(native_id).ok_or_else(missing)?;
+        if job.state != WorkState::Queued {
+            return Err(PluginError::NotInState);
+        }
+        job.real = true;
+        Ok(job.lines.clone())
+    }
+
+    /// Follows a job on the real controller: the lines it answered and, once it ended, how. A job that failed after something was sent latches the machine
+    /// when its settings say so, as an emergency stop does.
+    pub fn follow_real(
+        &self,
+        native_id: &str,
+        acked: usize,
+        end: Option<(WorkState, String, bool)>,
+    ) {
+        let mut jobs = self.jobs.locked();
+        let Some(job) = jobs.get_mut(native_id) else {
+            return;
+        };
+        if !job.real || job.state.finished() {
+            return;
+        }
+        job.real_done = acked;
+        let Some((state, message, sent)) = end else {
+            return;
+        };
+        job.state = state;
+        job.message = message;
+        job.clock.hold();
+        let mut now = self.now.locked();
+        let rt = now.entry(job.machine.clone()).or_default();
+        rt.s = 0.0;
+        rt.beam = false;
+        if state == WorkState::Failed && sent && job.latch_on_stop {
+            rt.latched = true;
+        }
     }
 
     pub fn discard(&self, native_id: &str) {

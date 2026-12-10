@@ -129,6 +129,7 @@ pub const FILE_ONLY: &[&str] = &[
     "grbl_stop_wait_s",
     "grbl_spindle_stop_on_pause",
     "grbl_laser_pause_confirm",
+    "laser_grbl_jobs",
     "resume_safe_z_mm",
     "resume_spindle_wait_s",
     "resume_plunge_feed_mm_min",

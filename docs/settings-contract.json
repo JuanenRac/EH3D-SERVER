@@ -2782,6 +2782,54 @@
       }
     },
     {
+      "key": "laser_grbl_jobs",
+      "group": "machines",
+      "type": "boolean",
+      "default": false,
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "machine",
+      "label": {
+        "en": "Send laser jobs to the real GRBL",
+        "es": "Enviar trabajos láser al GRBL real",
+        "de": "Laseraufträge an das echte GRBL senden",
+        "fr": "Envoyer les travaux laser au vrai GRBL",
+        "it": "Inviare i lavori laser al GRBL reale",
+        "ja": "レーザージョブを実機の GRBL へ送る",
+        "zh": "将激光作业发送到真实 GRBL",
+        "pt": "Enviar trabalhos laser ao GRBL real"
+      },
+      "help": {
+        "en": "Laser jobs with grbl_link = tcp go to the controller, each one authorised first; error or alarm = hold and reset. Off; not tried on a machine.",
+        "es": "Los trabajos láser con grbl_link = tcp van al controlador, cada uno autorizado antes; error o alarma = retención y reinicio. Apagado; sin probar en máquina.",
+        "de": "Laseraufträge mit grbl_link = tcp gehen an die Steuerung, jeder vorher freigegeben; Fehler oder Alarm = Halt und Reset. Aus; nicht an einer Maschine erprobt.",
+        "fr": "Les travaux laser avec grbl_link = tcp vont au contrôleur, chacun autorisé avant ; erreur ou alarme = arrêt et reset. Désactivé ; non essayé sur machine.",
+        "it": "I lavori laser con grbl_link = tcp vanno al controllore, ognuno autorizzato prima; errore o allarme = arresto e reset. Spento; non provato su macchina.",
+        "ja": "grbl_link = tcp のレーザージョブを制御器へ送ります。各ジョブは事前承認が必要で、エラーやアラームで停止とリセット。既定はオフ、実機では未確認です。",
+        "zh": "grbl_link = tcp 的激光作业发送到控制器，每个作业须先授权；出错或报警即暂停并复位。默认关闭；未在实机上试过。",
+        "pt": "Os trabalhos laser com grbl_link = tcp vão ao controlador, cada um autorizado antes; erro ou alarme = retenção e reinício. Desligado; não testado em máquina."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts. A wrong value can stop a job on a real machine or leave it held; try it on the simulator first.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Un valor erróneo puede detener un trabajo en una máquina real o dejarla retenida; probar antes en el simulador.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Ein falscher Wert kann einen Auftrag an einer echten Maschine stoppen oder sie angehalten lassen; zuerst im Simulator testen.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Une mauvaise valeur peut arrêter un travail sur une vraie machine ou la laisser retenue ; essayer d'abord sur le simulateur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Un valore sbagliato può fermare un lavoro su una macchina reale o lasciarla bloccata; provare prima sul simulatore.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。誤った値は実機のジョブを止めたり機械を保留状態にしたりします。先にシミュレーターで試してください。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。错误的值可能使真实机床上的作业中止或停在保持状态；请先在模拟器上试用。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Um valor errado pode parar um trabalho numa máquina real ou deixá-la retida; experimentar primeiro no simulador."
+      }
+    },
+    {
       "key": "resume_safe_z_mm",
       "group": "machines",
       "type": "integer",

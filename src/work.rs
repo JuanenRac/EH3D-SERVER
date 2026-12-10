@@ -1168,7 +1168,8 @@ impl AppState {
     }
 
     /// Starts a queued job. With `hash` the start names what it expects to run: another hash than the job's (or than the authorized one) is `StaleAuthorization` and nothing
-    /// starts. While `work_require_authorization` is on, a job of `laser`, `pnp` or `cnc` starts only with an authorization of its present hash.
+    /// starts. While `work_require_authorization` is on, a job of `laser`, `pnp` or `cnc` starts only with an authorization of its present hash, and so does always a job
+    /// whose plugin asks for one ([`crate::plugins::MachinePlugin::start_needs_authorization`]: a laser whose jobs go to its real controller).
     pub fn work_start_checked(
         self: &Arc<Self>,
         id: &str,
@@ -1188,8 +1189,11 @@ impl AppState {
                 return Err(WError::StaleAuthorization.into());
             }
         }
-        if self.cfg.work_require_authorization && AUTHORIZED_PLUGINS.contains(&job.plugin.as_str())
-        {
+        let plugin = self.work_plugin(&job)?;
+        let asked = (self.cfg.work_require_authorization
+            && AUTHORIZED_PLUGINS.contains(&job.plugin.as_str()))
+            || plugin.start_needs_authorization(self, &job.machine);
+        if asked {
             let valid = job.authorization.as_ref().is_some_and(|a| {
                 !job.toolpath_sha256.is_empty() && a.toolpath_sha256 == job.toolpath_sha256
             });
@@ -1200,7 +1204,6 @@ impl AppState {
         if self.work.jobs.locked().active_on(&job.machine).is_some() {
             return Err(WError::MachineBusy.into());
         }
-        let plugin = self.work_plugin(&job)?;
         plugin.start(self, &job.machine, &job.native, &who.name)?;
         self.work_moved(
             id,

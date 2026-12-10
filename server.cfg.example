@@ -134,6 +134,11 @@ grbl_spindle_stop_on_pause = false
 # The resume of a paused GRBL job switches the laser on again. On a machine with tool_head = laser the first resume of an operator's pause only asks, and the job goes on when a person confirms that question apart
 # (pause.power_on, named answer). Turn it off to let one resume switch the beam on. Machines with a spindle and printers are not touched. Tried on the simulator only.
 grbl_laser_pause_confirm = true
+# The jobs of a laser machine (plugin laser) whose settings say grbl_link = tcp go to its real GRBL controller over that link instead of the simulator: lines sent with the
+# receive buffer of the controller counted (grbl_rx_buffer_bytes), nothing sent while it is in alarm or not idle, the first error or alarm ends the job with a feed hold and a
+# soft reset, and every such job starts only after a person authorised its hash (POST /api/v1/work/jobs/<id>/authorize). The emergency stop of the machine sends the feed hold
+# and the soft reset at any time. Off by default. Not tried on a real machine.
+laser_grbl_jobs = false
 # A G-code job that goes on after a stop waits for a person and then goes up to this height of the work (mm, 0 to 500), starts the spindle the program had on, gives it its time (seconds, 0 to 120),
 # crosses to the point where it was and goes down at no more than this feed (mm/min).
 resume_safe_z_mm = 5

@@ -3,23 +3,28 @@
 // Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
 // GPL-3.0-or-later - see LICENSE
 // =============================================================================
-//! The `laser` plugin: laser machines that the server runs in simulation until a real machine is connected behind the same operations. The work is in `src/laser.rs`
-//! (the reading of a G-code job against the limits of the machine, the emergency stop and its latch, the simulated run); this file hands it the machines that were made
-//! with `POST /api/v1/work/machines` for the plugin `laser`.
+//! The `laser` plugin: laser machines that the server runs in simulation, or, with `laser_grbl_jobs` on in `server.cfg` and `grbl_link = tcp` in the settings of the
+//! machine, on its real GRBL controller. The work is in `src/laser.rs` (the reading of a G-code job against the limits of the machine, the emergency stop and its
+//! latch, the simulated run) and in `src/laser_grbl.rs` (the link to the controller and the sending of a job); this file hands them the machines that were made with
+//! `POST /api/v1/work/machines` for the plugin `laser`. A job for the real controller starts only with an authorization of its hash, and the emergency stop of the
+//! machine (`POST .../emergency-stop`, open to any login) sends the feed hold and the soft reset to the controller at any time.
 
 use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
 
 use crate::laser::{LaserConfig, LaserEngine, MAX_LINES, SETTINGS_HELP};
+use crate::laser_grbl::{RealJob, RealState};
 use crate::plugins::{
     work_machine_ids, work_machine_settings, MachineInfo, MachinePlugin, MachineRoute, PluginError,
-    PluginResult, PluginStatus, Prepared,
+    PluginResult, PluginStatus, Prepared, WorkState,
 };
 use crate::state::AppState;
 
 /// The routes the plugin adds under `/api/v1/work/machines/{id}/`.
 const ROUTES: &[MachineRoute] = &[
+    // the emergency stop: the route lets any valid login through, whatever this role and scope say
+    MachineRoute::new("POST", "emergency-stop", "operator", "jobs:cancel"),
     MachineRoute::new("POST", "laser/test-fire", "operator", "jobs:start"),
     // the node or the controller of the machine sends what its enclosure, air assist and focus inputs read (a token of an administrator with machines:manage)
     MachineRoute::new("POST", "laser/inputs", "admin", "machines:manage"),
@@ -47,6 +52,65 @@ impl LaserPlugin {
         self.engine.resolve_inputs(machine, &mut cfg);
         Ok(cfg)
     }
+
+    /// Whether the jobs of the machine go to its real controller: the switch of the server and a link to the controller.
+    fn real(st: &Arc<AppState>, cfg: &LaserConfig) -> bool {
+        st.cfg.laser_grbl_jobs && cfg.grbl_link
+    }
+
+    /// Brings the state of a job on the real controller into the engine.
+    fn follow(&self, native_id: &str) {
+        let Some(job) = self.links.job(native_id) else {
+            return;
+        };
+        let state = job.state();
+        let end = match &state {
+            RealState::Done => Some((WorkState::Done, String::new())),
+            RealState::Stopped(m) => Some((WorkState::Cancelled, m.clone())),
+            RealState::Failed(m) => Some((WorkState::Failed, m.clone())),
+            _ => None,
+        };
+        self.engine
+            .follow_real(native_id, job.acked(), end.map(|(s, m)| (s, m, job.sent())));
+    }
+
+    /// The emergency stop of the machine: the job that runs ends and latches the machine (when its settings say so) and, with a link to the controller, the
+    /// feed hold and the soft reset go to it at once, with or without a job.
+    fn emergency_stop(
+        &self,
+        st: &Arc<AppState>,
+        machine: &str,
+        cfg: &LaserConfig,
+        by: &str,
+    ) -> Value {
+        let job = self.engine.active_on(machine);
+        if let Some(id) = &job {
+            let _ = self.engine.stop(id);
+        }
+        let (sent, detail) = if cfg.grbl_link {
+            self.links.emergency_stop(machine, cfg)
+        } else {
+            (
+                false,
+                "the machine has no link to a controller (simulation)".to_string(),
+            )
+        };
+        st.audit.event(
+            "laser_emergency_stop",
+            &[
+                ("machine", machine),
+                ("by", by),
+                ("job", job.as_deref().unwrap_or("")),
+                ("controller", if sent { "sent" } else { "not_sent" }),
+                ("detail", &detail),
+            ],
+        );
+        json!({
+            "stopped_job": job,
+            "estop_latched": self.engine.latched(machine),
+            "controller": { "sent": sent, "detail": detail },
+        })
+    }
 }
 
 impl MachinePlugin for LaserPlugin {
@@ -68,7 +132,8 @@ impl MachinePlugin for LaserPlugin {
             "pause": "all",
             "confirm": false,
             "stop": true,
-            "stop_is": "emergency stop: the job ends at once and the machine is latched until an administrator releases it (POST .../laser/release)",
+            "stop_is": "emergency stop: the job ends at once and the machine is latched until an administrator releases it (POST .../laser/release); on a real controller the feed hold and the soft reset go to it",
+            "real_controller": "with laser_grbl_jobs on in server.cfg and grbl_link = tcp, the jobs go to the GRBL controller of the machine: nothing is sent while it is in alarm or not idle, the lines go with its receive buffer counted (grbl_rx_buffer_bytes), the first error or alarm ends the job with a feed hold and a soft reset, and every such job starts only with an authorization of its hash; POST .../emergency-stop sends the feed hold and the soft reset at any time",
             "progress": "lines",
             "settings": settings,
             "limits": { "lines": MAX_LINES },
@@ -110,11 +175,22 @@ impl MachinePlugin for LaserPlugin {
                 let mut detail = self.engine.detail(machine, &cfg);
                 if let Value::Object(map) = &mut detail {
                     map.insert("grbl_link".into(), self.links.view(machine, &cfg));
+                    map.insert(
+                        "grbl_jobs".into(),
+                        self.links
+                            .jobs_view(machine, Self::real(st, &cfg), st.cfg.laser_grbl_jobs),
+                    );
                 }
                 detail
             }
             Err(_) => Value::Null,
         }
+    }
+
+    fn start_needs_authorization(&self, st: &Arc<AppState>, machine: &str) -> bool {
+        // a machine whose settings cannot be read is not started anyway; asking for the authorization then costs nothing
+        self.config(st, machine)
+            .map_or(st.cfg.laser_grbl_jobs, |cfg| Self::real(st, &cfg))
     }
 
     fn phone_file_ready(&self, st: &Arc<AppState>, machine: &str) -> bool {
@@ -142,28 +218,63 @@ impl MachinePlugin for LaserPlugin {
         st: &Arc<AppState>,
         machine: &str,
         native_id: &str,
-        _by: &str,
+        by: &str,
     ) -> PluginResult<()> {
         let cfg = self.config(st, machine)?;
         self.engine.check_start(native_id, &cfg)?;
-        self.engine.start(machine, native_id)
+        if !Self::real(st, &cfg) {
+            return self.engine.start(machine, native_id);
+        }
+        // the job goes to the real controller: the link sends it at its next turn and the engine follows the lines it answers
+        if self.engine.busy(machine) {
+            return Err(PluginError::Busy);
+        }
+        let lines = self.engine.take_real(native_id)?;
+        let total = lines.len().to_string();
+        self.links
+            .submit(machine, RealJob::new(native_id, by, lines))
+            .map_err(|_| PluginError::Busy)?;
+        self.engine.start(machine, native_id)?;
+        st.audit.event(
+            "laser_grbl_job",
+            &[
+                ("machine", machine),
+                ("state", "job_submitted"),
+                ("detail", &format!("{native_id} ({total} lines, by {by})")),
+            ],
+        );
+        Ok(())
     }
 
     fn pause(&self, _st: &Arc<AppState>, _machine: &str, native_id: &str) -> PluginResult<()> {
-        self.engine.pause(native_id)
+        self.engine.pause(native_id)?;
+        if let Some(job) = self.links.job(native_id) {
+            job.pause();
+        }
+        Ok(())
     }
 
     fn resume(&self, _st: &Arc<AppState>, _machine: &str, native_id: &str) -> PluginResult<()> {
-        self.engine.resume(native_id)
+        self.engine.resume(native_id)?;
+        if let Some(job) = self.links.job(native_id) {
+            job.resume();
+        }
+        Ok(())
     }
 
     fn stop(
         &self,
-        _st: &Arc<AppState>,
-        _machine: &str,
+        st: &Arc<AppState>,
+        machine: &str,
         native_id: &str,
         _by: &str,
     ) -> PluginResult<()> {
+        if self.links.job(native_id).is_some() {
+            // the feed hold and the soft reset go to the controller now, not at the next turn of the link
+            if let Ok(cfg) = self.config(st, machine) {
+                self.links.emergency_stop(machine, &cfg);
+            }
+        }
         self.engine.stop(native_id)
     }
 
@@ -174,8 +285,11 @@ impl MachinePlugin for LaserPlugin {
         native_id: &str,
     ) -> PluginResult<PluginStatus> {
         if let Ok(cfg) = self.config(st, machine) {
-            self.engine.door_opened(native_id, &cfg);
+            if self.engine.door_opened(native_id, &cfg) && self.links.job(native_id).is_some() {
+                self.links.emergency_stop(machine, &cfg);
+            }
         }
+        self.follow(native_id);
         self.engine.status(native_id)
     }
 
@@ -189,8 +303,13 @@ impl MachinePlugin for LaserPlugin {
         machine: &str,
         route: &str,
         body: &Value,
-        _by: &str,
+        by: &str,
     ) -> PluginResult<Value> {
+        if route == "emergency-stop" {
+            // the stop never fails on the settings: a machine whose settings cannot be read still has its job stopped
+            let cfg = self.config(st, machine).unwrap_or_default();
+            return Ok(self.emergency_stop(st, machine, &cfg, by));
+        }
         let cfg = self.config(st, machine)?;
         match route {
             "laser/inputs" => {
@@ -207,6 +326,10 @@ impl MachinePlugin for LaserPlugin {
                 };
                 Ok(self.engine.record_inputs(machine, inputs))
             }
+            // a pulse outside a job is a simulation: on a real controller the test fire goes as a job (kind test_fire), checked and authorised like the others
+            "laser/test-fire" if Self::real(st, &cfg) => Err(PluginError::Bad(
+                "the jobs of this machine go to its real controller: a test fire goes as a job ({\"kind\": \"test_fire\"})".into(),
+            )),
             "laser/test-fire" => self.engine.test_fire(machine, &cfg, body),
             "laser/release" => Ok(self.engine.release(machine)),
             "laser/objects" => crate::objects::describe(body, &cfg),

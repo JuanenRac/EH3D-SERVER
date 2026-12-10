@@ -243,6 +243,13 @@ pub trait MachinePlugin: Send + Sync {
         false
     }
 
+    /// Whether a job of the machine starts only with an authorization of its present hash (`POST /api/v1/work/jobs/{id}/authorize`), whatever
+    /// `work_require_authorization` says: a person confirms apart what goes to a real machine. `false` unless the plugin says so (a laser whose jobs go to its
+    /// GRBL controller, `laser_grbl_jobs`).
+    fn start_needs_authorization(&self, _st: &Arc<AppState>, _machine: &str) -> bool {
+        false
+    }
+
     /// Whether the machine is set so that a program file from a phone can be checked against it. `false` for every kind that takes none.
     fn phone_file_ready(&self, _st: &Arc<AppState>, _machine: &str) -> bool {
         false

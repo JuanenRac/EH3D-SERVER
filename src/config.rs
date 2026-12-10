@@ -149,6 +149,10 @@ pub struct ServerConfig {
     /// A G-code job of a machine said to carry a laser (`tool_head` = `laser`) that the operator paused asks apart before it goes on, because the
     /// resume switches the beam on again. On by default.
     pub grbl_laser_pause_confirm: bool,
+    /// The jobs of a laser machine of the plugin `laser` whose settings say `grbl_link = tcp` go to its real GRBL controller over that link, line by line with the
+    /// receive buffer of the controller counted, instead of the simulator; every such job starts only with an authorization of its hash. Off by default. Not tried on a
+    /// real machine.
+    pub laser_grbl_jobs: bool,
     /// The height, in mm of the work coordinates, a resumed G-code job goes up to before the spindle starts and before it crosses.
     pub resume_safe_z_mm: u64,
     /// How long, in seconds, a resumed G-code job gives the spindle to reach its speed.
@@ -402,6 +406,7 @@ impl Default for ServerConfig {
             grbl_stop_wait_s: 3,
             grbl_spindle_stop_on_pause: false,
             grbl_laser_pause_confirm: true,
+            laser_grbl_jobs: false,
             resume_safe_z_mm: 5,
             resume_spindle_wait_s: 3,
             resume_plunge_feed_mm_min: 100,
@@ -591,6 +596,7 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
             "grbl_laser_pause_confirm" => {
                 c.grbl_laser_pause_confirm = flag(&key, value).map_err(at)?
             }
+            "laser_grbl_jobs" => c.laser_grbl_jobs = flag(&key, value).map_err(at)?,
             "resume_safe_z_mm" => c.resume_safe_z_mm = number(&key, value, 0, 500).map_err(at)?,
             "resume_spindle_wait_s" => {
                 c.resume_spindle_wait_s = number(&key, value, 0, 120).map_err(at)?
@@ -1111,6 +1117,10 @@ mod tests {
                 .grbl_laser_pause_confirm
         );
         assert!(parse("grbl_laser_pause_confirm = perhaps\n").is_err());
+        // the jobs of a laser go to its real controller only when the file says so
+        assert!(!parse("").unwrap().laser_grbl_jobs);
+        assert!(parse("laser_grbl_jobs = true\n").unwrap().laser_grbl_jobs);
+        assert!(parse("laser_grbl_jobs = perhaps\n").is_err());
         assert!(!parse("").unwrap().grbl_spindle_stop_on_pause);
         assert!(
             parse("grbl_spindle_stop_on_pause = on\n")
