@@ -9,6 +9,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import shutil
 import subprocess
 import tarfile
@@ -766,6 +767,225 @@ class UpdateHelper(unittest.TestCase):
                 H.http_get("https://dl/f", 5, 10)
         finally:
             H.urllib.request.urlopen = real
+
+
+@unittest.skipUnless(shutil.which("ssh-keygen") and os.open in os.supports_dir_fd, "needs ssh-keygen and a system that opens a file inside an open folder (Linux)")
+class UploadedRelease(unittest.TestCase):
+    """A release uploaded from Studio: no network, the same checks as a download, and a signature that nothing can leave out."""
+
+    _keys = UpdateHelper._keys
+    _sign = UpdateHelper._sign
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.meet = self.root / "meet"
+        self.meet.mkdir()
+        self.folder = H.Folder(self.meet)
+        self.run = Restarts()
+        self.owner = self._keys("owner")
+        signers = self.root / "signers"
+        signers.write_text("eh3d-release " + (self.root / "owner.pub").read_text(encoding="utf-8"), encoding="utf-8")
+        before = (H.SIGNERS, H.ALLOW_UNSIGNED, H.ALLOW_DOWNGRADE)
+        self.addCleanup(lambda: (setattr(H, "SIGNERS", before[0]), setattr(H, "ALLOW_UNSIGNED", before[1]), setattr(H, "ALLOW_DOWNGRADE", before[2])))
+        H.SIGNERS, H.ALLOW_UNSIGNED, H.ALLOW_DOWNGRADE = str(signers), False, False
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def upload(self, component="studio", version="0.2.9", key=None, record_change=None, inside=None, arch=None) -> Path:
+        """Leaves in the inbox what the server would leave: the package, its hash and signature, and the signed record of the release."""
+        key = key or self.owner
+        if component == "server":
+            name = f"eh3d-server-{version}-linux-{H.arch()}.tar.gz"
+            data = tarball({"eh3d-server": b"#!/bin/sh\necho new\n"}, name.removesuffix(".tar.gz"))
+        else:
+            name = f"eh3d-studio-{version}.tar.gz"
+            data = tarball({"index.html": b"<html>new</html>", "version.json": b'{"version":"%s"}' % (inside or version).encode()})
+        record = {"format": "eh3d-release", "format_version": 1, "repository": f"JuanenRac/EH3D-{component.upper()}", "version": version,
+                  "files": [{"name": name, "arch": arch or (f"linux-{H.arch()}" if component == "server" else "any"), "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}]}
+        if record_change:
+            record_change(record)
+        text = json.dumps(record).encode()
+        inbox = self.meet / "inbox" / component
+        inbox.mkdir(parents=True, exist_ok=True)
+        for item in inbox.iterdir():   # a new file each time: nothing is written through a link a test left
+            item.unlink()
+        (inbox / name).write_bytes(data)
+        (inbox / (name + ".sha256")).write_text(hashlib.sha256(data).hexdigest() + "  " + name + "\n", encoding="utf-8")
+        (inbox / (name + ".sig")).write_bytes(self._sign(key, data))
+        (inbox / "eh3d-release.json").write_bytes(text)
+        (inbox / "eh3d-release.json.sig").write_bytes(self._sign(key, text))
+        return inbox
+
+    def install(self, *components, **request):
+        def no_network(*_):
+            raise AssertionError("an uploaded release is installed without the network")
+
+        (self.meet / "request.json").write_text(json.dumps({"action": "apply_upload", "components": list(components or ["studio"]), **request}), encoding="utf-8")
+        self.assertTrue(H.handle(self.folder, config(self.root), no_network, self.run))
+        return self.folder.read("status.json")
+
+    def installed(self, version="0.2.8"):
+        studio = self.root / "opt" / "eh3d-studio"
+        studio.mkdir(parents=True, exist_ok=True)
+        (studio / "index.html").write_text("old", encoding="utf-8")
+        (studio / "version.json").write_text(json.dumps({"version": version}), encoding="utf-8")
+        return studio
+
+    def refused(self, status, words: str):
+        self.assertEqual(status["state"], "error", status)
+        self.assertIn(words, status["message"])
+        studio = self.root / "opt" / "eh3d-studio"
+        self.assertEqual((studio / "index.html").read_text(encoding="utf-8"), "old")
+        self.assertFalse((self.root / "opt" / "eh3d-studio.previous").exists())
+        self.assertEqual(self.folder.read("history.json")[-1]["state"], "failed")
+
+    def test_an_uploaded_release_is_installed_the_old_one_is_kept_and_the_inbox_is_emptied(self):
+        studio = self.installed()
+        inbox = self.upload()
+        status = self.install()
+        self.assertEqual(status["state"], "done", status)
+        self.assertEqual((studio / "index.html").read_text(encoding="utf-8"), "<html>new</html>")
+        self.assertEqual(list(inbox.iterdir()), [])
+        self.assertEqual(self.folder.read("history.json")[-1], {**self.folder.read("history.json")[-1], "kind": "apply_upload", "label": "studio", "state": "done"})
+        self.assertEqual(self.folder.read("previous.json")["studio"], {"available": True, "version": "0.2.8"})
+        # and it can be put back as any other update
+        (self.meet / "request.json").write_text('{"action":"undo","components":["studio"]}', encoding="utf-8")
+        H.handle(self.folder, config(self.root), None, self.run)
+        self.assertEqual((studio / "index.html").read_text(encoding="utf-8"), "old")
+
+    def test_the_server_and_the_pages_go_in_one_request_and_only_the_server_is_restarted(self):
+        self.installed()
+        self.upload("server", "0.3.4")
+        self.upload("studio")
+        status = self.install("studio", "server")
+        self.assertEqual(status["state"], "done", status)
+        self.assertTrue((self.root / "opt" / "eh3d-server" / "eh3d-server").exists())
+        self.assertEqual(self.run.calls, [["systemctl", "restart", "eh3d-server"]])
+        self.assertEqual(status["percent"], 100)
+
+    def test_the_signature_is_required_whatever_allows_the_hash_alone_for_a_download(self):
+        self.installed()
+        H.ALLOW_UNSIGNED = True
+        for missing in ("eh3d-release.json.sig", "eh3d-release.json", "eh3d-studio-0.2.9.tar.gz.sig", "eh3d-studio-0.2.9.tar.gz.sha256", "eh3d-studio-0.2.9.tar.gz"):
+            inbox = self.upload()
+            (inbox / missing).unlink()
+            self.refused(self.install(allow_unsigned=True), missing)
+
+    def test_a_machine_without_signers_installs_no_uploaded_release(self):
+        self.installed()
+        self.upload()
+        H.SIGNERS, H.ALLOW_UNSIGNED = None, True
+        self.refused(self.install(allow_unsigned=True), "eh3d-update.signers")
+
+    def test_another_key_signs_neither_the_record_nor_the_package(self):
+        self.installed()
+        thief = self._keys("thief")
+        self.upload(key=thief)
+        self.refused(self.install(allow_unsigned=True), "not one of the allowed signers")
+        inbox = self.upload()
+        package = inbox / "eh3d-studio-0.2.9.tar.gz"
+        (inbox / (package.name + ".sig")).write_bytes(self._sign(thief, package.read_bytes()))
+        self.refused(self.install(), "not one of the allowed signers")
+
+    def test_a_record_changed_after_it_was_signed_is_refused(self):
+        self.installed()
+        inbox = self.upload()
+        record = inbox / "eh3d-release.json"
+        record.write_bytes(record.read_bytes().replace(b"0.2.9", b"9.9.9"))
+        self.refused(self.install(), "not one of the allowed signers")
+
+    def test_a_changed_package_is_refused_by_its_hash(self):
+        self.installed()
+        inbox = self.upload()
+        with (inbox / "eh3d-studio-0.2.9.tar.gz").open("ab") as f:
+            f.write(b"x")
+        self.refused(self.install(), "hash does not match")
+
+    def test_a_signed_record_of_another_repository_architecture_or_file_is_refused(self):
+        self.installed()
+        self.upload(record_change=lambda r: r.update(repository="JuanenRac/EH3D-SERVER"))
+        self.refused(self.install(), "not of JuanenRac/EH3D-STUDIO")
+        self.upload(arch="linux-riscv64")
+        self.refused(self.install(), "not for this machine")
+        self.upload(record_change=lambda r: r["files"][0].update(sha256="0" * 64))
+        self.refused(self.install(), "is not the file that")
+        self.upload(record_change=lambda r: r.update(version="../../etc"))
+        self.refused(self.install(), "does not name a version")
+
+    def test_going_back_is_refused_and_so_is_a_package_that_says_another_version_inside(self):
+        self.installed("0.3.0")
+        self.upload(version="0.2.9")
+        self.refused(self.install(), "is installed")
+        self.installed("0.2.8")
+        self.upload(version="0.2.9", inside="0.2.7")
+        self.refused(self.install(), "version.json says")
+
+    def test_a_link_a_pipe_or_a_second_name_in_the_inbox_is_never_read(self):
+        self.installed()
+        secret = self.root / "secret"
+        secret.write_bytes(b"root only")
+        for name in ("eh3d-release.json", "eh3d-studio-0.2.9.tar.gz"):
+            inbox = self.upload()
+            (inbox / name).unlink()
+            os.symlink(secret, inbox / name)
+            self.refused(self.install(), "cannot be opened")
+            inbox = self.upload()
+            (inbox / name).unlink()
+            os.mkfifo(inbox / name)
+            self.refused(self.install(), "not a plain file")
+            (inbox / name).unlink()
+            inbox = self.upload()
+            os.link(inbox / name, self.root / "second-name")
+            self.refused(self.install(), "not a plain file")
+            (self.root / "second-name").unlink()
+        self.assertEqual(secret.read_bytes(), b"root only")
+
+    def test_a_link_in_the_place_of_the_inbox_is_not_followed_and_what_it_points_at_is_kept(self):
+        self.installed()
+        inbox = self.upload()
+        elsewhere = self.root / "elsewhere"
+        inbox.rename(elsewhere)
+        os.symlink(elsewhere, inbox)
+        self.refused(self.install(), "no uploaded files")
+        self.assertEqual(len(list(elsewhere.iterdir())), 5)
+        inbox.unlink()
+        (self.meet / "inbox").rmdir()
+        os.symlink(self.root, self.meet / "inbox")
+        self.refused(self.install(), "no uploaded files")
+
+    def test_a_package_over_the_limit_is_refused(self):
+        self.installed()
+        self.upload()
+        before = H.MAX_UPLOAD
+        H.MAX_UPLOAD = 16
+        try:
+            self.refused(self.install(), "bigger than 16 bytes")
+        finally:
+            H.MAX_UPLOAD = before
+
+    def test_the_checks_are_made_on_the_copy_of_the_helper_and_not_on_what_is_in_the_inbox_afterwards(self):
+        studio = self.installed()
+        inbox = self.upload()
+        real = H.install
+
+        def swap_then_install(*args, **kwargs):
+            # the account of the server changes the inbox once the helper has its copy
+            for item in inbox.iterdir():
+                item.write_bytes(b"swapped")
+            return real(*args, **kwargs)
+
+        H.install = swap_then_install
+        self.addCleanup(setattr, H, "install", real)
+        status = self.install()
+        self.assertEqual(status["state"], "done", status)
+        self.assertEqual((studio / "index.html").read_text(encoding="utf-8"), "<html>new</html>")
+
+    def test_without_an_upload_or_a_component_nothing_is_done(self):
+        self.installed()
+        self.refused(self.install(), "no uploaded files")
+        self.refused(self.install("kernel"), "say which components")
 
 
 if __name__ == "__main__":

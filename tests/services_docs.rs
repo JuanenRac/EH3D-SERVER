@@ -134,6 +134,8 @@ fn the_new_settings_are_in_the_example_with_the_values_the_server_starts_with() 
         "shares_enabled",
         "network_open",
         "update_allow_unsigned",
+        "update_allow_upload",
+        "update_upload_max_mb",
         "mdns_announce",
         "mdns_name",
         "compat_api",

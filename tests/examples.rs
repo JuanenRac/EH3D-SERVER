@@ -300,7 +300,10 @@ async fn the_answers_of_the_jobs_the_fleet_and_the_spindle_match_the_examples_th
 async fn the_answer_about_the_updates_matches_the_example_the_studio_reads() {
     let s = server("updates", true);
     let token = admin(&s).await;
-    let (status, view) = call(&s, Method::GET, "/api/v1/updates", Some(&token), None).await;
+    let (status, mut view) = call(&s, Method::GET, "/api/v1/updates", Some(&token), None).await;
     assert_eq!(status, StatusCode::OK);
+    // the processor of the computer that runs the test: the example shows the one of a CM5
+    assert_eq!(view["upload"]["arch"], json!(std::env::consts::ARCH));
+    view["upload"]["arch"] = json!("aarch64");
     example("updates", view);
 }

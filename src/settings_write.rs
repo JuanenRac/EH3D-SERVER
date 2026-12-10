@@ -49,6 +49,7 @@ pub const TIGHTEN_ONLY: &[&str] = &[
     // the size of what is sent to the server
     "max_body_mb",
     "max_upload_mb",
+    "update_upload_max_mb",
     "artifact_store_gb",
     "catalog_max_mb",
     "catalog_max_items",

@@ -278,7 +278,7 @@ fn the_numbers_of_the_slicer_and_the_design_program_have_their_ranges() {
     bounds("design_max_parallel", 1, 64);
 }
 
-const SWITCHES: [&str; 27] = [
+const SWITCHES: [&str; 28] = [
     "exit_on_panic",
     "trust_forwarded_for",
     "persist_sessions",
@@ -295,6 +295,7 @@ const SWITCHES: [&str; 27] = [
     "password_deny_name",
     "network_open",
     "update_allow_unsigned",
+    "update_allow_upload",
     "update_keep_logins",
     "mdns_announce",
     "compat_api",
@@ -341,6 +342,7 @@ fn the_switches_of_the_security_page_are_off_by_default_except_the_careful_ones(
     for key in [
         "network_open",
         "update_allow_unsigned",
+        "update_allow_upload",
         "compat_api",
         "slice_enabled",
         "design_run",
@@ -526,12 +528,13 @@ fn hot() -> Hot {
     Hot::from_config(&ServerConfig::default())
 }
 
-const FLAGS: [&str; 13] = [
+const FLAGS: [&str; 14] = [
     "url_token",
     "audit_denials",
     "design_run",
     "network_open",
     "update_allow_unsigned",
+    "update_allow_upload",
     "update_keep_logins",
     "mdns_announce",
     "compat_api",

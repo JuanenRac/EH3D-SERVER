@@ -255,6 +255,11 @@
     "status": 422
   },
   {
+    "code": "bad_update_file",
+    "description": "The upload is not a file of a release of that component for this machine, is empty or did not arrive whole, or the files of another release are waiting.",
+    "status": 422
+  },
+  {
     "code": "bad_upload",
     "description": "The declaration of an upload or one of its parts does not fit (hash, empty part, a part past the declared size).",
     "status": 422
@@ -937,6 +942,11 @@
   {
     "code": "update_refused",
     "description": "The update helper refused the request.",
+    "status": 409
+  },
+  {
+    "code": "update_upload_off",
+    "description": "Uploading the files of a release is off: the switch update_allow_upload of the security page.",
     "status": 409
   },
   {

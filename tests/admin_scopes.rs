@@ -85,6 +85,24 @@ fn table() -> Vec<(Method, &'static str, Option<Value>, &'static str)> {
             None,
             "admin:updates",
         ),
+        (
+            Method::PUT,
+            "/api/v1/updates/upload/studio/eh3d-release.json",
+            None,
+            "admin:updates",
+        ),
+        (
+            Method::DELETE,
+            "/api/v1/updates/upload/studio",
+            None,
+            "admin:updates",
+        ),
+        (
+            Method::POST,
+            "/api/v1/updates/upload/apply",
+            Some(json!({"components": ["studio"]})),
+            "admin:updates",
+        ),
     ]
 }
 

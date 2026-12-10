@@ -1910,6 +1910,409 @@
         }
       }
     },
+    "/updates/upload/{component}/{file}": {
+      "put": {
+        "operationId": "put_updates_upload_component_file",
+        "tags": [
+          "admin"
+        ],
+        "summary": "Upload one file of a release",
+        "description": "`component` is `server` or `studio`; `file` is `eh3d-release.json`, `eh3d-release.json.sig`, or the package of the release for this machine with its `.sha256` or `.sig`. The file is kept in the folder of the updates; nothing is installed. A file over its limit is answered 413 `too_big` (`update_upload_max_mb` for the package). Off until the switch `update_allow_upload` is on. Role admin. Scope `admin:updates` if the token is limited by scopes.",
+        "x-role": "admin",
+        "x-scope": "admin:updates",
+        "x-error-codes": [
+          "bad_update_file",
+          "forbidden",
+          "forbidden_scope",
+          "storage",
+          "too_big",
+          "unauthorized",
+          "update_refused",
+          "update_upload_off",
+          "updates_off"
+        ],
+        "parameters": [
+          {
+            "name": "component",
+            "in": "path",
+            "required": true,
+            "description": "A service that can be updated: `server` or `studio`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "required": true,
+            "description": "The name of one file of a release.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateUploaded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `update_refused`, `update_upload_off`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "update_refused",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused with `bad_update_file`, `too_big`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_update_file",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused with `storage`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "storage",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Refused with `updates_off`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "updates_off",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/updates/upload/{component}": {
+      "delete": {
+        "operationId": "delete_updates_upload_component",
+        "tags": [
+          "admin"
+        ],
+        "summary": "Throw away what was uploaded for a component",
+        "description": "Role admin. Scope `admin:updates` if the token is limited by scopes.",
+        "x-role": "admin",
+        "x-scope": "admin:updates",
+        "x-error-codes": [
+          "bad_update_file",
+          "forbidden",
+          "forbidden_scope",
+          "storage",
+          "unauthorized",
+          "update_refused",
+          "updates_off"
+        ],
+        "parameters": [
+          {
+            "name": "component",
+            "in": "path",
+            "required": true,
+            "description": "A service that can be updated: `server` or `studio`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                },
+                "example": {
+                  "ok": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `update_refused`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "update_refused",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused with `bad_update_file`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_update_file",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused with `storage`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "storage",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Refused with `updates_off`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "updates_off",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/updates/upload/apply": {
+      "post": {
+        "operationId": "post_updates_upload_apply",
+        "tags": [
+          "admin"
+        ],
+        "summary": "Ask the helper to install what was uploaded",
+        "description": "The helper copies the files, checks the record, the hash, the architecture and the version as with a download, and ALWAYS asks for the signature: `update_allow_unsigned` does not apply. Role admin. Scope `admin:updates` if the token is limited by scopes.",
+        "x-role": "admin",
+        "x-scope": "admin:updates",
+        "x-error-codes": [
+          "bad_request",
+          "forbidden",
+          "forbidden_scope",
+          "machines_busy",
+          "unauthorized",
+          "update_refused",
+          "update_upload_off",
+          "updates_off"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateComponents"
+              },
+              "example": {
+                "components": [
+                  "studio"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                },
+                "example": {
+                  "ok": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused with `bad_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `machines_busy`, `update_refused`, `update_upload_off`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "machines_busy",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Refused with `updates_off`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "updates_off",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/machines": {
       "get": {
         "operationId": "get_machines",
@@ -22344,6 +22747,30 @@
         },
         "required": [
           "components"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateUploaded": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "file": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "file",
+          "size",
+          "sha256"
         ],
         "additionalProperties": false
       },

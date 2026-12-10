@@ -11,9 +11,14 @@
 //! - `previous.json`: what the helper keeps of the version that an update left behind, `{"<id>": {"available": true, "version": "0.0.7"}}` (the version may be null).
 //! - `status.json`: what the helper is doing, `{"state": "idle|checking|updating|done|error", "message": "...", "log": [...]}`.
 //!
+//! A release can also arrive as files that an administrator uploads (the switch `update_allow_upload`): the server writes them to `inbox/<component>/` of the same
+//! folder and asks for `{"action": "apply_upload", "components": [...]}`. It installs nothing and its checks of names and sizes only keep the folder tidy: the helper
+//! copies the files and checks everything again.
+//!
 //! The server adds what it knows itself (the version it is, the version of the pages it serves) and says which components have a newer release.
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use serde_json::{json, Value};
 
@@ -22,6 +27,108 @@ pub const COMPONENTS: [(&str, &str, &str); 2] = [
     ("server", "EH3D-SERVER", "EH3D-SERVER"),
     ("studio", "EH3D-STUDIO", "EH3D-STUDIO"),
 ];
+
+/// The record of a release and its signature, as they are uploaded.
+const RECORD: &str = "eh3d-release.json";
+const RECORD_SIG: &str = "eh3d-release.json.sig";
+/// The folder of the uploaded files inside the shared folder, and the most files one component keeps there: the record, its signature, the package, its hash and its signature.
+const INBOX: &str = "inbox";
+const INBOX_FILES: usize = 5;
+/// How long an upload that nobody installed is kept, and how long a file that is half written may stand still.
+const INBOX_STALE: Duration = Duration::from_secs(24 * 3600);
+const PART_STALE: Duration = Duration::from_secs(3600);
+/// The end of the name of a file that is still being written.
+const PART: &str = ".part";
+
+/// What a file of a release is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum UploadKind {
+    Record,
+    RecordSignature,
+    Package,
+    Sum,
+    Signature,
+}
+
+impl UploadKind {
+    /// The most bytes a file of this kind may have; `package_max` is the limit of the settings (`update_upload_max_mb`) in bytes.
+    pub fn limit(self, package_max: u64) -> u64 {
+        match self {
+            UploadKind::Record => 256 * 1024,
+            UploadKind::RecordSignature | UploadKind::Signature => 16 * 1024,
+            UploadKind::Sum => 4 * 1024,
+            UploadKind::Package => package_max,
+        }
+    }
+}
+
+fn is_version(text: &str) -> bool {
+    text.len() <= 32
+        && text.split('.').count() <= 4
+        && text
+            .split('.')
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// What the file `name` is for a component on a machine of the processor `arch`, or `None` when it is not a file of such a release. A name with a path in it is never one.
+pub fn upload_kind(component: &str, name: &str, arch: &str) -> Option<UploadKind> {
+    if !COMPONENTS.iter().any(|c| c.0 == component) {
+        return None;
+    }
+    match name {
+        RECORD => return Some(UploadKind::Record),
+        RECORD_SIG => return Some(UploadKind::RecordSignature),
+        _ => {}
+    }
+    let (package, kind) = if let Some(p) = name.strip_suffix(".sha256") {
+        (p, UploadKind::Sum)
+    } else if let Some(p) = name.strip_suffix(".sig") {
+        (p, UploadKind::Signature)
+    } else {
+        (name, UploadKind::Package)
+    };
+    let stem = package.strip_suffix(".tar.gz")?;
+    let version = match component {
+        "server" => stem
+            .strip_prefix("eh3d-server-")?
+            .strip_suffix(&format!("-linux-{arch}"))?,
+        _ => stem.strip_prefix("eh3d-studio-")?,
+    };
+    is_version(version).then_some(kind)
+}
+
+/// A file that is being uploaded: written beside its place and moved there only when it is whole. Dropped before that (a lost connection, a file over the limit), it is removed.
+#[derive(Debug)]
+pub struct PartFile {
+    part: PathBuf,
+    dest: PathBuf,
+}
+
+impl PartFile {
+    /// Where to write the bytes.
+    pub fn path(&self) -> &Path {
+        &self.part
+    }
+
+    /// Puts the whole file in its place.
+    pub fn keep(self) -> std::io::Result<()> {
+        std::fs::rename(&self.part, &self.dest)
+    }
+}
+
+impl Drop for PartFile {
+    fn drop(&mut self) {
+        // after `keep` there is nothing here to remove
+        let _ = std::fs::remove_file(&self.part);
+    }
+}
+
+fn age(file: &std::fs::Metadata) -> Duration {
+    file.modified()
+        .ok()
+        .and_then(|t| SystemTime::now().duration_since(t).ok())
+        .unwrap_or_default()
+}
 
 /// Whether version `latest` is newer than `installed` (numbers separated by points, a leading `v` is ignored; a part that is not a number counts as 0).
 pub fn is_newer(installed: &str, latest: &str) -> bool {
@@ -103,6 +210,108 @@ impl Updates {
         }
     }
 
+    /// Whether the helper is working or has a request waiting.
+    pub fn busy(&self) -> bool {
+        let working = read_json(&self.dir.join("status.json"))
+            .and_then(|s| s.get("state").and_then(Value::as_str).map(str::to_string))
+            .is_some_and(|s| s == "checking" || s == "updating");
+        working || self.dir.join("request.json").exists()
+    }
+
+    fn inbox(&self, component: &str) -> PathBuf {
+        self.dir.join(INBOX).join(component)
+    }
+
+    /// The files uploaded for a component, by name, with their sizes. Half written ones are not among them.
+    pub fn uploaded(&self, component: &str) -> Vec<(String, u64)> {
+        let mut found: Vec<(String, u64)> = std::fs::read_dir(self.inbox(component))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name().into_string().ok()?;
+                let meta = e.metadata().ok()?;
+                (meta.is_file() && !name.ends_with(PART)).then_some((name, meta.len()))
+            })
+            .collect();
+        found.sort();
+        found
+    }
+
+    /// What a component still lacks before its uploaded release can be installed (empty: nothing).
+    pub fn missing(&self, component: &str, arch: &str) -> Vec<String> {
+        let names: Vec<String> = self.uploaded(component).into_iter().map(|f| f.0).collect();
+        let has = |n: &str| names.iter().any(|f| f == n);
+        let mut lacking: Vec<String> = [RECORD, RECORD_SIG]
+            .iter()
+            .filter(|n| !has(n))
+            .map(|n| n.to_string())
+            .collect();
+        let package = names
+            .iter()
+            .find(|n| upload_kind(component, n, arch) == Some(UploadKind::Package));
+        match package {
+            Some(p) => lacking.extend(
+                [format!("{p}.sha256"), format!("{p}.sig")]
+                    .into_iter()
+                    .filter(|n| !has(n)),
+            ),
+            None => lacking.push(match component {
+                "server" => format!("eh3d-server-VERSION-linux-{arch}.tar.gz"),
+                _ => "eh3d-studio-VERSION.tar.gz".to_string(),
+            }),
+        }
+        lacking
+    }
+
+    /// Starts the upload of one file (its name already judged by `upload_kind`): makes the folder, throws away what is too old and gives the place to write to.
+    pub fn start_upload(&self, component: &str, name: &str) -> std::io::Result<Option<PartFile>> {
+        self.clean_inbox(PART_STALE);
+        let folder = self.inbox(component);
+        std::fs::create_dir_all(&folder)?;
+        let kept = self.uploaded(component);
+        if kept.len() >= INBOX_FILES && !kept.iter().any(|f| f.0 == name) {
+            return Ok(None);
+        }
+        let unique = hex::encode(rand::random::<[u8; 8]>());
+        Ok(Some(PartFile {
+            part: folder.join(format!(".{unique}{PART}")),
+            dest: folder.join(name),
+        }))
+    }
+
+    /// Removes what was uploaded for a component.
+    pub fn discard_upload(&self, component: &str) -> std::io::Result<()> {
+        for entry in std::fs::read_dir(self.inbox(component))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            std::fs::remove_file(entry.path())?;
+        }
+        Ok(())
+    }
+
+    /// Removes the half written files that have not moved for `part_age` and the uploads that nobody installed in a day. When the server starts nothing is being
+    /// written, so it asks with no age at all.
+    pub fn clean_inbox(&self, part_age: Duration) {
+        for (component, _, _) in COMPONENTS {
+            for entry in std::fs::read_dir(self.inbox(component))
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
+                let Ok(meta) = entry.metadata() else {
+                    continue;
+                };
+                let part = entry.file_name().to_string_lossy().ends_with(PART);
+                if age(&meta) >= if part { part_age } else { INBOX_STALE } {
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
+        }
+    }
+
     /// Everything the Studio shows about the updates.
     pub fn view(&self) -> Value {
         let found = read_json(&self.dir.join("components.json")).unwrap_or(Value::Array(vec![]));
@@ -165,10 +374,12 @@ impl Updates {
         components: &[String],
         allow_unsigned: bool,
     ) -> Result<(), String> {
-        if !["check", "apply", "undo", "clear_history"].contains(&action) {
-            return Err("the action must be check, apply, undo or clear_history".into());
+        if !["check", "apply", "apply_upload", "undo", "clear_history"].contains(&action) {
+            return Err(
+                "the action must be check, apply, apply_upload, undo or clear_history".into(),
+            );
         }
-        if action == "apply" || action == "undo" {
+        if ["apply", "apply_upload", "undo"].contains(&action) {
             if components.is_empty() {
                 return Err("say which components to update".into());
             }
@@ -186,10 +397,7 @@ impl Updates {
                 ));
             }
         }
-        let busy = read_json(&self.dir.join("status.json"))
-            .and_then(|s| s.get("state").and_then(Value::as_str).map(str::to_string))
-            .is_some_and(|s| s == "checking" || s == "updating");
-        if busy || self.dir.join("request.json").exists() {
+        if self.busy() {
             return Err("an update is already waiting or running".into());
         }
         std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
@@ -212,6 +420,104 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn only_the_files_of_a_release_of_the_component_are_taken_and_never_a_path() {
+        use UploadKind::*;
+        for (component, name, kind) in [
+            ("server", "eh3d-release.json", Record),
+            ("studio", "eh3d-release.json.sig", RecordSignature),
+            ("server", "eh3d-server-0.3.3-linux-aarch64.tar.gz", Package),
+            (
+                "server",
+                "eh3d-server-0.3.3-linux-aarch64.tar.gz.sha256",
+                Sum,
+            ),
+            (
+                "server",
+                "eh3d-server-0.8.2.0-linux-aarch64.tar.gz.sig",
+                Signature,
+            ),
+            ("studio", "eh3d-studio-0.2.8.tar.gz", Package),
+        ] {
+            assert_eq!(
+                upload_kind(component, name, "aarch64"),
+                Some(kind),
+                "{name}"
+            );
+        }
+        for (component, name) in [
+            ("server", "eh3d-server-0.3.3-linux-x86_64.tar.gz"),
+            ("server", "eh3d-server-0.3.3-windows-x86_64.zip"),
+            ("server", "eh3d-studio-0.2.8.tar.gz"),
+            ("studio", "eh3d-server-0.3.3-linux-aarch64.tar.gz"),
+            ("studio", "eh3d-studio-.tar.gz"),
+            ("studio", "eh3d-studio-0.2..8.tar.gz"),
+            ("studio", "eh3d-studio-1.2.3.4.5.tar.gz"),
+            ("studio", "eh3d-studio-../../0.tar.gz"),
+            ("studio", "../eh3d-release.json"),
+            ("studio", "inbox/eh3d-release.json"),
+            ("studio", "..\\eh3d-release.json"),
+            ("studio", ".hidden.part"),
+            ("studio", ""),
+            ("kernel", "eh3d-release.json"),
+            ("..", "eh3d-release.json"),
+        ] {
+            assert_eq!(
+                upload_kind(component, name, "aarch64"),
+                None,
+                "{component} {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_upload_is_whole_or_it_is_not_there_and_says_what_it_lacks() {
+        let d = dir("inbox");
+        let u = Updates::new(d.clone(), "0.0.1", None);
+        assert_eq!(
+            u.missing("studio", "aarch64"),
+            [RECORD, RECORD_SIG, "eh3d-studio-VERSION.tar.gz"]
+        );
+        let write = |name: &str| {
+            let part = u.start_upload("studio", name).unwrap().expect("room");
+            std::fs::write(part.path(), b"x").unwrap();
+            part.keep().unwrap();
+        };
+        // one that is dropped before it is kept leaves nothing
+        let part = u.start_upload("studio", RECORD).unwrap().unwrap();
+        std::fs::write(part.path(), b"half").unwrap();
+        assert!(u.uploaded("studio").is_empty(), "half written is not there");
+        drop(part);
+        assert_eq!(std::fs::read_dir(u.inbox("studio")).unwrap().count(), 0);
+        write(RECORD);
+        write(RECORD_SIG);
+        write("eh3d-studio-0.2.8.tar.gz");
+        assert_eq!(
+            u.missing("studio", "aarch64"),
+            [
+                "eh3d-studio-0.2.8.tar.gz.sha256",
+                "eh3d-studio-0.2.8.tar.gz.sig"
+            ]
+        );
+        write("eh3d-studio-0.2.8.tar.gz.sha256");
+        write("eh3d-studio-0.2.8.tar.gz.sig");
+        assert!(u.missing("studio", "aarch64").is_empty());
+        // five files and no more, but one of them may be sent again
+        assert!(u
+            .start_upload("studio", "eh3d-studio-0.2.9.tar.gz")
+            .unwrap()
+            .is_none());
+        assert!(u.start_upload("studio", RECORD).unwrap().is_some());
+        // at the start of the server a half written file goes, a whole one stays
+        std::fs::write(u.inbox("studio").join(".left.part"), b"x").unwrap();
+        u.clean_inbox(Duration::ZERO);
+        assert_eq!(std::fs::read_dir(u.inbox("studio")).unwrap().count(), 5);
+        u.discard_upload("studio").unwrap();
+        assert!(u.uploaded("studio").is_empty());
+        u.discard_upload("server").unwrap();
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

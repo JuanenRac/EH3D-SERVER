@@ -140,6 +140,9 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/updates/check` | POST | admin + `admin:updates` | Ask the helper to look for the latest releases |
 | `/api/v1/updates/clear-history` | POST | admin + `admin:updates` | Ask the helper to empty its history |
 | `/api/v1/updates/undo` | POST | admin + `admin:updates` | Ask the helper to put back the previous version |
+| `/api/v1/updates/upload/:component` | DELETE | admin + `admin:updates` | Throw away what was uploaded for a component |
+| `/api/v1/updates/upload/:component/:file` | PUT | admin + `admin:updates` | Upload one file of a release |
+| `/api/v1/updates/upload/apply` | POST | admin + `admin:updates` | Ask the helper to install what was uploaded |
 | `/api/v1/uploads` | POST | operator + `artifacts:write` | Begin an upload in parts |
 | `/api/v1/uploads/:id` | PUT | operator + `artifacts:write` | Send a part of an upload |
 | `/api/v1/uploads/:id` | DELETE | operator + `artifacts:write` | Throw an upload away |

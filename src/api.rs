@@ -471,6 +471,15 @@ pub fn router(state: Shared) -> Router {
         .route("/api/v1/updates/apply", post(updates_apply))
         .route("/api/v1/updates/undo", post(updates_undo))
         .route("/api/v1/updates/clear-history", post(updates_clear_history))
+        .route("/api/v1/updates/upload/apply", post(updates_upload_apply))
+        .route(
+            "/api/v1/updates/upload/:component",
+            delete(updates_upload_discard),
+        )
+        .route(
+            "/api/v1/updates/upload/:component/:file",
+            put(updates_upload_file),
+        )
         .route("/api/v1/events", get(events))
         .merge(crate::api_tasks::routes())
         .merge(crate::api_pnp_nodes::routes())
@@ -749,7 +758,27 @@ async fn updates_view(State(s): State<Shared>, Authed(who, _): Authed) -> ApiRes
     need(&who, Role::Admin)?;
     need_scope(&who, "admin:updates")?;
     Ok(Json(match &s.updates {
-        Some(u) => u.view(),
+        Some(u) => {
+            let mut view = u.view();
+            let files: serde_json::Map<String, Value> = crate::updates::COMPONENTS
+                .iter()
+                .map(|(id, _, _)| {
+                    let list = u
+                        .uploaded(id)
+                        .into_iter()
+                        .map(|(name, size)| json!({ "name": name, "size": size }))
+                        .collect();
+                    (id.to_string(), Value::Array(list))
+                })
+                .collect();
+            view["upload"] = json!({
+                "allowed": s.policy.get().update_allow_upload,
+                "max_mb": s.cfg.update_upload_max_mb,
+                "arch": std::env::consts::ARCH,
+                "files": files,
+            });
+            view
+        }
         None => {
             json!({ "enabled": false, "components": [], "state": "idle", "message": "", "log": [], "pending": false })
         }
@@ -858,6 +887,169 @@ async fn updates_clear_history(State(s): State<Shared>, Authed(who, _): Authed) 
         .request("clear_history", &[])
         .map_err(updates_fail)?;
     note(&s, "update_clear_history", &who, &[]);
+    Ok(Json(json!({ "ok": true })))
+}
+
+// ---- a release uploaded by hand (no GitHub): the server keeps the files and the helper checks and installs them ------------------------
+
+fn upload_allowed(s: &Shared) -> Result<(), ApiError> {
+    if s.policy.get().update_allow_upload {
+        return Ok(());
+    }
+    Err(ApiError::new(
+        StatusCode::CONFLICT,
+        "update_upload_off",
+        "uploading a release is off: the switch update_allow_upload of the security page",
+    ))
+}
+
+fn bad_update_file(why: impl Into<String>) -> ApiError {
+    ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "bad_update_file", why)
+}
+
+fn upload_storage(e: std::io::Error) -> ApiError {
+    ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "storage", e.to_string())
+}
+
+/// Takes one file of a release into the inbox of its component, as it comes (it is not held in memory), up to its limit, and moves it into place only when it is whole.
+async fn updates_upload_file(
+    State(s): State<Shared>,
+    Authed(who, _): Authed,
+    Path((component, name)): Path<(String, String)>,
+    body: axum::body::Body,
+) -> ApiResult {
+    use futures_util::StreamExt;
+    use sha2::{Digest, Sha256};
+    use tokio::io::AsyncWriteExt;
+
+    need(&who, Role::Admin)?;
+    need_scope(&who, "admin:updates")?;
+    let updates = updates_of(&s)?;
+    upload_allowed(&s)?;
+    let kind = crate::updates::upload_kind(&component, &name, std::env::consts::ARCH).ok_or_else(
+        || {
+            bad_update_file(format!(
+                "this is not a file of a release of the component for this machine (linux-{})",
+                std::env::consts::ARCH
+            ))
+        },
+    )?;
+    if updates.busy() {
+        return Err(updates_fail(
+            "an update is already waiting or running".into(),
+        ));
+    }
+    let limit = kind.limit(s.cfg.update_upload_max_mb * 1024 * 1024);
+    let part = updates
+        .start_upload(&component, &name)
+        .map_err(upload_storage)?
+        .ok_or_else(|| {
+            bad_update_file("the files of another release are waiting: discard them first")
+        })?;
+    let mut file = tokio::fs::File::create(part.path())
+        .await
+        .map_err(upload_storage)?;
+    let mut hash = Sha256::new();
+    let mut size = 0u64;
+    let mut chunks = body.into_data_stream();
+    while let Some(chunk) = chunks.next().await {
+        let chunk = chunk.map_err(|_| bad_update_file("the file did not arrive whole"))?;
+        size += chunk.len() as u64;
+        if size > limit {
+            return Err(ApiError::new(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "too_big",
+                format!("this file may have at most {limit} bytes (update_upload_max_mb for the package)"),
+            ));
+        }
+        hash.update(&chunk);
+        file.write_all(&chunk).await.map_err(upload_storage)?;
+    }
+    if size == 0 {
+        return Err(bad_update_file("the file is empty"));
+    }
+    file.sync_all().await.map_err(upload_storage)?;
+    drop(file);
+    part.keep().map_err(upload_storage)?;
+    let sha256 = hex::encode(hash.finalize());
+    note(
+        &s,
+        "update_upload",
+        &who,
+        &[
+            ("component", &component),
+            ("file", &name),
+            ("bytes", &size.to_string()),
+            ("sha256", &sha256),
+        ],
+    );
+    Ok(Json(
+        json!({ "ok": true, "file": name, "size": size, "sha256": sha256 }),
+    ))
+}
+
+/// Throws away what was uploaded for a component. It is allowed with the switch off, so what was left can be cleared.
+async fn updates_upload_discard(
+    State(s): State<Shared>,
+    Authed(who, _): Authed,
+    Path(component): Path<String>,
+) -> ApiResult {
+    need(&who, Role::Admin)?;
+    need_scope(&who, "admin:updates")?;
+    let updates = updates_of(&s)?;
+    if !crate::updates::COMPONENTS.iter().any(|c| c.0 == component) {
+        return Err(bad_update_file(
+            "this is not a component that can be updated",
+        ));
+    }
+    if updates.busy() {
+        return Err(updates_fail(
+            "an update is already waiting or running".into(),
+        ));
+    }
+    updates.discard_upload(&component).map_err(upload_storage)?;
+    note(
+        &s,
+        "update_upload_discard",
+        &who,
+        &[("component", &component)],
+    );
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Asks the helper to install what was uploaded. The helper checks it all again; this only refuses what is not complete.
+async fn updates_upload_apply(
+    State(s): State<Shared>,
+    Authed(who, _): Authed,
+    ApiJson(b): ApiJson<ApplyBody>,
+) -> ApiResult {
+    need(&who, Role::Admin)?;
+    need_scope(&who, "admin:updates")?;
+    let updates = updates_of(&s)?;
+    upload_allowed(&s)?;
+    no_job_running(&s)?;
+    for component in &b.components {
+        if !crate::updates::COMPONENTS.iter().any(|c| c.0 == component) {
+            continue; // the request itself refuses it, by name
+        }
+        let missing = updates.missing(component, std::env::consts::ARCH);
+        if !missing.is_empty() {
+            return Err(updates_fail(format!(
+                "the upload of '{component}' lacks: {}",
+                missing.join(", ")
+            )));
+        }
+    }
+    updates
+        .request("apply_upload", &b.components)
+        .map_err(updates_fail)?;
+    keep_logins_for_restart(&s, &b.components);
+    note(
+        &s,
+        "update_upload_apply",
+        &who,
+        &[("components", &b.components.join(","))],
+    );
     Ok(Json(json!({ "ok": true })))
 }
 

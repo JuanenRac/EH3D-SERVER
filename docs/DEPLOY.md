@@ -147,6 +147,53 @@ sudo systemctl daemon-reload && sudo systemctl enable --now eh3d-update.path
 
 The helper runs as root (it replaces `/opt/eh3d-server` and `/opt/eh3d-studio` and restarts the service), takes the file of the release (`eh3d-server-VERSION-linux-ARCH.tar.gz`, `eh3d-studio-VERSION.tar.gz`), checks it against the SHA-256 that the release publishes beside it, refuses an archive with names outside its folder, and keeps the old folder as `.previous` so that a bad update can be put back by hand. `python3 -I tests/test_update_helper.py` tests it without network or systemd.
 
+## Installing a release without GitHub
+
+An administrator can also install a release from its files, with no network on the server: on the Updates page of Studio, choose (or drop) the files of the folder of the release, upload them and confirm the installation. It needs the setup of the section above (`updates_dir` and the helper), the file of signers (`/etc/eh3d-update.signers`, see "Who made the update") and the switch `update_allow_upload` of the security page, which is **off by default** (or `update_allow_upload = true` in `server.cfg`).
+
+The five files of a release are `eh3d-release.json`, `eh3d-release.json.sig`, the package (`eh3d-server-VERSION-linux-ARCH.tar.gz` for the server, `eh3d-studio-VERSION.tar.gz` for Studio) and the `.sha256` and `.sig` of the package. Studio picks them out of everything you choose. The server keeps them in `inbox/` of the shared folder and installs nothing itself: the helper copies them to a folder only root can write, never through a link, and makes the same checks as with a download (the record, the SHA-256, the architecture, the version inside, no going back, the earlier version kept for "put back"). **For an uploaded release the signature is always required**: `update_allow_unsigned`, `require_signature` and `--allow-unsigned` do not apply. `update_upload_max_mb` (64 by default) limits the size of the package; an upload that nobody installs is removed after a day. The audit has `update_upload`, `update_upload_apply` and `update_upload_discard`.
+
+### The first installation by hand
+
+A server and a helper installed before this feature cannot receive uploads, so the first release that has it goes in by hand, once. Copy the files of the release of the server and, to another folder, the files of the release of Studio (both have an `eh3d-release.json`) to the CM5, for example with `scp -r` into `~/eh3d-release/server` and `~/eh3d-release/studio`. Then, on the CM5, check them and install the server with its helper (write the version after `V=`):
+
+```bash
+cd ~/eh3d-release/server
+V=X.Y.Z
+P=eh3d-server-$V-linux-aarch64
+ssh-keygen -Y verify -f /etc/eh3d-update.signers -I eh3d-release -n eh3d-release -s eh3d-release.json.sig < eh3d-release.json
+ssh-keygen -Y verify -f /etc/eh3d-update.signers -I eh3d-release -n eh3d-release -s $P.tar.gz.sig < $P.tar.gz
+sha256sum -c $P.tar.gz.sha256
+```
+
+Go on only if the two signatures say `Good "eh3d-release" signature` and the hash says `OK`. A machine that has no `/etc/eh3d-update.signers` yet needs it first (see "Who made the update").
+
+```bash
+tar -xzf $P.tar.gz
+sudo systemctl stop eh3d-server
+sudo rm -rf /opt/eh3d-server.previous && sudo cp -a /opt/eh3d-server /opt/eh3d-server.previous
+sudo install -m 755 $P/eh3d-server /opt/eh3d-server/
+echo $V | sudo tee /opt/eh3d-server/.eh3d-version
+sudo install -d -o eh3d /var/lib/eh3d-updates
+sudo install -d /usr/local/lib/eh3d
+sudo install $P/deploy/eh3d-update.py /usr/local/lib/eh3d/
+sudo install -m 644 $P/deploy/eh3d-update.service $P/deploy/eh3d-update.path /etc/systemd/system/
+```
+
+In `/etc/eh3d-server/server.cfg` make sure of `updates_dir = /var/lib/eh3d-updates` and `studio_dir = /opt/eh3d-studio`. Then the pages of Studio (again with its own version after `W=`), and start:
+
+```bash
+cd ~/eh3d-release/studio
+W=X.Y.Z
+ssh-keygen -Y verify -f /etc/eh3d-update.signers -I eh3d-release -n eh3d-release -s eh3d-studio-$W.tar.gz.sig < eh3d-studio-$W.tar.gz
+sha256sum -c eh3d-studio-$W.tar.gz.sha256
+sudo rm -rf /opt/eh3d-studio.previous && sudo mv /opt/eh3d-studio /opt/eh3d-studio.previous
+sudo install -d /opt/eh3d-studio && sudo tar -xzf eh3d-studio-$W.tar.gz -C /opt/eh3d-studio
+sudo systemctl daemon-reload && sudo systemctl enable --now eh3d-update.path && sudo systemctl start eh3d-server
+```
+
+(If `/opt/eh3d-studio` does not exist yet, leave out its `mv`.) Open Studio, turn on `update_allow_upload` on the security page, and the next releases go in from the Updates page. These steps have not been run on a CM5 yet.
+
 ## A GRBL controller on a serial port
 
 A machine of the kind `grbl` (`{"kind":"grbl","port":"/dev/ttyUSB0","baud":115200}`) takes free G-code jobs through a serial port of the computer the server runs on. The release binary has no serial port support; build the server with it for such a machine:

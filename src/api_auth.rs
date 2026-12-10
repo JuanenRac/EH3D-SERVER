@@ -443,6 +443,11 @@ async fn policy(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
             h.is_safe("update_allow_unsigned"),
         ),
         switch(
+            "update_allow_upload",
+            json!(h.update_allow_upload),
+            h.is_safe("update_allow_upload"),
+        ),
+        switch(
             "update_keep_logins",
             json!(h.update_keep_logins),
             h.is_safe("update_keep_logins"),

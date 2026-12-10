@@ -58,5 +58,14 @@
       "percent": 100,
       "state": "done"
     }
-  ]
+  ],
+  "upload": {
+    "allowed": false,
+    "arch": "aarch64",
+    "files": {
+      "server": [],
+      "studio": []
+    },
+    "max_mb": 64
+  }
 }

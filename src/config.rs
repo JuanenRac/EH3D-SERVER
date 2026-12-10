@@ -23,6 +23,11 @@ pub struct ServerConfig {
     /// Whether the helper that updates the services may install a release that has no signature when its hash is right. Off by default: a signature is required. It is a
     /// switch of the security page (`PUT /api/v1/auth/policy`) and the server passes it to the helper with each request to apply an update.
     pub update_allow_unsigned: bool,
+    /// Whether an administrator may upload the files of a release from Studio, for the helper to install them with no network. Off by default. A switch of the security
+    /// page that takes effect at once; an uploaded release is installed only when it is signed, whatever `update_allow_unsigned` says.
+    pub update_allow_upload: bool,
+    /// The most megabytes of the package of an uploaded release (1 to 256).
+    pub update_upload_max_mb: u64,
     /// Whether the logins survive the restart that an update of the server makes (the logins are kept in memory unless `persist_sessions` is on, so the update would log
     /// everybody out and the pages could not follow it to the end). Off by default. It is a switch of the security page (`PUT /api/v1/auth/policy`); `persist_sessions`
     /// keeps its own, wider meaning and is not changed by it.
@@ -342,6 +347,8 @@ impl Default for ServerConfig {
             listen: "127.0.0.1:18200".parse().expect("a valid default address"),
             network_open: false,
             update_allow_unsigned: false,
+            update_allow_upload: false,
+            update_upload_max_mb: 64,
             update_keep_logins: false,
             update_keep_logins_s: 300,
             mdns_announce: false,
@@ -718,6 +725,10 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
             "password_deny_name" => c.password_deny_name = flag(&key, value).map_err(at)?,
             "network_open" => c.network_open = flag(&key, value).map_err(at)?,
             "update_allow_unsigned" => c.update_allow_unsigned = flag(&key, value).map_err(at)?,
+            "update_allow_upload" => c.update_allow_upload = flag(&key, value).map_err(at)?,
+            "update_upload_max_mb" => {
+                c.update_upload_max_mb = number(&key, value, 1, 256).map_err(at)?
+            }
             "update_keep_logins" => c.update_keep_logins = flag(&key, value).map_err(at)?,
             "mdns_announce" => c.mdns_announce = flag(&key, value).map_err(at)?,
             "mdns_name" => {

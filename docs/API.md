@@ -143,6 +143,11 @@ For an administrator, when `updates_dir` is set in `server.cfg` (see `docs/DEPLO
 | `POST /api/v1/updates/apply` | Body `{ "components": ["server", "studio"] }`: asks the helper to update those components (the ones that are not newer are not touched by the Studio, which sends only the newer). 409 for a component that cannot be updated or for a request that is already waiting. |
 | `POST /api/v1/updates/undo` | Body `{ "components": ["studio"] }`: asks the helper to put back the version that the last update of those components left behind (the one now installed becomes the one left behind, so undoing twice goes forward again). Only components with `can_undo` true; 409 `update_refused` otherwise or when a request waits, and 409 `machines_busy` while a job is active (the server restarts). |
 | `POST /api/v1/updates/clear-history` | Asks the helper to empty the list of the jobs it did before (`history`). 409 `update_refused` when a request waits or the helper is working. |
+| `PUT /api/v1/updates/upload/{component}/{file}` | One file of a release, its bytes as the body (`application/octet-stream`), for `server` or `studio`. `file` is one of `eh3d-release.json`, `eh3d-release.json.sig`, and the package with its `.sha256` and `.sig`: `eh3d-server-VERSION-linux-ARCH.tar.gz` (`ARCH` is `upload.arch` of the view) or `eh3d-studio-VERSION.tar.gz`. Answers `{ "ok", "file", "size", "sha256" }`. 409 `update_upload_off` unless the switch `update_allow_upload` is on; 422 `bad_update_file` for any other name, an empty file or the files of another release still waiting; 413 `too_big` over the limit (`update_upload_max_mb` for the package); 409 `update_refused` while the helper works. |
+| `DELETE /api/v1/updates/upload/{component}` | Throws away what was uploaded for a component (also with the switch off). |
+| `POST /api/v1/updates/upload/apply` | Body `{ "components": ["studio", "server"] }`: asks the helper to install what was uploaded. 409 `update_refused` naming the files that are missing, 409 `update_upload_off`, 409 `machines_busy` while a job is active. The helper checks everything again and installs only a signed release; how it ends is in `state`, `steps` and `log` of the view, and `undo` works as for any update. |
+
+With `updates_dir` the view also has `upload`: `{ "allowed", "max_mb", "arch", "files": { "server": [{ "name", "size" }], "studio": [] } }`.
 
 The components are `server` (EH3D-SERVER, installed as `/opt/eh3d-server`) and `studio` (EH3D-STUDIO, the folder of its pages). The helper checks the SHA-256 of each file against the one the release publishes, and keeps the old folder as `.previous` (and says in `previous.json` whether it is there and which version it holds).
 
@@ -416,6 +421,7 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `bad_station` | 422 | The station of a machine is not made of lowercase letters, digits and hyphens (up to 32). |
 | `bad_template` | 422 | The template of a token is not phoenix, cam, client or custom. |
 | `bad_tool` | 422 | A tool has values out of range. |
+| `bad_update_file` | 422 | The upload is not a file of a release of that component for this machine, is empty or did not arrive whole, or the files of another release are waiting. |
 | `bad_upload` | 422 | The declaration of an upload or one of its parts does not fit (hash, empty part, a part past the declared size). |
 | `bambu_confirm_required` | 409 | An order to a Bambu Lab printer needs "confirm": true in its body. |
 | `bambu_heat_too_long` | 422 | The time asked for a heater is longer than the limit (bambu_write_heat_max_s of the server or heat_max_s of the machine). |
@@ -553,6 +559,7 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `unknown_user` | 404 | There is no user with this name. |
 | `unknown_version` | 404 | The file has no such version (or it was dropped past project_versions_kept). |
 | `update_refused` | 409 | The update helper refused the request. |
+| `update_upload_off` | 409 | Uploading the files of a release is off: the switch update_allow_upload of the security page. |
 | `updates_off` | 501 | The updates are not set up on this server (updates_dir). |
 | `upload_conflict` | 409 | A part carries other bytes than the ones already received at the same place. |
 | `upload_incomplete` | 409 | Parts are still missing: the upload cannot be completed. |

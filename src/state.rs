@@ -271,7 +271,11 @@ impl AppState {
         let pnp_nodes = crate::pnp_nodes::PnpNodes::open(&cfg)?;
         let printers = crate::printers::Printers::open(&cfg)?;
         let updates = cfg.updates_dir.clone().map(|d| {
-            crate::updates::Updates::new(d, env!("CARGO_PKG_VERSION"), cfg.studio_dir.clone())
+            let updates =
+                crate::updates::Updates::new(d, env!("CARGO_PKG_VERSION"), cfg.studio_dir.clone());
+            // nothing is being uploaded yet: what is half written was left by a server that stopped
+            updates.clean_inbox(std::time::Duration::ZERO);
+            updates
         });
         let state = Arc::new(AppState {
             cfg,

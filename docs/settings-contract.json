@@ -2219,6 +2219,115 @@
       }
     },
     {
+      "key": "update_allow_upload",
+      "group": "updates",
+      "type": "boolean",
+      "default": false,
+      "apply": "now",
+      "write": {
+        "via": "policy",
+        "method": "PUT",
+        "path": "/api/v1/auth/policy",
+        "body": {
+          "key": "update_allow_upload",
+          "value": "<value>",
+          "confirm_weak": "<true when the new value is looser than recommended>"
+        }
+      },
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": true,
+      "secret": false,
+      "risk": "security",
+      "label": {
+        "en": "Allow uploading releases",
+        "es": "Permitir subir versiones",
+        "de": "Hochladen von Versionen erlauben",
+        "fr": "Autoriser l'envoi de versions",
+        "it": "Consentire il caricamento di versioni",
+        "ja": "リリースのアップロードを許可",
+        "zh": "允许上传发布包",
+        "pt": "Permitir carregar versões"
+      },
+      "help": {
+        "en": "An administrator can upload the files of a release from Studio and install it without internet. Only a signed release is installed.",
+        "es": "Un administrador puede subir desde Studio los ficheros de una versión e instalarla sin internet. Solo se instala una versión firmada.",
+        "de": "Ein Administrator kann die Dateien einer Version aus Studio hochladen und ohne Internet installieren. Nur eine signierte Version wird installiert.",
+        "fr": "Un administrateur peut envoyer depuis Studio les fichiers d'une version et l'installer sans internet. Seule une version signée est installée.",
+        "it": "Un amministratore può caricare da Studio i file di una versione e installarla senza internet. Si installa solo una versione firmata.",
+        "ja": "管理者は Studio からリリースのファイルをアップロードし、インターネットなしでインストールできます。署名されたリリースだけがインストールされます。",
+        "zh": "管理员可以从 Studio 上传发布包文件并在无网络时安装。只安装已签名的发布。",
+        "pt": "Um administrador pode carregar no Studio os ficheiros de uma versão e instalá-la sem internet. Só é instalada uma versão assinada."
+      },
+      "warning": {
+        "en": "Takes effect at once. A looser value weakens the protection of the server.",
+        "es": "Se aplica al instante. Un valor más laxo debilita la protección del servidor.",
+        "de": "Wirkt sofort. Ein lockererer Wert schwächt den Schutz des Servers.",
+        "fr": "Prend effet immédiatement. Une valeur plus souple affaiblit la protection du serveur.",
+        "it": "Ha effetto subito. Un valore meno rigido indebolisce la protezione del server.",
+        "ja": "すぐに反映されます。緩い値にするとサーバーの保護が弱まります。",
+        "zh": "立即生效。较宽松的值会削弱服务器的保护。",
+        "pt": "Aplica-se de imediato. Um valor mais permissivo enfraquece a proteção do servidor."
+      }
+    },
+    {
+      "key": "update_upload_max_mb",
+      "group": "updates",
+      "type": "integer",
+      "min": 1,
+      "max": 256,
+      "default": 64,
+      "unit": "megabytes",
+      "apply": "restart",
+      "write": {
+        "via": "api",
+        "method": "PUT",
+        "path": "/api/v1/settings/values",
+        "body": {
+          "key": "update_upload_max_mb",
+          "value": "<value>"
+        },
+        "file": "server.cfg",
+        "mode": "tighten_only",
+        "stricter": "lower"
+      },
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "capacity",
+      "label": {
+        "en": "Largest uploaded package",
+        "es": "Paquete subido máximo",
+        "de": "Größtes hochgeladenes Paket",
+        "fr": "Paquet envoyé maximal",
+        "it": "Pacchetto caricato massimo",
+        "ja": "アップロードするパッケージの最大サイズ",
+        "zh": "上传包大小上限",
+        "pt": "Pacote carregado máximo"
+      },
+      "help": {
+        "en": "Largest package of a release that can be uploaded, in megabytes.",
+        "es": "Mayor paquete de una versión que se puede subir, en megabytes.",
+        "de": "Größtes Paket einer Version, das hochgeladen werden kann, in Megabyte.",
+        "fr": "Plus grand paquet d'une version que l'on peut envoyer, en mégaoctets.",
+        "it": "Pacchetto più grande di una versione che si può caricare, in megabyte.",
+        "ja": "アップロードできるリリースパッケージの最大サイズ (MB 単位)。",
+        "zh": "可上传的发布包最大值，单位 MB。",
+        "pt": "Maior pacote de uma versão que se pode carregar, em megabytes."
+      },
+      "warning": {
+        "en": "Changed from a client only to a stricter (lower) value, or in server.cfg to any value; it takes effect after the server restarts. A value too low refuses honest work; one too high spends memory or disk.",
+        "es": "Se cambia desde un cliente solo a un valor más estricto (más bajo), o en server.cfg a cualquiera; se aplica tras reiniciar el servidor. Un valor demasiado bajo rechaza trabajo legítimo; uno demasiado alto consume memoria o disco.",
+        "de": "Wird aus einem Programm nur auf einen strengeren (niedrigeren) Wert geändert, in server.cfg auf jeden; wirkt nach einem Neustart des Servers. Ein zu niedriger Wert weist rechtmäßige Arbeit ab, ein zu hoher verbraucht Speicher oder Platte.",
+        "fr": "Modifié depuis un client seulement vers une valeur plus stricte (plus basse), ou dans server.cfg vers n'importe laquelle ; effectif après le redémarrage du serveur. Une valeur trop basse refuse du travail légitime ; trop haute, elle consomme mémoire ou disque.",
+        "it": "Si cambia da un client solo verso un valore più restrittivo (più basso), o in server.cfg verso uno qualsiasi; ha effetto dopo il riavvio del server. Un valore troppo basso rifiuta lavoro legittimo; troppo alto consuma memoria o disco.",
+        "ja": "クライアントからはより厳しい（低い）値にのみ変更でき、server.cfg では任意の値に変更できます。サーバーの再起動後に反映されます。低すぎると正当な作業が拒否され、高すぎるとメモリやディスクを消費します。",
+        "zh": "客户端只能改为更严格（更低）的值，在 server.cfg 中可改为任意值；服务器重启后生效。过低会拒绝正常工作，过高会占用内存或磁盘。",
+        "pt": "Altera-se num cliente apenas para um valor mais restritivo (mais baixo), ou em server.cfg para qualquer um; aplica-se após reiniciar o servidor. Um valor demasiado baixo recusa trabalho legítimo; demasiado alto gasta memória ou disco."
+      }
+    },
+    {
       "key": "update_keep_logins",
       "group": "updates",
       "type": "boolean",

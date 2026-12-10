@@ -12,6 +12,7 @@ The server does not talk to GitHub and does not replace itself: this program doe
 (`eh3d-update.path` watches `request.json`). They talk through three files in that folder:
 
     request.json     what the server asks for: {"action": "check"} or {"action": "apply", "components": ["server", "studio"]}
+    inbox/<id>/      the files of a release that an administrator uploaded from Studio, for {"action": "apply_upload", "components": [...]}
     components.json  what the last check found: [{"id", "repo", "latest", "url", "published"}]
     status.json      what this helper is doing: {"state": "idle|checking|updating|done|error", "message", "log": [...], "percent", "steps": [{"id", "state", "percent"}]}
     history.json     the last jobs: [{"id", "started", "kind", "label", "state"}]
@@ -52,6 +53,11 @@ A signature covers the bytes of a package, not the release it is published under
 `version` of its `version.json` (the pages), or else the name of the one folder it holds, which is the name of the file without its extension (the server). A package that
 declares another version, or none, is not installed.
 
+A release can also come with no network, as files that an administrator uploaded from Studio ("apply_upload"). The server only leaves them in `inbox/<id>/` of the shared
+folder; nothing it did to them is believed. The helper copies them into a folder of its own, never through a link, and runs on the copy the same checks as on a download:
+the record, the SHA-256, the architecture, the version, no going back, and the earlier version kept to be put back. For an uploaded release the signature of the record
+and of the file are ALWAYS required: neither `--allow-unsigned`, `require_signature`, nor the switch of Studio applies, and a machine with no file of signers installs none.
+
 The files are written beside the old ones and moved into place, and the old ones are kept as `.previous` so that a bad update can be put back by hand. Only the standard
 library is used.
 """
@@ -61,6 +67,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -121,7 +128,14 @@ def arch() -> str:
 NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 
 #: The actions of a request; any other word is a request that the helper refuses.
-KINDS = ("check", "apply", "undo", "clear_history")
+KINDS = ("check", "apply", "apply_upload", "undo", "clear_history")
+
+#: The folder of the shared folder where the server leaves the files of an uploaded release, one folder for each component.
+INBOX = "inbox"
+#: The most bytes read of an uploaded package, of a signature and of a file of hashes (the record has `MAX_RECORD`).
+MAX_UPLOAD = 256 << 20
+MAX_SIGNATURE = 16 * 1024
+MAX_SUM = 4 * 1024
 
 
 class Folder:
@@ -376,8 +390,10 @@ def check_declared_version(comp_id: str, stage: Path, name: str, version: str) -
     raise RuntimeError(f"{comp_id}: {name} does not say inside that it is {version} (no version.json and no folder called {stem}); nothing was installed")
 
 
-def install(folder: Folder, comp_id: str, comp: dict, release: dict, get=http_get, run=subprocess.run, allow_unsigned: bool = False) -> None:
+def install(folder: Folder, comp_id: str, comp: dict, release: dict, get=http_get, run=subprocess.run, allow_unsigned: bool = False, signed_only: bool = False, source: str = "downloading") -> None:
+    """Checks the files of a release and installs it. `signed_only` (an uploaded release) leaves out every way of allowing the hash alone."""
     version = release["latest"]
+    hash_allowed = not signed_only and (ALLOW_UNSIGNED or allow_unsigned)
     if not re.fullmatch(r"\d+(\.\d+){0,3}", version):
         raise RuntimeError(f"{comp_id}: the latest release is not named by a version; nothing was installed")
     installed = version_in(Path(comp["install_dir"]))
@@ -388,7 +404,7 @@ def install(folder: Folder, comp_id: str, comp: dict, release: dict, get=http_ge
     if not url:
         raise RuntimeError(f"the release {version} has no file called {name}")
     folder.step(f"{comp_id}.download", "running")
-    folder.say("updating", f"{comp_id}: downloading {name}")
+    folder.say("updating", f"{comp_id}: {source} {name}")
     with tempfile.TemporaryDirectory(prefix="eh3d-update-") as tmp:
         tmpdir = Path(tmp)
         archive = tmpdir / name
@@ -407,7 +423,7 @@ def install(folder: Folder, comp_id: str, comp: dict, release: dict, get=http_ge
             if not verify_signature(archive, get(sig_url), SIGNERS):
                 raise RuntimeError(f"{name}: the signature is not one of the allowed signers, nothing was installed")
             folder.say("updating", f"{comp_id}: the signature is right")
-        elif ALLOW_UNSIGNED or allow_unsigned:
+        elif hash_allowed:
             why = "the release has no signature" if SIGNERS else "no file of allowed signers"
             folder.say("updating", f"{comp_id}: {why}, and the installation by the hash alone is allowed: the hash proves the file arrived whole, not who made it")
         elif SIGNERS:
@@ -418,7 +434,7 @@ def install(folder: Folder, comp_id: str, comp: dict, release: dict, get=http_ge
                 "Put the file there, or allow the installation checked by the hash alone (update_allow_unsigned in the security page of Studio, require_signature in the settings of the helper)"
             )
         published = RECORD in release["assets"] or RECORD_SIG in release["assets"]
-        unsigned_allowed = ALLOW_UNSIGNED or allow_unsigned
+        unsigned_allowed = hash_allowed
         # a release with no signature at all, installed by the hash alone because that was allowed, has nothing a record could add
         hash_alone = unsigned_allowed and not sig_url and not published
         if not hash_alone and record_expected(comp["repo"], release):
@@ -457,6 +473,113 @@ def install(folder: Folder, comp_id: str, comp: dict, release: dict, get=http_ge
         folder.say("updating", f"{comp_id}: restarting")
         run(comp["restart"], check=True)
         folder.step(f"{comp_id}.restart", "done")
+
+
+class Inbox:
+    """The uploaded files of one component. The folder belongs to the account of the server, which could swap any name for a link, a pipe or another file while
+    the helper looks: it is opened once, without following links, and each file is opened inside it the same way and judged by what was opened."""
+
+    def __init__(self, shared: Path, comp_id: str):
+        self.fd = None
+        if os.open not in os.supports_dir_fd or not NOFOLLOW:
+            raise RuntimeError("this system cannot read an uploaded release safely; nothing was installed")
+        flags = os.O_RDONLY | os.O_DIRECTORY | NOFOLLOW
+        try:
+            top = os.open(shared / INBOX, flags)
+            try:
+                self.fd = os.open(comp_id, flags, dir_fd=top)
+            finally:
+                os.close(top)
+        except OSError:
+            raise RuntimeError(f"{comp_id}: there are no uploaded files to install; nothing was installed") from None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        if self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
+
+    def copy(self, name: str, dest: Path, limit: int) -> None:
+        """Copies the file `name` to `dest` (a folder of the helper), refusing anything but a plain file with one name and at most `limit` bytes."""
+        try:
+            # without O_NONBLOCK a pipe left in the place of the file would hold the helper for ever
+            fd = os.open(name, os.O_RDONLY | NOFOLLOW | os.O_NONBLOCK, dir_fd=self.fd)
+        except FileNotFoundError:
+            raise RuntimeError(f"the uploaded files lack {name}; nothing was installed") from None
+        except OSError:
+            raise RuntimeError(f"the uploaded file {name} cannot be opened (a link?); nothing was installed") from None
+        with os.fdopen(fd, "rb") as src:
+            info = os.fstat(src.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise RuntimeError(f"the uploaded file {name} is not a plain file; nothing was installed")
+            total = 0
+            with dest.open("xb") as out:
+                while chunk := src.read(1 << 20):
+                    total += len(chunk)
+                    if total > limit:
+                        raise RuntimeError(f"the uploaded file {name} is bigger than {limit} bytes; nothing was installed")
+                    out.write(chunk)
+
+    def clear(self) -> None:
+        """Removes the uploaded files (a link is removed, not what it points at)."""
+        for name in os.listdir(self.fd):
+            try:
+                os.unlink(name, dir_fd=self.fd)
+            except OSError:
+                pass
+
+
+def install_upload(folder: Folder, comp_id: str, comp: dict, run=subprocess.run) -> None:
+    """Installs the release that was uploaded for a component, from a copy of its files that only the helper can touch. The version is the one the signed record says."""
+
+    def refuse(why: str):
+        raise RuntimeError(f"{comp_id}: {why}; nothing was installed")
+
+    if not SIGNERS:
+        refuse(f"this machine has no file of allowed signers ({DEFAULT_SIGNERS}), and an uploaded release is installed only when it is signed")
+    with tempfile.TemporaryDirectory(prefix="eh3d-upload-") as tmp:
+        own = Path(tmp)
+        with Inbox(folder.path, comp_id) as inbox:
+            inbox.copy(RECORD, own / RECORD, MAX_RECORD)
+            inbox.copy(RECORD_SIG, own / RECORD_SIG, MAX_SIGNATURE)
+            # nothing of the record is believed before its signature is
+            if not verify_signature(own / RECORD, (own / RECORD_SIG).read_bytes(), SIGNERS):
+                refuse(f"the signature of {RECORD} is not one of the allowed signers")
+            try:
+                document = json.loads((own / RECORD).read_text(encoding="utf-8"))
+                said_repo, version = document["repository"], document["version"]
+            except (ValueError, KeyError, TypeError):
+                refuse(f"{RECORD} is not a record of a release")
+            if said_repo != f"{OWNER}/{comp['repo']}":
+                refuse(f"{RECORD} is the record of {str(said_repo)[:80]!r}, not of {OWNER}/{comp['repo']}")
+            if not isinstance(version, str) or not re.fullmatch(r"\d+(\.\d+){0,3}", version):
+                refuse(f"{RECORD} does not name a version")
+            name = comp["asset"].format(version=version, arch=arch())
+            inbox.copy(name, own / name, MAX_UPLOAD)
+            inbox.copy(name + ".sha256", own / (name + ".sha256"), MAX_SUM)
+            inbox.copy(name + ".sig", own / (name + ".sig"), MAX_SIGNATURE)
+        release = {"latest": version, "assets": {n: n for n in (RECORD, RECORD_SIG, name, name + ".sha256", name + ".sig")}}
+
+        def get(asset: str, timeout: int = 0) -> bytes:
+            return (own / asset).read_bytes()
+
+        install(folder, comp_id, comp, release, get, run, signed_only=True, source="reading the uploaded")
+    try:
+        with Inbox(folder.path, comp_id) as inbox:
+            inbox.clear()
+    except (OSError, RuntimeError):
+        pass   # the release is installed; the server removes old uploads
+
+
+def apply_upload(folder: Folder, config: dict, ids: list, run=subprocess.run) -> None:
+    if not ids:
+        raise RuntimeError("say which components to install")
+    folder.plan(steps_of(config, ids))
+    for comp_id in ids:
+        install_upload(folder, comp_id, config[comp_id], run)
+    folder.say("done", "updated: " + ", ".join(ids))
 
 
 def version_in(path: Path):
@@ -592,7 +715,7 @@ def handle(folder: Folder, config: dict, get=http_get, run=subprocess.run) -> bo
         folder.say("done", "the history is empty")
         write_previous(folder, config)
         return True
-    label = ", ".join(c for c in request.get("components", []) if c in config) if kind in ("apply", "undo") else kind
+    label = ", ".join(c for c in request.get("components", []) if c in config) if kind in ("apply", "apply_upload", "undo") else kind
     state = "done"
     try:
         if kind == "check":
@@ -601,10 +724,12 @@ def handle(folder: Folder, config: dict, get=http_get, run=subprocess.run) -> bo
         elif kind == "apply":
             # the server may restart itself: the result is written before that, so the Studio can show it when it comes back
             apply(folder, config, [c for c in request.get("components", []) if c in config], get, run, request.get("allow_unsigned") is True)
+        elif kind == "apply_upload":
+            apply_upload(folder, config, [c for c in request.get("components", []) if c in config], run)
         elif kind == "undo":
             undo(folder, config, [c for c in request.get("components", []) if c in config], run)
         else:
-            raise RuntimeError("the request is neither check, apply, undo nor clear_history")
+            raise RuntimeError("the request is neither check, apply, apply_upload, undo nor clear_history")
     except Exception as e:
         state = "failed"
         folder.fail_running()
