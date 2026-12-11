@@ -111,7 +111,7 @@ To restore: stop the server, move the data folder aside, unpack a copy (`tar -xz
 
 ## The pages of Studio
 
-`studio_dir = /opt/eh3d-studio` in `server.cfg` makes the server serve the pages of EH3D-STUDIO (its `dist` folder) at `/` of the same address, so the configuration panel opens at `http://cm5:18200/` with no other server and no cross-origin setting. The API stays under `/api/v1/`.
+`studio_dir = /opt/eh3d-studio` in `server.cfg` makes the server serve the built pages of EH3D-STUDIO (the contents of its release package, or the folder `build/web` of a build of your own) at `/` of the same address, so the configuration panel opens at `http://cm5:18200/` with no other server and no cross-origin setting. The API stays under `/api/v1/`.
 
 ## Safety of the deployment
 
