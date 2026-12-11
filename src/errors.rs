@@ -102,6 +102,8 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("internal", 500, "A task of the server failed; the server is still up."),
     ("job_active", 409, "The job is running: stop it first."),
     ("jog_while_running", 409, "A job is running or held on the machine: stop it before a jog."),
+    ("laser_adjust_limit", 422, "A live adjustment of a laser job asks for more power, or a slower or a faster head, than the server or the machine allows for that job."),
+    ("laser_adjust_off", 409, "The adjustment of a laser job that runs is off: laser_live_adjust is not on in server.cfg."),
     ("laser_estop_latched", 409, "An emergency stop latched the laser machine: nothing is prepared or started on it until an administrator releases it."),
     ("laser_feed_limit", 422, "A line of the G-code program asks for a cutting feed over max_feed_mm_min of the laser machine."),
     ("laser_power_limit", 422, "The job asks for more power (S) than the limit of the laser machine (power_limit_pct of max_s) and the machine is set to reject it."),

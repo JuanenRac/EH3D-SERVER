@@ -14,7 +14,7 @@ use std::sync::Arc;
 use serde_json::{json, Map, Value};
 
 use crate::laser::{LaserConfig, LaserEngine, MAX_LINES, SETTINGS_HELP};
-use crate::laser_grbl::{RealJob, RealState};
+use crate::laser_grbl::{override_steps, RealJob, RealState, RESET_OVERRIDES};
 use crate::plugins::{
     work_machine_ids, work_machine_settings, MachineInfo, MachinePlugin, MachineRoute, PluginError,
     PluginResult, PluginStatus, Prepared, WorkState,
@@ -31,6 +31,8 @@ const ROUTES: &[MachineRoute] = &[
     MachineRoute::new("POST", "laser/release", "admin", "machines:manage"),
     MachineRoute::new("POST", "laser/objects", "operator", "jobs:prepare"),
     MachineRoute::new("POST", "laser/objects/check", "operator", "jobs:prepare"),
+    // the power and the speed of a job that runs or is held, inside the limits of the server and of the machine (off unless `laser_live_adjust` is on in server.cfg)
+    MachineRoute::new("POST", "laser/adjust", "operator", "jobs:start"),
 ];
 
 /// The laser machines of the server.
@@ -47,6 +49,11 @@ impl LaserPlugin {
         let settings =
             work_machine_settings(st, machine, "laser").ok_or(PluginError::UnknownMachine)?;
         let mut cfg = LaserConfig::from_settings(&settings).map_err(PluginError::Bad)?;
+        // the switches of the server, not settings of the machine
+        cfg.vector_bridges = st.cfg.laser_vector_bridges;
+        cfg.live_adjust = st.cfg.laser_live_adjust;
+        cfg.live_power_max = st.cfg.laser_live_adjust_power_max_pct as f64;
+        cfg.live_speed_min = st.cfg.laser_live_adjust_speed_min_pct as f64;
         // the link to the controller starts the first time the machine is asked about (nothing happens with grbl_link off, the default)
         self.links.ensure(st, &self.engine, machine, &cfg);
         self.engine.resolve_inputs(machine, &mut cfg);
@@ -72,6 +79,64 @@ impl LaserPlugin {
         };
         self.engine
             .follow_real(native_id, job.acked(), end.map(|(s, m)| (s, m, job.sent())));
+    }
+
+    /// `POST .../laser/adjust`: the engine decides what is allowed (see `LaserEngine::adjust`); a job on a real controller has the change sent to it as the real-time
+    /// overrides of GRBL, and when they cannot be sent the job stays as it was and the answer is a failure.
+    fn adjust(
+        &self,
+        st: &Arc<AppState>,
+        machine: &str,
+        cfg: &LaserConfig,
+        body: &Value,
+        by: &str,
+    ) -> PluginResult<Value> {
+        let done = self.engine.adjust(machine, cfg, body)?;
+        let (applied_to, sent, detail) = if done.real {
+            let mut bytes = override_steps(true, done.from_power_pct, done.power_pct);
+            bytes.extend(override_steps(false, done.from_speed_pct, done.speed_pct));
+            match self.links.send_realtime(machine, &bytes) {
+                Ok(()) => (
+                    "controller",
+                    true,
+                    "the overrides went to the controller".to_string(),
+                ),
+                Err(why) => {
+                    self.engine
+                        .restore_adjust(&done.job, done.from_power_pct, done.from_speed_pct);
+                    return Err(PluginError::Failed(format!(
+                        "the adjustment did not reach the controller and was not made: {why}"
+                    )));
+                }
+            }
+        } else {
+            (
+                "simulator",
+                false,
+                "the machine is simulated: nothing went to a controller".to_string(),
+            )
+        };
+        let (power, speed) = (done.power_pct.to_string(), done.speed_pct.to_string());
+        st.audit.event(
+            "laser_live_adjust",
+            &[
+                ("machine", machine),
+                ("by", by),
+                ("job", done.job.as_str()),
+                ("power_pct", power.as_str()),
+                ("speed_pct", speed.as_str()),
+                ("applied_to", applied_to),
+            ],
+        );
+        Ok(json!({
+            "job": done.job,
+            "power_pct": done.power_pct,
+            "speed_pct": done.speed_pct,
+            "was": { "power_pct": done.from_power_pct, "speed_pct": done.from_speed_pct },
+            "applied_to": applied_to,
+            "controller": { "sent": sent, "detail": detail },
+            "bounds": done.bounds.to_json(),
+        }))
     }
 
     /// The emergency stop of the machine: the job that runs ends and latches the machine (when its settings say so) and, with a link to the controller, the
@@ -175,6 +240,8 @@ impl MachinePlugin for LaserPlugin {
                 let mut detail = self.engine.detail(machine, &cfg);
                 if let Value::Object(map) = &mut detail {
                     map.insert("grbl_link".into(), self.links.view(machine, &cfg));
+                    map.insert("live_adjust".into(), self.engine.adjust_view(machine, &cfg));
+                    map.insert("vector_bridges".into(), json!(cfg.vector_bridges));
                     map.insert(
                         "grbl_jobs".into(),
                         self.links
@@ -230,6 +297,10 @@ impl MachinePlugin for LaserPlugin {
             return Err(PluginError::Busy);
         }
         let lines = self.engine.take_real(native_id)?;
+        if cfg.live_adjust {
+            // an override left on the controller from before must not change the power of this job: it starts at 100 percent (nothing is lost when the link is not up yet)
+            let _ = self.links.send_realtime(machine, &RESET_OVERRIDES);
+        }
         let total = lines.len().to_string();
         self.links
             .submit(machine, RealJob::new(native_id, by, lines))
@@ -290,7 +361,12 @@ impl MachinePlugin for LaserPlugin {
             }
         }
         self.follow(native_id);
-        self.engine.status(native_id)
+        let status = self.engine.status(native_id);
+        // a job that moved the overrides of the controller has ended: they go back to 100 percent
+        if self.engine.take_override_reset(native_id) {
+            let _ = self.links.send_realtime(machine, &RESET_OVERRIDES);
+        }
+        status
     }
 
     fn discard(&self, _st: &Arc<AppState>, _machine: &str, native_id: &str, _by: &str) {
@@ -334,6 +410,7 @@ impl MachinePlugin for LaserPlugin {
             "laser/release" => Ok(self.engine.release(machine)),
             "laser/objects" => crate::objects::describe(body, &cfg),
             "laser/objects/check" => crate::objects::check(body, &cfg),
+            "laser/adjust" => self.adjust(st, machine, &cfg, body, by),
             _ => Err(PluginError::NotSupported(
                 "the machine has no such operation",
             )),

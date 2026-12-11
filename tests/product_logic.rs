@@ -197,6 +197,8 @@ fn the_waits_of_the_machine_have_their_ranges() {
     bounds("resume_plunge_feed_mm_min", 1, 100_000);
     bounds("resume_position_tolerance_um", 1, 10_000);
     bounds("log_max_kb", 16, 1_048_576);
+    bounds("laser_live_adjust_power_max_pct", 100, 200);
+    bounds("laser_live_adjust_speed_min_pct", 10, 100);
 }
 
 #[test]

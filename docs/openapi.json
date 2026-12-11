@@ -17135,6 +17135,180 @@
         }
       }
     },
+    "/work/machines/{id}/laser/adjust": {
+      "post": {
+        "operationId": "post_work_machines_id_laser_adjust",
+        "tags": [
+          "work"
+        ],
+        "summary": "Change the power and the speed of a laser job that runs or is held, inside the limits",
+        "description": "Off unless `laser_live_adjust` is on in `server.cfg` (`409 laser_adjust_off`). `power_pct` and `speed_pct` are whole percents of what the job was planned with (from 10; 100 is as planned). The server decides: the power never goes over `laser_live_adjust_power_max_pct` (100 by default, so it only lowers) nor over the power limit of the machine, and the speed never goes under `laser_live_adjust_speed_min_pct` (100 by default, so it only raises, because a slower head burns more) nor over the feed limit of the machine; a value past them is `422 laser_adjust_limit` and the job is left as it was. Nothing is adjusted when no job runs or is held (`409 not_in_state`) and while the machine is latched. The simulated run goes on at the new speed; on a real controller (`laser_grbl_jobs`) the change goes as the real-time overrides of GRBL, they go back to 100 at the start and at the end of every job, and when they cannot be sent the job stays as it was (`502 plugin_failed`). The answer has the values in force, the ones before, where it was applied and the bounds. Simulator only; nothing was tried on a laser. Role operator or higher. Scope `jobs:start` if the token is limited by scopes.",
+        "x-role": "operator",
+        "x-scope": "jobs:start",
+        "x-error-codes": [
+          "bad_plugin_request",
+          "bad_request",
+          "forbidden",
+          "forbidden_scope",
+          "laser_adjust_limit",
+          "laser_adjust_off",
+          "laser_estop_latched",
+          "not_in_state",
+          "not_supported",
+          "plugin_failed",
+          "unauthorized",
+          "unknown_machine"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LaserAdjustRequest"
+              },
+              "example": {
+                "power_pct": 80
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineOperation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused with `bad_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused with `unknown_machine`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unknown_machine",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `laser_adjust_off`, `laser_estop_latched`, `not_in_state`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "laser_adjust_off",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused with `bad_plugin_request`, `laser_adjust_limit`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_plugin_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Refused with `not_supported`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "not_supported",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Refused with `plugin_failed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "plugin_failed",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/work/machines/{id}/tools": {
       "get": {
         "operationId": "get_work_machines_id_tools",
@@ -26124,6 +26298,19 @@
           "focused"
         ],
         "additionalProperties": false
+      },
+      "LaserAdjustRequest": {
+        "type": "object",
+        "properties": {
+          "power_pct": {
+            "type": "integer"
+          },
+          "speed_pct": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Whole percents of what the job was planned with, one of them or both; a value that is not asked stays as it is."
       },
       "ObjectsRequest": {
         "type": "object",

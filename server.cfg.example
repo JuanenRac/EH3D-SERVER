@@ -148,6 +148,18 @@ grbl_laser_pause_confirm = true
 # soft reset, and every such job starts only after a person authorised its hash (POST /api/v1/work/jobs/<id>/authorize). The emergency stop of the machine sends the feed hold
 # and the soft reset at any time. Off by default. Not tried on a real machine.
 laser_grbl_jobs = false
+# A vector job of a laser machine may ask, in a cut operation, for tabs (`tabs`, `tab_width_mm`) or a perforation (`perf_cut_mm`, `perf_gap_mm`): a closed path is cut in pieces and short
+# places are left whole. A bridge only takes burning away and the program still goes through every limit; a request that asks for tabs or a perforation is refused while this is off.
+# A tab asked of an open path is cut whole and counted in the view of the job. Off by default. Tried on the simulator only, not on a machine.
+laser_vector_bridges = false
+# A person may change the power and the speed of a laser job that runs or is held, in percent of what the job was planned with (POST /api/v1/work/machines/<id>/laser/adjust).
+# The server decides: the power never goes over laser_live_adjust_power_max_pct (100 to 200; 100 lets it only lower the power) nor over the limit of the machine (power_limit_pct),
+# and the speed never goes under laser_live_adjust_speed_min_pct (10 to 100; 100 lets it only raise the speed, because a slower head burns more) nor over the feed limit of the machine
+# (max_feed_mm_min). On a real controller the change goes as the real-time overrides of GRBL and they go back to 100 at the start and the end of every job. Off by default; the values
+# are the conservative ones. Tried on the simulator only, not on a machine.
+laser_live_adjust = false
+laser_live_adjust_power_max_pct = 100
+laser_live_adjust_speed_min_pct = 100
 # A G-code job that goes on after a stop waits for a person and then goes up to this height of the work (mm, 0 to 500), starts the spindle the program had on, gives it its time (seconds, 0 to 120),
 # crosses to the point where it was and goes down at no more than this feed (mm/min).
 resume_safe_z_mm = 5

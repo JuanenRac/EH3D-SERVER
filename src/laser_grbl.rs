@@ -48,6 +48,32 @@ const READ_SLICE: Duration = Duration::from_millis(20);
 /// controller at once. The position may be lost (GRBL then asks for homing): the beam going off comes first.
 pub const ESTOP_BYTES: [u8; 2] = [b'!', 0x18];
 
+/// The real-time overrides of GRBL 1.1 that put the feed (`0x90`) and the power of the laser (`0x99`) back to 100 percent. They go before and after every job when the
+/// adjustment of a job that runs is on (`laser_live_adjust`), so that an override left from before never changes the power of the next job. The soft reset of the emergency
+/// stop puts them back too.
+pub const RESET_OVERRIDES: [u8; 2] = [0x90, 0x99];
+
+/// The real-time bytes that move an override of GRBL from `from` percent to `to` percent in steps of 10 and of 1, without going past `to` on the way: the feed
+/// (`spindle` false: `0x91` +10, `0x92` -10, `0x93` +1, `0x94` -1) or the power of the laser (`spindle` true: `0x9A`, `0x9B`, `0x9C`, `0x9D`). Nothing when they are equal.
+pub fn override_steps(spindle: bool, from: f64, to: f64) -> Vec<u8> {
+    let (up_ten, down_ten, up_one, down_one): (u8, u8, u8, u8) = if spindle {
+        (0x9A, 0x9B, 0x9C, 0x9D)
+    } else {
+        (0x91, 0x92, 0x93, 0x94)
+    };
+    let delta = (to.round() - from.round()) as i32;
+    let (ten, one) = if delta >= 0 {
+        (up_ten, up_one)
+    } else {
+        (down_ten, down_one)
+    };
+    let steps = delta.unsigned_abs() as usize;
+    let mut out = Vec::with_capacity(steps / 10 + steps % 10);
+    out.extend(std::iter::repeat_n(ten, steps / 10));
+    out.extend(std::iter::repeat_n(one, steps % 10));
+    out
+}
+
 /// The status report of a GRBL controller out of what it sent: the last complete `<...>`, if there is one.
 pub fn complete_report(bytes: &[u8]) -> Option<String> {
     let text = String::from_utf8_lossy(bytes);
@@ -620,6 +646,20 @@ impl GrblLinks {
         }
     }
 
+    /// Writes real-time bytes (the overrides of GRBL) to the connection of the link of the machine at once. Nothing is written without a connection: the answer says so.
+    pub fn send_realtime(&self, machine: &str, bytes: &[u8]) -> Result<(), String> {
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        let writers = self.writers();
+        let Some(w) = writers.get(machine) else {
+            return Err("the link to the controller is not connected".to_string());
+        };
+        let mut w: &TcpStream = w;
+        w.write_all(bytes)
+            .map_err(|e| format!("the connection to the controller failed: {e}"))
+    }
+
     /// Starts the link of the machine when its settings ask for one and none runs for that address. The link reads the settings again at every report.
     pub fn ensure(
         self: &Arc<Self>,
@@ -858,6 +898,50 @@ mod tests {
     use super::*;
     use std::net::TcpListener;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn an_override_moves_in_steps_that_never_go_past_the_target() {
+        // the power of the laser: 0x9A +10, 0x9B -10, 0x9C +1, 0x9D -1
+        assert_eq!(override_steps(true, 100.0, 100.0), Vec::<u8>::new());
+        assert_eq!(override_steps(true, 100.0, 80.0), vec![0x9B, 0x9B]);
+        assert_eq!(
+            override_steps(true, 100.0, 85.0),
+            vec![0x9B, 0x9D, 0x9D, 0x9D, 0x9D, 0x9D]
+        );
+        assert_eq!(override_steps(true, 100.0, 120.0), vec![0x9A, 0x9A]);
+        assert_eq!(override_steps(true, 80.0, 83.0), vec![0x9C, 0x9C, 0x9C]);
+        // the feed: 0x91 +10, 0x92 -10, 0x93 +1, 0x94 -1
+        assert_eq!(override_steps(false, 100.0, 110.0), vec![0x91]);
+        assert_eq!(override_steps(false, 100.0, 109.0), vec![0x93; 9]);
+        assert_eq!(override_steps(false, 100.0, 91.0), vec![0x94; 9]);
+        assert_eq!(override_steps(false, 100.0, 89.0), vec![0x92, 0x94]);
+        assert_eq!(override_steps(false, 150.0, 100.0), vec![0x92; 5]);
+        // going from `from` to `to` by the steps always ends at `to` and never overshoots
+        for (from, to) in [
+            (100.0, 10.0),
+            (10.0, 200.0),
+            (100.0, 37.0),
+            (63.0, 64.0),
+            (200.0, 100.0),
+        ] {
+            let mut now = from;
+            for byte in override_steps(true, from, to) {
+                now += match byte {
+                    0x9A => 10.0,
+                    0x9B => -10.0,
+                    0x9C => 1.0,
+                    0x9D => -1.0,
+                    other => panic!("{other:#x} is not a step of the power"),
+                };
+                assert!(
+                    (to - from) * (now - from) >= 0.0 && (now - from).abs() <= (to - from).abs()
+                );
+            }
+            assert_eq!(now, to);
+        }
+        // the reset puts the feed and the power back to 100 percent
+        assert_eq!(RESET_OVERRIDES, [0x90, 0x99]);
+    }
 
     fn cfg_for(address: &str) -> LaserConfig {
         LaserConfig::from_settings(&json!({
