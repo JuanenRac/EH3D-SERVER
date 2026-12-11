@@ -1027,6 +1027,7 @@ fn the_contract_has_the_switch_off_and_the_limits_that_can_only_be_made_stricter
             "bambu_read_enabled",
             "bambu_read_max_message_kb",
             "bambu_read_min_interval_s",
+            "bambu_remember_certificate",
             "bambu_write_bed_max_c",
             "bambu_write_enabled",
             "bambu_write_heat_max_s",
@@ -1097,4 +1098,37 @@ async fn a_client_can_lower_the_size_of_a_message_and_cannot_raise_it_nor_write_
     assert!(!std::fs::read_to_string(&path)
         .unwrap()
         .contains("bambu_read_enabled"));
+}
+
+#[tokio::test]
+async fn only_an_administrator_who_confirms_forgets_the_certificate_of_a_printer() {
+    let s = on("bambu-forget");
+    let boss = admin(&s).await;
+    assert_eq!(
+        make(&s, &boss, "f1", json!({"enabled": true})).await.0,
+        StatusCode::CREATED
+    );
+    let path = "/api/v1/work/machines/f1/bambu/forget-certificate";
+    let operator = common::user(&s, &boss, "ana", "operator").await;
+    let refused = call(
+        &s,
+        Method::POST,
+        path,
+        Some(&operator),
+        Some(json!({"confirm": true})),
+    )
+    .await;
+    assert_eq!(refused.0, StatusCode::FORBIDDEN, "{}", refused.1);
+    let unsure = call(&s, Method::POST, path, Some(&boss), Some(json!({}))).await;
+    error_of(&unsure, 409, "bambu_confirm_required");
+    let (status, answer) = call(
+        &s,
+        Method::POST,
+        path,
+        Some(&boss),
+        Some(json!({"confirm": true})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer, json!({"machine": "f1", "forgotten": false}));
 }

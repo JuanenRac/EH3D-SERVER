@@ -169,6 +169,7 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/work/machines/:id` | PUT | admin + `machines:manage` | Change a machine made through the plugins |
 | `/api/v1/work/machines/:id` | DELETE | admin + `machines:manage` | Remove a machine made through the plugins |
 | `/api/v1/work/machines/:id/bambu/fan` | POST | operator + `jobs:start` | Set the part cooling fan of a Bambu Lab printer |
+| `/api/v1/work/machines/:id/bambu/forget-certificate` | POST | admin + `machines:manage` | Forget the certificate remembered for a Bambu Lab printer |
 | `/api/v1/work/machines/:id/bambu/light` | POST | operator + `jobs:start` | Switch the chamber light of a Bambu Lab printer |
 | `/api/v1/work/machines/:id/bambu/print` | POST | operator + `jobs:cancel` | Hold or stop the print of a Bambu Lab printer |
 | `/api/v1/work/machines/:id/bambu/temperature` | POST | operator + `jobs:start` | Set the target of the nozzle or the bed of a Bambu Lab printer for a limited time |

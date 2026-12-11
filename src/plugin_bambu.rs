@@ -33,7 +33,7 @@ use crate::bambu_command::{
     CommandSink, Group, HeatLimits, Heater, Order, Refusal, SimulatedSink, HARD_BED_MAX_C,
     HARD_HEAT_MAX_S, HARD_NOZZLE_MAX_C,
 };
-use crate::bambu_net::{NetTarget, NetworkSource};
+use crate::bambu_net::{CertificateStore, Memory, NetTarget, NetworkSource, CERTIFICATES_FILE};
 use crate::bambu_source::{
     drain, valid_capture_name, AccessBook, CaptureLimits, CaptureSource, MessageSource,
     SimulatedSource, ENV_CAPTURE_DIR, MAX_PER_READ, MAX_SIM_STEPS,
@@ -47,6 +47,9 @@ use crate::simjobs::{flag_in, known_keys};
 use crate::state::AppState;
 use crate::sync::Locked;
 
+/// The route with which an administrator makes the server forget the certificate it remembered for a printer.
+const FORGET_ROUTE: &str = "bambu/forget-certificate";
+
 /// The routes the plugin adds under `/api/v1/work/machines/{id}/`: one read.
 const ROUTES: &[MachineRoute] = &[
     MachineRoute::new("GET", "state", "viewer", "machines:view"),
@@ -54,6 +57,7 @@ const ROUTES: &[MachineRoute] = &[
     MachineRoute::new("POST", "bambu/fan", "operator", "jobs:start"),
     MachineRoute::new("POST", "bambu/temperature", "operator", "jobs:start"),
     MachineRoute::new("POST", "bambu/print", "operator", "jobs:cancel"),
+    MachineRoute::new("POST", FORGET_ROUTE, "admin", "machines:manage"),
 ];
 
 /// How often the heaters that wait to be switched off are looked at.
@@ -450,7 +454,7 @@ fn list_entry(
         match &peek {
             None => "unknown",
             Some(p) => match p.source_error {
-                Some("bambu-link-untrusted") => "untrusted",
+                Some("bambu-link-untrusted" | "bambu-certificate-changed") => "untrusted",
                 Some("bambu-link-refused") => "refused",
                 Some(_) => "offline",
                 None if p.reports == 0 => "unknown",
@@ -818,6 +822,7 @@ impl Orders {
 pub struct BambuPlugin {
     engine: BambuEngine,
     orders: Arc<Orders>,
+    certificates: Arc<CertificateStore>,
 }
 
 impl BambuPlugin {
@@ -858,8 +863,41 @@ impl BambuPlugin {
         .collect()
     }
 
+    /// Forgets the certificate remembered for the printer of a machine, so that the next one it shows is remembered instead.
+    fn forget_certificate(
+        &self,
+        st: &Arc<AppState>,
+        machine: &str,
+        body: &Value,
+        by: &str,
+    ) -> PluginResult<Value> {
+        Self::config(st, machine)?;
+        if body.get("confirm") != Some(&Value::Bool(true)) {
+            return Err(PluginError::Coded(
+                "bambu_confirm_required",
+                "say \"confirm\": true to forget the certificate of the printer".into(),
+            ));
+        }
+        let forgotten = self.certificates.forget(machine).map_err(|_| {
+            PluginError::Failed(
+                "the data folder cannot be written: the certificate is still remembered".into(),
+            )
+        })?;
+        // the line that is open, if any, is let go of
+        self.engine.forget(machine);
+        st.audit.event(
+            "bambu_certificate_forgotten",
+            &[
+                ("machine", machine),
+                ("by", by),
+                ("result", if forgotten { "forgotten" } else { "none" }),
+            ],
+        );
+        Ok(json!({"machine": machine, "forgotten": forgotten}))
+    }
+
     /// What the real link needs for this machine: the switch of the LAN link and the entry of the private file, which says what to do with the certificate.
-    fn net_target(st: &Arc<AppState>, machine: &str) -> PluginResult<NetTarget> {
+    fn net_target(&self, st: &Arc<AppState>, machine: &str) -> PluginResult<NetTarget> {
         if !st.policy.get().bambu_lan_enabled {
             return Err(PluginError::Coded(
                 "bambu_lan_off",
@@ -872,15 +910,20 @@ impl BambuPlugin {
         let access = book.get(machine).ok_or_else(|| {
             missing("the private file of the printers has no entry for this machine")
         })?;
-        if !access.unchecked_certificate() && access.fingerprint().is_none() {
+        let memory = st.policy.get().bambu_remember_certificate.then(|| Memory {
+            store: self.certificates.clone(),
+            machine: machine.to_string(),
+        });
+        if memory.is_none() && !access.unchecked_certificate() && access.fingerprint().is_none() {
             return Err(missing(
-                "the entry of this machine pins no certificate: give its fingerprint, or say \"certificate\": \"unchecked\"",
+                "the entry of this machine pins no certificate: give its fingerprint, say \"certificate\": \"unchecked\", or turn on the switch bambu_remember_certificate",
             ));
         }
         Ok(NetTarget {
             access: access.clone(),
             port: st.cfg.bambu_lan_port,
             timeout: Duration::from_secs(st.cfg.bambu_lan_timeout_s),
+            memory,
         })
     }
 
@@ -1065,6 +1108,8 @@ impl MachinePlugin for BambuPlugin {
     }
 
     fn restore(&self, st: &Arc<AppState>) -> std::io::Result<()> {
+        self.certificates
+            .restore(st.cfg.data_dir.join(CERTIFICATES_FILE))?;
         self.orders.restore(
             st.cfg.data_dir.join(HEAT_OFF_FILE),
             Instant::now(),
@@ -1098,6 +1143,11 @@ impl MachinePlugin for BambuPlugin {
         let eff = Self::effective(st, &cfg);
         // only whether the private file has an entry for the machine: nothing of what is in it
         let configured = AccessBook::from_env().is_ok_and(|book| book.has(machine));
+        let mut access = json!({"configured": configured});
+        // said only when there is one to forget; the certificate itself is never shown
+        if self.certificates.get(machine).is_some() {
+            access["certificate_remembered"] = json!(true);
+        }
         let open = Self::open_groups(st, &cfg);
         let limits = Self::heat_limits(st, &cfg);
         json!({
@@ -1117,7 +1167,7 @@ impl MachinePlugin for BambuPlugin {
             "network": if st.policy.get().bambu_lan_enabled { "read_only" } else { "off" },
             "min_interval_s": eff.interval.as_secs(),
             "max_message_kb": eff.max_message_bytes / 1024,
-            "access": {"configured": configured},
+            "access": access,
         })
     }
 
@@ -1152,6 +1202,9 @@ impl MachinePlugin for BambuPlugin {
         body: &Value,
         by: &str,
     ) -> PluginResult<Value> {
+        if route == FORGET_ROUTE {
+            return self.forget_certificate(st, machine, body, by);
+        }
         if route != "state" {
             return self.order(st, machine, route, body, by);
         }
@@ -1174,11 +1227,18 @@ impl MachinePlugin for BambuPlugin {
         }
         let mut eff = Self::effective(st, &cfg);
         if cfg.source == SourceKind::Network {
-            eff.net = Some(Self::net_target(st, machine).inspect_err(|_| {
+            eff.net = Some(self.net_target(st, machine).inspect_err(|_| {
                 self.engine.forget(machine);
             })?);
         }
         let mut answer = self.engine.read(machine, &eff, Instant::now())?;
+        // a printer that shows another certificate than the remembered one is not a state to show: it is said as a refusal of its own
+        if answer["source_error"] == "bambu-certificate-changed" {
+            return Err(PluginError::Coded(
+                "bambu_certificate_changed",
+                "the printer shows another certificate than the one that was remembered, so nothing was sent to it; if it was changed or reset on purpose, an administrator forgets the old one".into(),
+            ));
+        }
         answer["machine"] = json!(machine);
         if !Self::open_groups(st, &cfg).is_empty() {
             answer["read_only"] = json!(false);
@@ -1631,7 +1691,7 @@ mod tests {
             .routes()
             .iter()
             .all(|r| (r.method == "GET") == (r.path == "state")));
-        assert_eq!(plugin.routes().len(), 5);
+        assert_eq!(plugin.routes().len(), 6);
         assert!(plugin.manages_machines());
         for (key, _) in SETTINGS_HELP {
             assert!(

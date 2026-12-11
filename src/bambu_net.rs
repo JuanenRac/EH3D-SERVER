@@ -13,18 +13,32 @@
 //! only the certificate with the `fingerprint` of the entry is taken, `src/tls_pin.rs`) or `"certificate": "unchecked"` (any certificate is taken, so whoever answers at that
 //! address gets the access code). Nothing of those values is written to a log, an answer or an error: a failure is one of a few fixed words.
 //!
+//! With the switch `bambu_remember_certificate` on (off by default), an entry that gives no `fingerprint` is trusted **on first use**: the certificate the printer shows
+//! the first time it takes the access code is written in the data folder ([`CERTIFICATES_FILE`]) and is the only one taken from then on, also for an entry that says
+//! `"certificate": "unchecked"`. Another one is refused before anything is sent, until an administrator forgets it. The first connection checks nothing: whoever answers at
+//! that address then is the one that is remembered. A `fingerprint` in the private file always wins.
+//!
 //! It has been tried only against a broker in memory made by the tests, never against a real printer.
 
+use std::collections::BTreeMap;
+use std::fmt;
 use std::io::{self, Read, Write};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::bambu::TrustError;
 use crate::bambu_mqtt::{
     connect_packet, parse_publish, ping_packet, publish_packet, pushall_document, read_packet,
     subscribe_packet, MqttError, Packet,
 };
 use crate::bambu_source::{Access, MessageSource, SourceError};
+use crate::sync::Locked;
 use crate::tls_pin::{self, PinError, PinnedStream};
+
+/// The file of the data folder that keeps the certificates remembered at the first connection, by the id of the machine.
+pub const CERTIFICATES_FILE: &str = "bambu-certificates.json";
 
 /// The keep alive the broker is told, in seconds.
 const KEEP_ALIVE_S: u16 = 60;
@@ -37,12 +51,107 @@ const ASK_AGAIN: Duration = Duration::from_secs(300);
 /// How long a reading waits for what is already on its way once the first report came.
 const SHORT_WAIT: Duration = Duration::from_millis(50);
 
+/// The certificates of the printers remembered at their first connection.
+#[derive(Default)]
+pub struct CertificateStore {
+    kept: Mutex<Kept>,
+}
+
+#[derive(Default)]
+struct Kept {
+    by_machine: BTreeMap<String, String>,
+    /// Where they are written; none until [`CertificateStore::restore`] names it.
+    file: Option<PathBuf>,
+}
+
+impl Kept {
+    fn write(&self) -> io::Result<()> {
+        match &self.file {
+            Some(file) => crate::store::write_json(file, &self.by_machine),
+            None => Ok(()),
+        }
+    }
+}
+
+impl CertificateStore {
+    /// Reads what was remembered and keeps writing it there. A file that does not read is an error: a server that forgot the certificates by itself would trust the next
+    /// one it is shown.
+    pub fn restore(&self, file: PathBuf) -> io::Result<()> {
+        let by_machine = crate::store::read_json(&file)?.unwrap_or_default();
+        *self.kept.locked() = Kept {
+            by_machine,
+            file: Some(file),
+        };
+        Ok(())
+    }
+
+    /// The certificate remembered for a machine.
+    pub fn get(&self, machine: &str) -> Option<String> {
+        self.kept.locked().by_machine.get(machine).cloned()
+    }
+
+    /// Remembers the certificate of a machine that had none. It fails, and nothing changes, when another one is already kept or when it cannot be written.
+    pub fn remember(&self, machine: &str, fingerprint: &str) -> io::Result<()> {
+        let mut kept = self.kept.locked();
+        if let Some(known) = kept.by_machine.get(machine) {
+            return if known == fingerprint {
+                Ok(())
+            } else {
+                Err(io::Error::other(
+                    "another certificate is already remembered",
+                ))
+            };
+        }
+        kept.by_machine
+            .insert(machine.to_string(), fingerprint.to_string());
+        kept.write().inspect_err(|_| {
+            kept.by_machine.remove(machine);
+        })
+    }
+
+    /// Forgets the certificate of a machine; `false` when there was none. It stays when the change cannot be written.
+    pub fn forget(&self, machine: &str) -> io::Result<bool> {
+        let mut kept = self.kept.locked();
+        let Some(old) = kept.by_machine.remove(machine) else {
+            return Ok(false);
+        };
+        if let Err(e) = kept.write() {
+            kept.by_machine.insert(machine.to_string(), old);
+            return Err(e);
+        }
+        Ok(true)
+    }
+}
+
+/// Where the link of one machine remembers the certificate of its printer.
+#[derive(Clone)]
+pub struct Memory {
+    pub store: Arc<CertificateStore>,
+    pub machine: String,
+}
+
+impl PartialEq for Memory {
+    fn eq(&self, other: &Memory) -> bool {
+        Arc::ptr_eq(&self.store, &other.store) && self.machine == other.machine
+    }
+}
+
+impl Eq for Memory {}
+
+impl fmt::Debug for Memory {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Memory { .. }")
+    }
+}
+
 /// What the link needs to reach one printer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NetTarget {
     pub access: Access,
     pub port: u16,
     pub timeout: Duration,
+    /// Set while the switch `bambu_remember_certificate` is on.
+    pub memory: Option<Memory>,
 }
 
 struct Session {
@@ -120,13 +229,26 @@ impl NetworkSource {
     fn open(&self) -> Result<Session, SourceError> {
         let access = &self.target.access;
         let (host, port, timeout) = (access.host(), self.target.port, self.target.timeout);
-        let made = if access.unchecked_certificate() {
-            tls_pin::connect_unchecked(host, port, timeout)
-        } else {
-            tls_pin::connect(host, port, access.fingerprint(), timeout)
+        // a fingerprint of the private file always wins over what was remembered
+        let memory = self
+            .target
+            .memory
+            .as_ref()
+            .filter(|_| access.fingerprint().is_none());
+        let known = memory.and_then(|m| m.store.get(&m.machine));
+        let made = match (&known, memory) {
+            (Some(pin), _) => tls_pin::connect(host, port, Some(pin), timeout),
+            (None, Some(_)) => tls_pin::connect_unchecked(host, port, timeout),
+            (None, None) if access.unchecked_certificate() => {
+                tls_pin::connect_unchecked(host, port, timeout)
+            }
+            (None, None) => tls_pin::connect(host, port, access.fingerprint(), timeout),
         };
         // the text of a failure names the address and the fingerprint: only a fixed word goes on
         let line = made.map_err(|e| match e {
+            PinError::Untrusted(TrustError::Mismatch { .. }) if known.is_some() => {
+                SourceError::CertificateChanged
+            }
             PinError::Untrusted(_) => SourceError::Untrusted,
             PinError::Down(_) => SourceError::LinkLost,
         })?;
@@ -152,6 +274,12 @@ impl NetworkSource {
         }
         if reply.body[1] != 0 {
             return Err(SourceError::Refused);
+        }
+        // remembered only once the printer took the access code; a certificate that cannot be written down is not trusted
+        if let (Some(m), None) = (memory, &known) {
+            m.store
+                .remember(&m.machine, &session.line.fingerprint)
+                .map_err(|_| SourceError::Untrusted)?;
         }
         session.write(&subscribe_packet(1, &self.report_topic()))?;
         let deadline = Instant::now() + timeout;
@@ -281,7 +409,21 @@ pub(crate) mod tests {
             access: book.get("p1").unwrap().clone(),
             port: server.port,
             timeout: Duration::from_secs(5),
+            memory: None,
         }
+    }
+
+    fn remembering(
+        server: &TestServer,
+        certificate: &str,
+        store: &Arc<CertificateStore>,
+    ) -> NetTarget {
+        let mut made = target(server, "test-code", certificate);
+        made.memory = Some(Memory {
+            store: store.clone(),
+            machine: "p1".into(),
+        });
+        made
     }
 
     fn pin(server: &TestServer) -> String {
@@ -319,6 +461,72 @@ pub(crate) mod tests {
         let unchecked = r#","certificate":"unchecked""#;
         let mut source = NetworkSource::new(target(&server, "test-code", unchecked));
         assert!(source.next_message().unwrap().is_some());
+    }
+
+    fn certificates_file(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("eh3d-certs-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join(CERTIFICATES_FILE)
+    }
+
+    #[test]
+    fn the_certificate_of_the_first_connection_is_remembered_and_another_one_is_refused() {
+        let file = certificates_file("first-use");
+        let store = Arc::new(CertificateStore::default());
+        store.restore(file.clone()).unwrap();
+        let first = broker(2, Seen::default());
+        for _ in 0..2 {
+            let mut source = NetworkSource::new(remembering(&first, "", &store));
+            assert!(source.next_message().unwrap().is_some());
+        }
+        assert_eq!(store.get("p1"), Some(first.fingerprint.clone()));
+        // it is still there after a restart
+        let again = Arc::new(CertificateStore::default());
+        again.restore(file.clone()).unwrap();
+        assert_eq!(again.get("p1"), Some(first.fingerprint.clone()));
+        // another printer at that place, also with an entry that takes any certificate: nothing is sent to it
+        let seen: Seen = Seen::default();
+        let other = broker(3, seen.clone());
+        for certificate in ["", r#","certificate":"unchecked""#] {
+            let mut source = NetworkSource::new(remembering(&other, certificate, &again));
+            assert_eq!(source.next_message(), Err(SourceError::CertificateChanged));
+        }
+        assert!(seen.locked().is_empty());
+        assert_eq!(again.get("p1"), Some(first.fingerprint.clone()));
+        // forgotten on purpose, the next one is remembered
+        assert!(again.forget("p1").unwrap());
+        assert!(!again.forget("p1").unwrap());
+        let mut source = NetworkSource::new(remembering(&other, "", &again));
+        assert!(source.next_message().unwrap().is_some());
+        assert_eq!(again.get("p1"), Some(other.fingerprint.clone()));
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
+    }
+
+    #[test]
+    fn a_wrong_access_code_remembers_nothing_and_a_fingerprint_of_the_file_wins() {
+        let store = Arc::new(CertificateStore::default());
+        let server = broker(2, Seen::default());
+        let mut refused = remembering(&server, "", &store);
+        refused.access = target(&server, "other-code", "").access;
+        assert_eq!(
+            NetworkSource::new(refused).next_message(),
+            Err(SourceError::Refused)
+        );
+        assert_eq!(store.get("p1"), None);
+        store.remember("p1", &"c".repeat(64)).unwrap();
+        assert!(store.remember("p1", &"d".repeat(64)).is_err());
+        let mut source = NetworkSource::new(remembering(&server, &pin(&server), &store));
+        assert!(source.next_message().unwrap().is_some());
+        assert_eq!(store.get("p1"), Some("c".repeat(64)));
+    }
+
+    #[test]
+    fn a_file_of_certificates_that_does_not_read_is_an_error_and_not_an_empty_memory() {
+        let file = certificates_file("broken");
+        std::fs::write(&file, b"{ not json").unwrap();
+        assert!(CertificateStore::default().restore(file.clone()).is_err());
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
     }
 
     #[test]

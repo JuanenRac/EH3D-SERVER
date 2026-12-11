@@ -4232,6 +4232,58 @@
       }
     },
     {
+      "key": "bambu_remember_certificate",
+      "group": "printer_status",
+      "type": "boolean",
+      "default": false,
+      "apply": "now",
+      "write": {
+        "via": "policy",
+        "method": "PUT",
+        "path": "/api/v1/auth/policy",
+        "body": {
+          "key": "bambu_remember_certificate",
+          "value": "<value>",
+          "confirm_weak": "<true when the new value is looser than recommended>"
+        }
+      },
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": true,
+      "secret": false,
+      "risk": "exposure",
+      "label": {
+        "en": "Remember the printer certificate",
+        "es": "Recordar el certificado de la impresora",
+        "de": "Druckerzertifikat merken",
+        "fr": "Mémoriser le certificat de l'imprimante",
+        "it": "Ricorda il certificato della stampante",
+        "ja": "プリンターの証明書を記憶する",
+        "zh": "记住打印机证书",
+        "pt": "Memorizar o certificado da impressora"
+      },
+      "help": {
+        "en": "For a printer with no fingerprint set: the certificate it shows the first time is kept and only that one is taken afterwards. The first connection checks nothing.",
+        "es": "Para una impresora sin huella fijada: se guarda el certificado que muestra la primera vez y después solo se admite ese. La primera conexión no comprueba nada.",
+        "de": "Für einen Drucker ohne festgelegten Fingerabdruck: Das beim ersten Mal gezeigte Zertifikat wird gespeichert und danach nur dieses angenommen. Die erste Verbindung prüft nichts.",
+        "fr": "Pour une imprimante sans empreinte fixée : le certificat montré la première fois est conservé et seul celui-ci est accepté ensuite. La première connexion ne vérifie rien.",
+        "it": "Per una stampante senza impronta impostata: il certificato mostrato la prima volta viene conservato e poi si accetta solo quello. La prima connessione non controlla nulla.",
+        "ja": "指紋が未設定のプリンター向け: 初回に提示された証明書を保存し、以後はそれだけを受け付けます。初回の接続では何も確認しません。",
+        "zh": "用于未设置指纹的打印机：保存首次出示的证书，之后只接受该证书。首次连接不做任何校验。",
+        "pt": "Para uma impressora sem impressão digital definida: o certificado mostrado da primeira vez é guardado e depois só esse é aceite. A primeira ligação não verifica nada."
+      },
+      "warning": {
+        "en": "Takes effect at once. Turning it on makes the server, or a feature of it, reachable from outside or lets it run a program.",
+        "es": "Se aplica al instante. Activarlo hace accesible el servidor, o una función suya, desde fuera o le permite ejecutar un programa.",
+        "de": "Wirkt sofort. Aktiviert, ist der Server oder eine Funktion von außen erreichbar oder führt ein Programm aus.",
+        "fr": "Prend effet immédiatement. Activé, il rend le serveur, ou une fonction, joignable de l'extérieur ou lui fait exécuter un programme.",
+        "it": "Ha effetto subito. Attivandolo il server, o una sua funzione, diventa raggiungibile dall'esterno o può eseguire un programma.",
+        "ja": "すぐに反映されます。有効にすると、サーバーまたはその機能が外部から到達可能になるか、プログラムを実行します。",
+        "zh": "立即生效。开启后，服务器或其某项功能可从外部访问，或会运行外部程序。",
+        "pt": "Aplica-se de imediato. Ativado, torna o servidor, ou uma função dele, acessível a partir do exterior ou deixa-o executar um programa."
+      }
+    },
+    {
       "key": "bambu_read_enabled",
       "group": "printer_status",
       "type": "boolean",

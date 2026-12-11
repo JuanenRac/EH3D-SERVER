@@ -12400,6 +12400,119 @@ paths:
               example:
                 error: bambu_write_failed
                 detail: ""
+  "/work/machines/{id}/bambu/forget-certificate":
+    post:
+      operationId: post_work_machines_id_bambu_forget_certificate
+      tags:
+        - work
+      summary: Forget the certificate remembered for a Bambu Lab printer
+      description: "Only for a machine of the `bambu` plugin. With the switch `bambu_remember_certificate`, the certificate a real printer shows the first time is kept and another one is refused (`502 bambu_certificate_changed` on the state route). When the printer was changed or reset on purpose, this forgets the kept one; the next one it shows is remembered. The body must say `\"confirm\": true`. `forgotten` is false when there was none. Role admin. Scope `machines:manage` if the token is limited by scopes."
+      x-role: admin
+      x-scope: "machines:manage"
+      x-error-codes:
+        - bad_plugin_request
+        - bad_request
+        - bambu_confirm_required
+        - forbidden
+        - forbidden_scope
+        - not_supported
+        - plugin_failed
+        - unauthorized
+        - unknown_machine
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says)."
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/MachineOperation"
+            example:
+              confirm: true
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/MachineOperation"
+        "400":
+          description: "Refused with `bad_request`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bad_request
+                detail: ""
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `forbidden`, `forbidden_scope`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: forbidden
+                detail: ""
+        "404":
+          description: "Refused with `unknown_machine`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unknown_machine
+                detail: ""
+        "409":
+          description: "Refused with `bambu_confirm_required`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bambu_confirm_required
+                detail: ""
+        "422":
+          description: "Refused with `bad_plugin_request`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bad_plugin_request
+                detail: ""
+        "501":
+          description: "Refused with `not_supported`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: not_supported
+                detail: ""
+        "502":
+          description: "Refused with `plugin_failed`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: plugin_failed
+                detail: ""
   "/work/farm/jobs":
     post:
       operationId: post_work_farm_jobs

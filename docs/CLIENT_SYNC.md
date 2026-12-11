@@ -147,6 +147,10 @@ Three keys are new in the contract: `bambu_read_enabled` (a switch of the securi
 
 One new switch of the security page, `printers_machines_view` (off by default), and one new code, `printer_is_machine`. With the switch on, `GET /api/v1/printers` adds `origin` (`list` or `machine`) to every entry and `machine` to the ones of a machine. A client tells two printers apart by origin and id together (the same id may be in both), says which ones are machines and offers neither editing nor removing them. An entry without `origin` is one of the list.
 
+### What the clients take from the remembered certificate of a Bambu printer
+
+One new switch of the security page, `bambu_remember_certificate` (off by default), one new code, `bambu_certificate_changed` (`502`, answered by the state route of a machine whose printer shows another certificate than the remembered one), and one new route for an administrator, `POST /work/machines/{id}/bambu/forget-certificate` with `{"confirm": true}`. `detail.access.certificate_remembered` is there, and true, when the server has one to forget. A client shows the words of the code and, if it offers to forget it, only to an administrator and after asking.
+
 ## The rule for the server
 
 **A key, a switch or a route that is added to the server needs its entry in the contract in the same commit.**

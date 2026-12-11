@@ -265,6 +265,11 @@
     "status": 422
   },
   {
+    "code": "bambu_certificate_changed",
+    "description": "The printer shows another certificate than the one the server remembered the first time (the switch bambu_remember_certificate), so nothing was sent to it. When the printer was changed or reset on purpose, an administrator makes the server forget the old one.",
+    "status": 502
+  },
+  {
     "code": "bambu_confirm_required",
     "description": "An order to a Bambu Lab printer needs \"confirm\": true in its body.",
     "status": 409

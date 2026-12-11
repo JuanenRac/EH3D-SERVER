@@ -158,7 +158,8 @@ pub fn connect(
 }
 
 /// Connects over TLS and takes **whatever certificate** the server shows: whoever answers at that address is believed. Only for a printer whose entry in the private file says
-/// `"certificate": "unchecked"` in so many words; the traffic is still encrypted and the server still has to hold the key of the certificate it shows.
+/// `"certificate": "unchecked"` in so many words, and for the first connection of one whose certificate is going to be remembered (the switch `bambu_remember_certificate`);
+/// the traffic is still encrypted and the server still has to hold the key of the certificate it shows.
 pub fn connect_unchecked(
     host: &str,
     port: u16,

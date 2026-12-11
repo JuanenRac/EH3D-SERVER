@@ -46,6 +46,8 @@ pub enum SourceError {
     LinkLost,
     /// The certificate the printer showed is not the pinned one, or none is pinned: nothing was sent.
     Untrusted,
+    /// The certificate of the printer is not the one that was remembered the first time.
+    CertificateChanged,
     /// The printer refused the access code or the subscription.
     Refused,
 }
@@ -56,6 +58,7 @@ impl SourceError {
         match self {
             SourceError::LinkLost => "bambu-link-lost",
             SourceError::Untrusted => "bambu-link-untrusted",
+            SourceError::CertificateChanged => "bambu-certificate-changed",
             SourceError::Refused => "bambu-link-refused",
         }
     }

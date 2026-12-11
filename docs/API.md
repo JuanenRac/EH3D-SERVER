@@ -423,6 +423,7 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `bad_tool` | 422 | A tool has values out of range. |
 | `bad_update_file` | 422 | The upload is not a file of a release of that component for this machine, is empty or did not arrive whole, or the files of another release are waiting. |
 | `bad_upload` | 422 | The declaration of an upload or one of its parts does not fit (hash, empty part, a part past the declared size). |
+| `bambu_certificate_changed` | 502 | The printer shows another certificate than the one the server remembered the first time (the switch bambu_remember_certificate), so nothing was sent to it. When the printer was changed or reset on purpose, an administrator makes the server forget the old one. |
 | `bambu_confirm_required` | 409 | An order to a Bambu Lab printer needs "confirm": true in its body. |
 | `bambu_heat_too_long` | 422 | The time asked for a heater is longer than the limit (bambu_write_heat_max_s of the server or heat_max_s of the machine). |
 | `bambu_lan_off` | 409 | The LAN link to a real Bambu Lab printer is off on this server (the switch bambu_lan_enabled of server.cfg), so only the simulated printer (host sim) is reached. |

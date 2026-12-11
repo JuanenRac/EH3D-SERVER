@@ -78,6 +78,10 @@ printer_timeout_s = 5
 # The address, the serial number and the access code of a printer are never put here: they are read from the file that the environment variable EH3D_BAMBU_PRINTERS_FILE names.
 # A machine whose source is network reads a real printer only when bambu_lan_enabled (above) is on too; its entry in that file pins the certificate (fingerprint) or says certificate = unchecked.
 bambu_read_enabled = false
+# The real link of a bambu machine whose entry gives no fingerprint remembers the certificate the printer shows the first time it takes the access code, and takes only that
+# one from then on (also for an entry that says certificate = unchecked); another one is refused until an administrator forgets it. The first connection checks nothing. A
+# switch of the security page, off by default. The certificates are kept in bambu-certificates.json of the data folder.
+bambu_remember_certificate = false
 # The list of the printers (GET /api/v1/printers) also shows the machines of the plugin bambu, read only and without their private data. A switch of the security page.
 printers_machines_view = false
 # The least seconds between two readings of the source of a machine (5 to 3600, never under 5; an older value under 5 is read as 5): a machine can ask for more, never for less. An administrator may also set it from a client.

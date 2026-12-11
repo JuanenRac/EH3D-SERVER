@@ -97,6 +97,10 @@ pub fn routes() -> Router<Shared> {
             "/api/v1/work/machines/:id/bambu/print",
             post(op_bambu_print),
         )
+        .route(
+            "/api/v1/work/machines/:id/bambu/forget-certificate",
+            post(op_bambu_forget),
+        )
         .route("/api/v1/work/machines/:id/tools", get(op_tools))
         .route(
             "/api/v1/work/machines/:id/feeders",
@@ -640,6 +644,7 @@ machine_op!(op_bambu_light, "POST", "bambu/light");
 machine_op!(op_bambu_fan, "POST", "bambu/fan");
 machine_op!(op_bambu_temperature, "POST", "bambu/temperature");
 machine_op!(op_bambu_print, "POST", "bambu/print");
+machine_op!(op_bambu_forget, "POST", "bambu/forget-certificate");
 machine_op!(op_tools, "GET", "tools");
 machine_op!(op_feeders, "GET", "feeders");
 machine_op!(op_set_feeder, "PUT", "feeders");
