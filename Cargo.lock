@@ -635,7 +635,7 @@ version = "0.0.1"
 
 [[package]]
 name = "eh3d-server"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "argon2 0.5.3",
  "axum",
