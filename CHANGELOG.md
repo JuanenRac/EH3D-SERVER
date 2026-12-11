@@ -6,6 +6,7 @@ All notable changes to this project are documented here.
 
 ## [0.3.4] - The Android app from the server, real GRBL jobs for a laser, a release installed without GitHub and stricter safety defaults (not tried on a machine)
 
+- **This version is not yet built or packaged:** format and lints pass and so do the Python tests; the Rust tests have not been run on this code, and there is no package for the CM5 yet.
 - **The test of the OpenAPI document reads the file of the new routes of the app (fix).**
 - **The server can hand the Android app to the phones, with no GitHub (security; tried with the tests only, not yet on a CM5 or a phone):** the upload of the Updates page also takes the four files of a release of the app (`eh3d-release.json`, its signature, the APK and its `.sha256`) for the new component `android`; the update helper always asks for the signature of the record, refuses a lower version code than the published one, and leaves the app in `/opt/eh3d-android`. With the new switch `app_update_offer` (off by default, on the security page) a signed-in client asks `GET /api/v1/app/android` and downloads `GET /api/v1/app/android/apk`; the new setting `app_update_dir` is the folder, and the new refusal `no_app_release` says there is none. The record of a release of the app now carries `version_code`. The update from GitHub is unchanged.
 - **The deployment notes name the folder of the built pages of Studio:** Studio builds into `build/web` now; the folder `dist` holds its releases.
