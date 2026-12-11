@@ -188,6 +188,7 @@ SCHEMAS: dict[str, dict] = {
     }, ["enabled"], extra=True),
     "UpdateComponents": obj({"components": arr(S)}, ["components"]),
     "UpdateUploaded": obj({"ok": B, "file": s(), "size": I, "sha256": s()}, ["ok", "file", "size", "sha256"]),
+    "AppOffer": obj({"offered": B, "available": B, "version": s(), "version_code": I, "size": I, "sha256": s()}, ["offered", "available"]),
     "HeadStatus": {"type": "object", "additionalProperties": True, "description": "As the node answers: `node`, `camera`, `camera_model`, `laser`, `rpm`, `temp_c`, `heat`, `protect_open`, `uptime_s`."},
     "NodeAnswer": {"type": "object", "additionalProperties": True, "description": "The node's own answer, with its own status code."},
     "Ticket": obj({"ticket": s(), "expires_s": I}, ["ticket", "expires_s"]),
@@ -255,7 +256,7 @@ PATH_PARAMS = {
     "id": "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says).",
     "name": "The name of the user.",
     "sha": "The SHA-256 of the bytes, 64 lower-case hexadecimal digits.",
-    "component": "A service that can be updated: `server` or `studio`.",
+    "component": "What is uploaded or updated: `server`, `studio` or (only to upload it) `android`.",
     "file": "The name of one file of a release.",
     "who": "The name of a user, or `token:<id>`.",
     "catalog": "The name of a catalog (`materials`, `tools`, `machine-profiles`, `footprints`, `symbols` or `components`).",
@@ -355,12 +356,17 @@ op("POST", "/updates/undo", "admin", "admin", "Ask the helper to put back the pr
 op("POST", "/updates/clear-history", "admin", "admin", "Ask the helper to empty its history", scope="admin:updates", errors=["updates_off", "update_refused"])
 op("PUT", "/updates/upload/{component}/{file}", "admin", "admin", "Upload one file of a release", scope="admin:updates", body={"type": "string", "format": "binary"}, body_media="application/octet-stream",
    ok=(200, "UpdateUploaded", "application/json"), errors=["updates_off", "update_upload_off", "bad_update_file", "too_big", "update_refused", "storage"],
-   desc="`component` is `server` or `studio`; `file` is `eh3d-release.json`, `eh3d-release.json.sig`, or the package of the release for this machine with its `.sha256` or `.sig`. The file is kept in the folder of the updates; "
+   desc="`component` is `server`, `studio` or `android`; `file` is `eh3d-release.json`, `eh3d-release.json.sig`, or the package of the release for this machine with its `.sha256` or `.sig` (for `android`: `EH3D-ANDROID-CONTROL-release.apk` and its `.sha256`). The file is kept in the folder of the updates; "
         "nothing is installed. A file over its limit is answered 413 `too_big` (`update_upload_max_mb` for the package). Off until the switch `update_allow_upload` is on.")
 op("DELETE", "/updates/upload/{component}", "admin", "admin", "Throw away what was uploaded for a component", scope="admin:updates", errors=["updates_off", "bad_update_file", "update_refused", "storage"])
 op("POST", "/updates/upload/apply", "admin", "admin", "Ask the helper to install what was uploaded", scope="admin:updates", body="UpdateComponents",
    errors=["updates_off", "update_upload_off", "update_refused", "machines_busy"], example={"components": ["studio"]},
    desc="The helper copies the files, checks the record, the hash, the architecture and the version as with a download, and ALWAYS asks for the signature: `update_allow_unsigned` does not apply.")
+
+op("GET", "/app/android", "admin", "viewer", "Ask whether the server offers a version of the Android app", ok=(200, "AppOffer", "application/json"),
+   desc="`offered` is the switch `app_update_offer`; `available` says there is an app to take, with its version, version code, size and SHA-256.")
+op("GET", "/app/android/apk", "admin", "viewer", "Download the Android app the server offers", ok=(200, {"type": "string", "format": "binary"}, "application/vnd.android.package-archive"),
+   errors=["no_app_release", "storage"])
 
 # -- machines
 op("GET", "/machines", "machines", "viewer", "List the machines", scope="machines:view", ok=(200, arr(ref("Machine")), "application/json"))

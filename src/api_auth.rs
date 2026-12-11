@@ -448,6 +448,11 @@ async fn policy(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
             h.is_safe("update_allow_upload"),
         ),
         switch(
+            "app_update_offer",
+            json!(h.app_update_offer),
+            h.is_safe("app_update_offer"),
+        ),
+        switch(
             "update_keep_logins",
             json!(h.update_keep_logins),
             h.is_safe("update_keep_logins"),

@@ -24,6 +24,7 @@ const ROUTER_FILES: [&str; 13] = [
     "api_catalogs.rs",
     "api_work.rs",
     "api_push.rs",
+    "api_app.rs",
     "api_slice.rs",
     "api_auth.rs",
     "design.rs",

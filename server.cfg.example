@@ -32,6 +32,11 @@ update_allow_unsigned = false
 update_allow_upload = false
 # The most megabytes of the package of an uploaded release (1 to 256).
 update_upload_max_mb = 64
+# Whether the server offers the Android app to the phones that are signed in. Off by default. A switch of the security page of Studio. The app is installed on the server
+# from an upload (update_allow_upload; always signed); a phone asks when it is opened, tells its user and installs only when the user accepts.
+app_update_offer = false
+# The folder where the update helper leaves that app; the server only reads it. It must be the one of the helper.
+app_update_dir = /opt/eh3d-android
 # Whether the logins survive the restart of an update of the server. Off by default: the restart logs everybody out (unless persist_sessions is on; persist_sessions is also a switch of the security page of Studio that takes effect at once). On, the server keeps the SHA-256
 # of each login (never the token) in the data folder when an update of the server is asked for, and takes them up again only if it starts within update_keep_logins_s seconds. A switch of the security page of Studio.
 update_keep_logins = false

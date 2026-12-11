@@ -988,5 +988,102 @@ class UploadedRelease(unittest.TestCase):
         self.refused(self.install("kernel"), "say which components")
 
 
+class UploadedApp(unittest.TestCase):
+    """The Android app uploaded from Studio: checked like any uploaded release (the signature is never left out) and left in the folder the server offers it from."""
+
+    _keys = UpdateHelper._keys
+    _sign = UpdateHelper._sign
+    setUp = UploadedRelease.setUp
+    tearDown = UploadedRelease.tearDown
+    APK = "EH3D-ANDROID-CONTROL-release.apk"
+
+    def upload(self, version="0.2.6", code=26, key=None, record_change=None, data=None, sum_text=None) -> Path:
+        key = key or self.owner
+        data = data if data is not None else b"apk bytes " + version.encode()
+        digest = hashlib.sha256(data).hexdigest()
+        record = {"format": "eh3d-release", "format_version": 1, "repository": "JuanenRac/EH3D-ANDROID-CONTROL", "version": version, "version_code": code,
+                  "files": [{"name": self.APK, "arch": "android", "size": len(data), "sha256": digest}]}
+        if record_change:
+            record_change(record)
+        text = json.dumps(record).encode()
+        inbox = self.meet / "inbox" / "android"
+        inbox.mkdir(parents=True, exist_ok=True)
+        for item in inbox.iterdir():
+            item.unlink()
+        (inbox / self.APK).write_bytes(data)
+        (inbox / (self.APK + ".sha256")).write_text(sum_text or f"{digest}  {self.APK}\n", encoding="utf-8")
+        (inbox / "eh3d-release.json").write_bytes(text)
+        (inbox / "eh3d-release.json.sig").write_bytes(self._sign(key, text))
+        return inbox
+
+    def publish(self):
+        def no_network(*_):
+            raise AssertionError("the app is published without the network")
+
+        self.app = {**H.APP_COMPONENT, "install_dir": str(self.root / "opt" / "eh3d-android")}
+        (self.meet / "request.json").write_text(json.dumps({"action": "apply_upload", "components": ["android"]}), encoding="utf-8")
+        self.assertTrue(H.handle(self.folder, config(self.root), no_network, self.run, app=self.app))
+        return self.folder.read("status.json")
+
+    def folder_of_the_app(self) -> Path:
+        return self.root / "opt" / "eh3d-android"
+
+    def assert_nothing(self, status, words: str):
+        self.assertEqual(status["state"], "error", status)
+        self.assertIn(words, status["message"])
+        self.assertFalse((self.folder_of_the_app() / self.APK).exists())
+
+    def test_a_signed_app_is_published_with_what_the_server_reads_and_nothing_is_restarted(self):
+        inbox = self.upload()
+        status = self.publish()
+        self.assertEqual(status["state"], "done", status)
+        out = self.folder_of_the_app()
+        data = (out / self.APK).read_bytes()
+        self.assertEqual(json.loads((out / "app.json").read_text(encoding="utf-8")),
+                         {"version": "0.2.6", "version_code": 26, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+        self.assertEqual(list(inbox.iterdir()), [])
+        self.assertEqual(self.run.calls, [])
+        self.assertEqual([s["state"] for s in status["steps"]], ["done", "done", "done"])
+        self.assertEqual(self.folder.read("history.json")[-1]["label"], "android")
+
+    def test_a_newer_app_keeps_the_old_one_and_a_lower_version_code_is_refused(self):
+        self.upload()
+        self.publish()
+        self.upload("0.2.7", 27)
+        self.assertEqual(self.publish()["state"], "done")
+        old = self.folder_of_the_app().parent / "eh3d-android.previous"
+        self.assertEqual(json.loads((old / "app.json").read_text(encoding="utf-8"))["version_code"], 26)
+        self.upload("0.2.8", 20)
+        status = self.publish()
+        self.assertEqual(status["state"], "error", status)
+        self.assertIn("lower than the published one", status["message"])
+        self.assertEqual(json.loads((self.folder_of_the_app() / "app.json").read_text(encoding="utf-8"))["version_code"], 27)
+
+    def test_the_app_is_never_published_without_the_signature_of_the_owner(self):
+        self.upload(key=self._keys("stranger"))
+        H.ALLOW_UNSIGNED = True
+        self.assert_nothing(self.publish(), "not one of the allowed signers")
+        self.upload()
+        H.SIGNERS = None
+        self.assert_nothing(self.publish(), "no file of allowed signers")
+
+    def test_a_record_that_does_not_fit_the_app_is_refused(self):
+        for change, words in (
+            (lambda r: r.update(repository="JuanenRac/EH3D-SERVER"), "is the record of"),
+            (lambda r: r.pop("version_code"), "needs the version code"),
+            (lambda r: r.update(version_code=True), "does not name a version code"),
+            (lambda r: r.update(version="../1"), "does not name a version"),
+            (lambda r: r["files"][0].update(arch="any"), "as an Android package"),
+            (lambda r: r["files"][0].update(sha256="0" * 64), "is not the file that"),
+        ):
+            self.upload(record_change=change)
+            self.assert_nothing(self.publish(), words)
+        self.upload(sum_text="0" * 64 + "  " + self.APK + "\n")
+        self.assert_nothing(self.publish(), "the hash does not match")
+
+    def test_the_app_is_not_asked_of_github_nor_installed_from_there(self):
+        self.assertNotIn("android", H.DEFAULT_CONFIG)
+
+
 if __name__ == "__main__":
     unittest.main()

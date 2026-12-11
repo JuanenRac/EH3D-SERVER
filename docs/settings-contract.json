@@ -2271,6 +2271,107 @@
       }
     },
     {
+      "key": "app_update_offer",
+      "group": "updates",
+      "type": "boolean",
+      "default": false,
+      "apply": "now",
+      "write": {
+        "via": "policy",
+        "method": "PUT",
+        "path": "/api/v1/auth/policy",
+        "body": {
+          "key": "app_update_offer",
+          "value": "<value>",
+          "confirm_weak": "<true when the new value is looser than recommended>"
+        }
+      },
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": true,
+      "secret": false,
+      "risk": "security",
+      "label": {
+        "en": "Offer the Android app",
+        "es": "Ofrecer la app Android",
+        "de": "Android-App anbieten",
+        "fr": "Proposer l'application Android",
+        "it": "Offrire l'app Android",
+        "ja": "Android アプリを配布",
+        "zh": "提供 Android 应用",
+        "pt": "Disponibilizar a aplicação Android"
+      },
+      "help": {
+        "en": "The phones that are signed in are told of the app uploaded to this server and may download it. Nothing is installed unless the user accepts.",
+        "es": "Los móviles con sesión reciben aviso de la app subida a este servidor y pueden descargarla. Nada se instala si el usuario no acepta.",
+        "de": "Angemeldete Telefone erfahren von der auf diesen Server hochgeladenen App und können sie laden. Installiert wird nur, wenn der Benutzer zustimmt.",
+        "fr": "Les téléphones connectés sont informés de l'application envoyée à ce serveur et peuvent la télécharger. Rien n'est installé sans l'accord de l'utilisateur.",
+        "it": "I telefoni connessi vengono avvisati dell'app caricata su questo server e possono scaricarla. Nulla si installa se l'utente non accetta.",
+        "ja": "サインインしたスマートフォンに、このサーバーへアップロードしたアプリを知らせ、ダウンロードを許可します。利用者が同意しない限りインストールされません。",
+        "zh": "已登录的手机会收到上传到本服务器的应用的提示并可下载。用户不同意则不会安装。",
+        "pt": "Os telemóveis com sessão são avisados da aplicação carregada neste servidor e podem descarregá-la. Nada é instalado se o utilizador não aceitar."
+      },
+      "warning": {
+        "en": "Takes effect at once. A looser value weakens the protection of the server.",
+        "es": "Se aplica al instante. Un valor más laxo debilita la protección del servidor.",
+        "de": "Wirkt sofort. Ein lockererer Wert schwächt den Schutz des Servers.",
+        "fr": "Prend effet immédiatement. Une valeur plus souple affaiblit la protection du serveur.",
+        "it": "Ha effetto subito. Un valore meno rigido indebolisce la protezione del server.",
+        "ja": "すぐに反映されます。緩い値にするとサーバーの保護が弱まります。",
+        "zh": "立即生效。较宽松的值会削弱服务器的保护。",
+        "pt": "Aplica-se de imediato. Um valor mais permissivo enfraquece a proteção do servidor."
+      }
+    },
+    {
+      "key": "app_update_dir",
+      "group": "storage",
+      "type": "string",
+      "format": "path",
+      "default": "/opt/eh3d-android",
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "none",
+      "label": {
+        "en": "Android app folder",
+        "es": "Carpeta de la app Android",
+        "de": "Ordner der Android-App",
+        "fr": "Dossier de l'application Android",
+        "it": "Cartella dell'app Android",
+        "ja": "Android アプリのフォルダー",
+        "zh": "Android 应用文件夹",
+        "pt": "Pasta da aplicação Android"
+      },
+      "help": {
+        "en": "Folder where the update helper leaves the Android app that the server offers; empty offers none.",
+        "es": "Carpeta donde el ayudante de actualizaciones deja la app Android que ofrece el servidor; vacío no ofrece ninguna.",
+        "de": "Ordner, in dem der Update-Helfer die angebotene Android-App ablegt; leer: keine.",
+        "fr": "Dossier où l'assistant de mise à jour dépose l'application Android proposée ; vide : aucune.",
+        "it": "Cartella in cui l'assistente degli aggiornamenti lascia l'app Android offerta; vuota: nessuna.",
+        "ja": "更新ヘルパーが配布用の Android アプリを置くフォルダー。空欄なら配布しません。",
+        "zh": "更新助手放置所提供的 Android 应用的文件夹；留空则不提供。",
+        "pt": "Pasta onde o assistente de atualizações deixa a aplicação Android disponibilizada; vazia não disponibiliza nenhuma."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor."
+      }
+    },
+    {
       "key": "update_upload_max_mb",
       "group": "updates",
       "type": "integer",

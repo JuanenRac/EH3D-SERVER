@@ -102,6 +102,7 @@ pub const FILE_ONLY: &[&str] = &[
     "data_dir",
     "studio_dir",
     "updates_dir",
+    "app_update_dir",
     "push_service_account_file",
     "slice_phoenix_bin",
     "design_program",

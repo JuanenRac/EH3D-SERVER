@@ -118,6 +118,14 @@ DEFAULT_CONFIG = {
     },
 }
 
+#: The Android app. It is not a service: it is only ever uploaded (never asked of GitHub), nothing is restarted, and "installing" it is leaving the checked APK in the
+#: folder the server offers it from (`app_update_dir` of server.cfg; `{"settings": {"app_dir": "..."}}` in the file of `--config` changes it here).
+APP_ID = "android"
+APP_APK = "EH3D-ANDROID-CONTROL-release.apk"
+#: What the folder of the app says about it, for the server.
+APP_MANIFEST = "app.json"
+APP_COMPONENT = {"repo": "EH3D-ANDROID-CONTROL", "asset": APP_APK, "install_dir": "/opt/eh3d-android", "program": None, "restart": None}
+
 
 def arch() -> str:
     m = os.uname().machine if hasattr(os, "uname") else "x86_64"
@@ -573,12 +581,104 @@ def install_upload(folder: Folder, comp_id: str, comp: dict, run=subprocess.run)
         pass   # the release is installed; the server removes old uploads
 
 
+def published_code(target: Path):
+    """The version code of the app that is published, or None when there is none that can be read."""
+    try:
+        value = json.loads((target / APP_MANIFEST).read_text(encoding="utf-8")).get("version_code")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return value if type(value) is int else None
+
+
+def publish_app(folder: Folder, comp: dict) -> None:
+    """Publishes the Android app that was uploaded: the record has to be signed by an allowed signer (always) and name this app, its version, its version code and the
+    APK as it arrived. A version code lower than the published one is refused. The phone checks the hash and the signature of the APK itself again."""
+
+    def refuse(why: str):
+        raise RuntimeError(f"{APP_ID}: {why}; nothing was installed")
+
+    if not SIGNERS:
+        refuse(f"this machine has no file of allowed signers ({DEFAULT_SIGNERS}), and an uploaded release is installed only when it is signed")
+    with tempfile.TemporaryDirectory(prefix="eh3d-app-") as tmp:
+        own = Path(tmp)
+        folder.step(f"{APP_ID}.download", "running")
+        folder.say("updating", f"{APP_ID}: reading the uploaded {APP_APK}")
+        with Inbox(folder.path, APP_ID) as inbox:
+            inbox.copy(RECORD, own / RECORD, MAX_RECORD)
+            inbox.copy(RECORD_SIG, own / RECORD_SIG, MAX_SIGNATURE)
+            inbox.copy(APP_APK, own / APP_APK, MAX_UPLOAD)
+            inbox.copy(APP_APK + ".sha256", own / (APP_APK + ".sha256"), MAX_SUM)
+        folder.step(f"{APP_ID}.download", "done")
+        folder.step(f"{APP_ID}.verify", "running")
+        # nothing of the record is believed before its signature is
+        if not verify_signature(own / RECORD, (own / RECORD_SIG).read_bytes(), SIGNERS):
+            refuse(f"the signature of {RECORD} is not one of the allowed signers")
+        try:
+            document = json.loads((own / RECORD).read_text(encoding="utf-8"))
+            kind = (document["format"], document["format_version"])
+            said_repo, version, code = document["repository"], document["version"], document["version_code"]
+            entries = [f for f in document["files"] if f["name"] == APP_APK]
+        except (ValueError, KeyError, TypeError):
+            refuse(f"{RECORD} is not a record of a release of the app (it needs the version code)")
+        if kind != ("eh3d-release", 1):
+            refuse(f"{RECORD} is not a record of a release that this helper reads")
+        if said_repo != f"{OWNER}/{comp['repo']}":
+            refuse(f"{RECORD} is the record of {str(said_repo)[:80]!r}, not of {OWNER}/{comp['repo']}")
+        if not isinstance(version, str) or not re.fullmatch(r"\d+(\.\d+){0,3}", version):
+            refuse(f"{RECORD} does not name a version")
+        if type(code) is not int or not 0 < code < 2**31:
+            refuse(f"{RECORD} does not name a version code")
+        if len(entries) != 1 or entries[0].get("arch") != "android":
+            refuse(f"{RECORD} does not name {APP_APK} once, as an Android package")
+        digest = sha256_of(own / APP_APK)
+        if entries[0].get("sha256") != digest:
+            refuse(f"{APP_APK} is not the file that {RECORD} names")
+        if expected_hash((own / (APP_APK + ".sha256")).read_text(encoding="utf-8", errors="replace"), APP_APK) != digest:
+            refuse(f"{APP_APK}: the hash does not match")
+        target = Path(comp["install_dir"])
+        before = published_code(target)
+        if not ALLOW_DOWNGRADE and before is not None and code < before:
+            refuse(f"the version code {code} is lower than the published one ({before})")
+        folder.step(f"{APP_ID}.verify", "done")
+        folder.step(f"{APP_ID}.install", "running")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        new = target.parent / (target.name + ".new")
+        if new.exists():
+            shutil.rmtree(new)
+        new.mkdir()
+        for name in (APP_APK, RECORD, RECORD_SIG):
+            shutil.copyfile(own / name, new / name)
+        manifest = {"version": version, "version_code": code, "size": (new / APP_APK).stat().st_size, "sha256": digest}
+        (new / APP_MANIFEST).write_text(json.dumps(manifest) + chr(10), encoding="utf-8")
+        (new / VERSION_MARK).write_text(version + chr(10), encoding="utf-8")
+        # the account of the server has to read it, and only root writes it
+        os.chmod(new, 0o755)
+        for entry in new.iterdir():
+            os.chmod(entry, 0o644)
+        old = target.parent / (target.name + ".previous")
+        if old.exists():
+            shutil.rmtree(old)
+        if target.exists():
+            target.rename(old)
+        new.rename(target)
+    folder.step(f"{APP_ID}.install", "done")
+    folder.say("updating", f"{APP_ID}: published {version} (version code {code})")
+    try:
+        with Inbox(folder.path, APP_ID) as inbox:
+            inbox.clear()
+    except (OSError, RuntimeError):
+        pass   # the app is published; the server removes old uploads
+
+
 def apply_upload(folder: Folder, config: dict, ids: list, run=subprocess.run) -> None:
     if not ids:
         raise RuntimeError("say which components to install")
     folder.plan(steps_of(config, ids))
     for comp_id in ids:
-        install_upload(folder, comp_id, config[comp_id], run)
+        if comp_id == APP_ID:
+            publish_app(folder, config[comp_id])
+        else:
+            install_upload(folder, comp_id, config[comp_id], run)
     folder.say("done", "updated: " + ", ".join(ids))
 
 
@@ -694,7 +794,7 @@ def apply(folder: Folder, config: dict, ids: list, get=http_get, run=subprocess.
     folder.say("done", "updated: " + ", ".join(done))
 
 
-def handle(folder: Folder, config: dict, get=http_get, run=subprocess.run) -> bool:
+def handle(folder: Folder, config: dict, get=http_get, run=subprocess.run, app: dict = APP_COMPONENT) -> bool:
     """Does what request.json says (and removes it). False when there was no request."""
     request = folder.read("request.json")
     if request is None:
@@ -715,7 +815,10 @@ def handle(folder: Folder, config: dict, get=http_get, run=subprocess.run) -> bo
         folder.say("done", "the history is empty")
         write_previous(folder, config)
         return True
-    label = ", ".join(c for c in request.get("components", []) if c in config) if kind in ("apply", "apply_upload", "undo") else kind
+    # the app of the phones can only be uploaded: it is known to that action and to no other
+    uploadable = {**config, APP_ID: app}
+    named = uploadable if kind == "apply_upload" else config
+    label = ", ".join(c for c in request.get("components", []) if c in named) if kind in ("apply", "apply_upload", "undo") else kind
     state = "done"
     try:
         if kind == "check":
@@ -725,7 +828,7 @@ def handle(folder: Folder, config: dict, get=http_get, run=subprocess.run) -> bo
             # the server may restart itself: the result is written before that, so the Studio can show it when it comes back
             apply(folder, config, [c for c in request.get("components", []) if c in config], get, run, request.get("allow_unsigned") is True)
         elif kind == "apply_upload":
-            apply_upload(folder, config, [c for c in request.get("components", []) if c in config], run)
+            apply_upload(folder, uploadable, [c for c in request.get("components", []) if c in uploadable], run)
         elif kind == "undo":
             undo(folder, config, [c for c in request.get("components", []) if c in config], run)
         else:
@@ -768,7 +871,10 @@ def main(argv=None) -> int:
     ALLOW_DOWNGRADE = a.allow_downgrade or settings.get("allow_downgrade") is True
     folder = Folder(Path(a.dir))
     folder.path.mkdir(parents=True, exist_ok=True)
-    handle(folder, config)
+    app = dict(APP_COMPONENT)
+    if isinstance(settings.get("app_dir"), str) and settings["app_dir"]:
+        app["install_dir"] = settings["app_dir"]
+    handle(folder, config, app=app)
     return 0
 
 

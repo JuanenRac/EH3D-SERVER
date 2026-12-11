@@ -28,6 +28,11 @@ pub struct ServerConfig {
     pub update_allow_upload: bool,
     /// The most megabytes of the package of an uploaded release (1 to 256).
     pub update_upload_max_mb: u64,
+    /// Whether the server offers the Android app that an administrator installed from an upload to the phones that are signed in. Off by default. A switch of the
+    /// security page that takes effect at once. The phone installs nothing unless its user accepts.
+    pub app_update_offer: bool,
+    /// The folder where the update helper leaves the published Android app (the APK and `app.json`); the server only reads it. Empty: no app is offered.
+    pub app_update_dir: PathBuf,
     /// Whether the logins survive the restart that an update of the server makes (the logins are kept in memory unless `persist_sessions` is on, so the update would log
     /// everybody out and the pages could not follow it to the end). Off by default. It is a switch of the security page (`PUT /api/v1/auth/policy`); `persist_sessions`
     /// keeps its own, wider meaning and is not changed by it.
@@ -357,6 +362,8 @@ impl Default for ServerConfig {
             update_allow_unsigned: false,
             update_allow_upload: false,
             update_upload_max_mb: 64,
+            app_update_offer: false,
+            app_update_dir: PathBuf::from("/opt/eh3d-android"),
             update_keep_logins: false,
             update_keep_logins_s: 300,
             mdns_announce: false,
@@ -737,6 +744,8 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
             "network_open" => c.network_open = flag(&key, value).map_err(at)?,
             "update_allow_unsigned" => c.update_allow_unsigned = flag(&key, value).map_err(at)?,
             "update_allow_upload" => c.update_allow_upload = flag(&key, value).map_err(at)?,
+            "app_update_offer" => c.app_update_offer = flag(&key, value).map_err(at)?,
+            "app_update_dir" => c.app_update_dir = PathBuf::from(value),
             "update_upload_max_mb" => {
                 c.update_upload_max_mb = number(&key, value, 1, 256).map_err(at)?
             }

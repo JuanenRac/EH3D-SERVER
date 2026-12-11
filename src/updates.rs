@@ -15,6 +15,9 @@
 //! folder and asks for `{"action": "apply_upload", "components": [...]}`. It installs nothing and its checks of names and sizes only keep the folder tidy: the helper
 //! copies the files and checks everything again.
 //!
+//! The Android app (`android`) travels the same way, only as an upload: its record, the signature of the record, the APK and its `.sha256`. The helper checks them and
+//! leaves the APK in `app_update_dir`, from where the server offers it to the phones (`app_update`).
+//!
 //! The server adds what it knows itself (the version it is, the version of the pages it serves) and says which components have a newer release.
 
 use std::path::{Path, PathBuf};
@@ -27,6 +30,13 @@ pub const COMPONENTS: [(&str, &str, &str); 2] = [
     ("server", "EH3D-SERVER", "EH3D-SERVER"),
     ("studio", "EH3D-STUDIO", "EH3D-STUDIO"),
 ];
+
+/// The id of the Android app, which can only be uploaded, and the name its release gives the APK.
+pub const APP: &str = "android";
+pub const APK: &str = "EH3D-ANDROID-CONTROL-release.apk";
+
+/// What can be uploaded: the services that can be updated and the Android app.
+pub const UPLOADABLE: [&str; 3] = ["server", "studio", APP];
 
 /// The record of a release and its signature, as they are uploaded.
 const RECORD: &str = "eh3d-release.json";
@@ -72,13 +82,21 @@ fn is_version(text: &str) -> bool {
 
 /// What the file `name` is for a component on a machine of the processor `arch`, or `None` when it is not a file of such a release. A name with a path in it is never one.
 pub fn upload_kind(component: &str, name: &str, arch: &str) -> Option<UploadKind> {
-    if !COMPONENTS.iter().any(|c| c.0 == component) {
+    if !UPLOADABLE.contains(&component) {
         return None;
     }
     match name {
         RECORD => return Some(UploadKind::Record),
         RECORD_SIG => return Some(UploadKind::RecordSignature),
         _ => {}
+    }
+    if component == APP {
+        // the signature of an APK is inside it, and the one of the record covers its hash: no `.sig` of the package
+        return match name.strip_prefix(APK)? {
+            "" => Some(UploadKind::Package),
+            ".sha256" => Some(UploadKind::Sum),
+            _ => None,
+        };
     }
     let (package, kind) = if let Some(p) = name.strip_suffix(".sha256") {
         (p, UploadKind::Sum)
@@ -251,13 +269,16 @@ impl Updates {
             .iter()
             .find(|n| upload_kind(component, n, arch) == Some(UploadKind::Package));
         match package {
-            Some(p) => lacking.extend(
-                [format!("{p}.sha256"), format!("{p}.sig")]
-                    .into_iter()
-                    .filter(|n| !has(n)),
-            ),
+            Some(p) => {
+                let mut beside = vec![format!("{p}.sha256")];
+                if component != APP {
+                    beside.push(format!("{p}.sig"));
+                }
+                lacking.extend(beside.into_iter().filter(|n| !has(n)));
+            }
             None => lacking.push(match component {
                 "server" => format!("eh3d-server-VERSION-linux-{arch}.tar.gz"),
+                APP => APK.to_string(),
                 _ => "eh3d-studio-VERSION.tar.gz".to_string(),
             }),
         }
@@ -295,7 +316,7 @@ impl Updates {
     /// Removes the half written files that have not moved for `part_age` and the uploads that nobody installed in a day. When the server starts nothing is being
     /// written, so it asks with no age at all.
     pub fn clean_inbox(&self, part_age: Duration) {
-        for (component, _, _) in COMPONENTS {
+        for component in UPLOADABLE {
             for entry in std::fs::read_dir(self.inbox(component))
                 .into_iter()
                 .flatten()
@@ -383,10 +404,10 @@ impl Updates {
             if components.is_empty() {
                 return Err("say which components to update".into());
             }
-            if let Some(bad) = components
-                .iter()
-                .find(|c| !COMPONENTS.iter().any(|k| k.0 == c.as_str()))
-            {
+            let known = |c: &str| {
+                COMPONENTS.iter().any(|k| k.0 == c) || (action == "apply_upload" && c == APP)
+            };
+            if let Some(bad) = components.iter().find(|c| !known(c.as_str())) {
                 return Err(format!("'{bad}' is not a component that can be updated"));
             }
         }

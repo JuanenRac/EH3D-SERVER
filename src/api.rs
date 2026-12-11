@@ -490,6 +490,7 @@ pub fn router(state: Shared) -> Router {
         .merge(crate::api_catalogs::routes(&state.cfg))
         .merge(crate::api_work::routes())
         .merge(crate::api_push::routes())
+        .merge(crate::api_app::routes())
         .merge(crate::api_compat::routes())
         .merge(crate::api_slice::routes())
         .merge(crate::api_auth::routes())
@@ -760,9 +761,9 @@ async fn updates_view(State(s): State<Shared>, Authed(who, _): Authed) -> ApiRes
     Ok(Json(match &s.updates {
         Some(u) => {
             let mut view = u.view();
-            let files: serde_json::Map<String, Value> = crate::updates::COMPONENTS
+            let files: serde_json::Map<String, Value> = crate::updates::UPLOADABLE
                 .iter()
-                .map(|(id, _, _)| {
+                .map(|id| {
                     let list = u
                         .uploaded(id)
                         .into_iter()
@@ -777,6 +778,7 @@ async fn updates_view(State(s): State<Shared>, Authed(who, _): Authed) -> ApiRes
                 "arch": std::env::consts::ARCH,
                 "files": files,
             });
+            view["app"] = crate::api_app::offer(&s);
             view
         }
         None => {
@@ -997,7 +999,7 @@ async fn updates_upload_discard(
     need(&who, Role::Admin)?;
     need_scope(&who, "admin:updates")?;
     let updates = updates_of(&s)?;
-    if !crate::updates::COMPONENTS.iter().any(|c| c.0 == component) {
+    if !crate::updates::UPLOADABLE.contains(&component.as_str()) {
         return Err(bad_update_file(
             "this is not a component that can be updated",
         ));
@@ -1027,9 +1029,12 @@ async fn updates_upload_apply(
     need_scope(&who, "admin:updates")?;
     let updates = updates_of(&s)?;
     upload_allowed(&s)?;
-    no_job_running(&s)?;
+    // publishing the app of the phones restarts nothing, so it does not wait for the machines
+    if b.components.iter().any(|c| c != crate::updates::APP) {
+        no_job_running(&s)?;
+    }
     for component in &b.components {
-        if !crate::updates::COMPONENTS.iter().any(|c| c.0 == component) {
+        if !crate::updates::UPLOADABLE.contains(&component.as_str()) {
             continue; // the request itself refuses it, by name
         }
         let missing = updates.missing(component, std::env::consts::ARCH);

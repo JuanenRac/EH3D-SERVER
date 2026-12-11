@@ -6,7 +6,7 @@
 //! The switches of security that can be changed while the server runs (`PUT /api/v1/auth/policy`).
 //!
 //! Only the settings that the server reads each time they matter are here: whether the address may carry the token (`url_token`), whether refusals go to the audit
-//! (`audit_denials`), whether the server may run the design program (`design_run`), whether the server listens on the network (`network_open`, read when the server starts), whether an update may be installed without a signature (`update_allow_unsigned`), whether the files of a release may be uploaded (`update_allow_upload`) and the limits of the logins and of the passwords. They start from `server.cfg`, a change
+//! (`audit_denials`), whether the server may run the design program (`design_run`), whether the server listens on the network (`network_open`, read when the server starts), whether an update may be installed without a signature (`update_allow_unsigned`), whether the files of a release may be uploaded (`update_allow_upload`), whether the Android app is offered to the phones (`app_update_offer`) and the limits of the logins and of the passwords. They start from `server.cfg`, a change
 //! is kept in `policy.json` in the data folder and wins over `server.cfg` for that key the next time the server starts (`server.cfg` is never rewritten), and a change takes effect at once, except the keys of `RESTART_KEYS`, which are read when the server starts.
 //! The other switches of `GET /auth/policy` are read from `server.cfg` once and need a restart.
 //!
@@ -33,6 +33,8 @@ pub struct Hot {
     pub update_allow_unsigned: bool,
     /// Whether the files of a release may be uploaded to be installed.
     pub update_allow_upload: bool,
+    /// Whether the installed Android app is offered to the phones that are signed in.
+    pub app_update_offer: bool,
     pub update_keep_logins: bool,
     /// Whether the server announces itself on the local network (mDNS). Read each half second by the announcer.
     pub mdns_announce: bool,
@@ -79,6 +81,7 @@ pub const KEYS: &[&str] = &[
     "network_open",
     "update_allow_unsigned",
     "update_allow_upload",
+    "app_update_offer",
     "update_keep_logins",
     "mdns_announce",
     "compat_api",
@@ -146,6 +149,7 @@ impl Hot {
             network_open: c.network_open,
             update_allow_unsigned: c.update_allow_unsigned,
             update_allow_upload: c.update_allow_upload,
+            app_update_offer: c.app_update_offer,
             update_keep_logins: c.update_keep_logins,
             mdns_announce: c.mdns_announce,
             compat_api: c.compat_api,
@@ -182,6 +186,7 @@ impl Hot {
             "network_open" => json!(self.network_open),
             "update_allow_unsigned" => json!(self.update_allow_unsigned),
             "update_allow_upload" => json!(self.update_allow_upload),
+            "app_update_offer" => json!(self.app_update_offer),
             "update_keep_logins" => json!(self.update_keep_logins),
             "mdns_announce" => json!(self.mdns_announce),
             "compat_api" => json!(self.compat_api),
@@ -219,6 +224,7 @@ impl Hot {
             "network_open" => !self.network_open,
             "update_allow_unsigned" => !self.update_allow_unsigned,
             "update_allow_upload" => !self.update_allow_upload,
+            "app_update_offer" => !self.app_update_offer,
             "update_keep_logins" => !self.update_keep_logins,
             "mdns_announce" => !self.mdns_announce,
             "compat_api" => !self.compat_api,
@@ -256,6 +262,7 @@ impl Hot {
             "network_open" => self.network_open = flag(value, key)?,
             "update_allow_unsigned" => self.update_allow_unsigned = flag(value, key)?,
             "update_allow_upload" => self.update_allow_upload = flag(value, key)?,
+            "app_update_offer" => self.app_update_offer = flag(value, key)?,
             "update_keep_logins" => self.update_keep_logins = flag(value, key)?,
             "mdns_announce" => self.mdns_announce = flag(value, key)?,
             "compat_api" => self.compat_api = flag(value, key)?,

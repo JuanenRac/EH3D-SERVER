@@ -5,6 +5,8 @@ Every route of the router, with the method, who may call it and what it does. Th
 | Route | Method | Auth | Description |
 |---|---|---|---|
 | `/api/v1/account` | PUT | a person | Change the own password |
+| `/api/v1/app/android` | GET | viewer | Ask whether the server offers a version of the Android app |
+| `/api/v1/app/android/apk` | GET | viewer | Download the Android app the server offers |
 | `/api/v1/apps/:app/projects` | GET | viewer + `projects:read` | List the projects of an application |
 | `/api/v1/apps/:app/projects` | POST | operator + `projects:write` | Make a project of an application |
 | `/api/v1/apps/:app/projects/:id` | GET | viewer + `projects:read` | Read a project with its files |

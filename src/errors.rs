@@ -113,6 +113,7 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("machine_exists", 409, "A machine with this id already exists."),
     ("machines_busy", 409, "A job is running: the update would restart the server and stop it."),
     ("missing_layer", 422, "The job brings no file, or the check needs a copper layer and none of the files is one."),
+    ("no_app_release", 404, "The server offers no Android app: the switch app_update_offer is off or no app has been installed from an upload."),
     ("no_head", 404, "The machine has no node of the drill head."),
     ("no_hole", 409, "The picture of the drill head shows no hole to calibrate with."),
     ("no_inspection", 404, "No quality check has been made on this machine since the server started."),

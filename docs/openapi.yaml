@@ -1265,7 +1265,7 @@ paths:
       tags:
         - admin
       summary: Upload one file of a release
-      description: "`component` is `server` or `studio`; `file` is `eh3d-release.json`, `eh3d-release.json.sig`, or the package of the release for this machine with its `.sha256` or `.sig`. The file is kept in the folder of the updates; nothing is installed. A file over its limit is answered 413 `too_big` (`update_upload_max_mb` for the package). Off until the switch `update_allow_upload` is on. Role admin. Scope `admin:updates` if the token is limited by scopes."
+      description: "`component` is `server`, `studio` or `android`; `file` is `eh3d-release.json`, `eh3d-release.json.sig`, or the package of the release for this machine with its `.sha256` or `.sig` (for `android`: `EH3D-ANDROID-CONTROL-release.apk` and its `.sha256`). The file is kept in the folder of the updates; nothing is installed. A file over its limit is answered 413 `too_big` (`update_upload_max_mb` for the package). Off until the switch `update_allow_upload` is on. Role admin. Scope `admin:updates` if the token is limited by scopes."
       x-role: admin
       x-scope: "admin:updates"
       x-error-codes:
@@ -1282,7 +1282,7 @@ paths:
         - name: component
           in: path
           required: true
-          description: "A service that can be updated: `server` or `studio`."
+          description: "What is uploaded or updated: `server`, `studio` or (only to upload it) `android`."
           schema:
             type: string
         - name: file
@@ -1380,7 +1380,7 @@ paths:
         - name: component
           in: path
           required: true
-          description: "A service that can be updated: `server` or `studio`."
+          description: "What is uploaded or updated: `server`, `studio` or (only to upload it) `android`."
           schema:
             type: string
       responses:
@@ -1526,6 +1526,79 @@ paths:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
                 error: updates_off
+                detail: ""
+  "/app/android":
+    get:
+      operationId: get_app_android
+      tags:
+        - admin
+      summary: Ask whether the server offers a version of the Android app
+      description: "`offered` is the switch `app_update_offer`; `available` says there is an app to take, with its version, version code, size and SHA-256. Role viewer or higher."
+      x-role: viewer
+      x-error-codes:
+        - unauthorized
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/AppOffer"
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+  "/app/android/apk":
+    get:
+      operationId: get_app_android_apk
+      tags:
+        - admin
+      summary: Download the Android app the server offers
+      description: Role viewer or higher.
+      x-role: viewer
+      x-error-codes:
+        - no_app_release
+        - storage
+        - unauthorized
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/vnd.android.package-archive:
+              schema:
+                type: string
+                format: binary
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "404":
+          description: "Refused with `no_app_release`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: no_app_release
+                detail: ""
+        "500":
+          description: "Refused with `storage`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: storage
                 detail: ""
   "/machines":
     get:
@@ -15287,6 +15360,25 @@ components:
         - file
         - size
         - sha256
+      additionalProperties: false
+    AppOffer:
+      type: object
+      properties:
+        offered:
+          type: boolean
+        available:
+          type: boolean
+        version:
+          type: string
+        version_code:
+          type: integer
+        size:
+          type: integer
+        sha256:
+          type: string
+      required:
+        - offered
+        - available
       additionalProperties: false
     HeadStatus:
       type: object

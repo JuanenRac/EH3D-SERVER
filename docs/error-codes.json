@@ -505,6 +505,11 @@
     "status": 422
   },
   {
+    "code": "no_app_release",
+    "description": "The server offers no Android app: the switch app_update_offer is off or no app has been installed from an upload.",
+    "status": 404
+  },
+  {
     "code": "no_head",
     "description": "The machine has no node of the drill head.",
     "status": 404

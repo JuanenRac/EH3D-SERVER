@@ -59,10 +59,15 @@
       "state": "done"
     }
   ],
+  "app": {
+    "available": false,
+    "offered": false
+  },
   "upload": {
     "allowed": false,
     "arch": "aarch64",
     "files": {
+      "android": [],
       "server": [],
       "studio": []
     },

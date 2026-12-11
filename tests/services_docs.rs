@@ -136,6 +136,7 @@ fn the_new_settings_are_in_the_example_with_the_values_the_server_starts_with() 
         "update_allow_unsigned",
         "update_allow_upload",
         "update_upload_max_mb",
+        "app_update_offer",
         "mdns_announce",
         "mdns_name",
         "compat_api",

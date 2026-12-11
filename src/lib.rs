@@ -9,6 +9,7 @@
 //! The planning and the execution are the libraries of EH3D-DRILLPRO and EH3D-ROUTEPRO, so there is one implementation of them, not one per client.
 
 pub mod api;
+pub mod api_app;
 pub mod api_artifacts;
 pub mod api_auth;
 pub mod api_catalogs;
@@ -21,6 +22,7 @@ pub mod api_push;
 pub mod api_slice;
 pub mod api_tasks;
 pub mod api_work;
+pub mod app_update;
 pub mod apps;
 pub mod artifacts;
 pub mod audit;

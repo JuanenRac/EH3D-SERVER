@@ -147,7 +147,18 @@ For an administrator, when `updates_dir` is set in `server.cfg` (see `docs/DEPLO
 | `DELETE /api/v1/updates/upload/{component}` | Throws away what was uploaded for a component (also with the switch off). |
 | `POST /api/v1/updates/upload/apply` | Body `{ "components": ["studio", "server"] }`: asks the helper to install what was uploaded. 409 `update_refused` naming the files that are missing, 409 `update_upload_off`, 409 `machines_busy` while a job is active. The helper checks everything again and installs only a signed release; how it ends is in `state`, `steps` and `log` of the view, and `undo` works as for any update. |
 
-With `updates_dir` the view also has `upload`: `{ "allowed", "max_mb", "arch", "files": { "server": [{ "name", "size" }], "studio": [] } }`.
+With `updates_dir` the view also has `upload`: `{ "allowed", "max_mb", "arch", "files": { "server": [{ "name", "size" }], "studio": [], "android": [] } }`, and `app` (what `GET /api/v1/app/android` answers).
+
+### The Android app
+
+The server can hand the Android app to the phones, with no GitHub. An administrator uploads the four files of its release with the same routes as above, for the component `android`: `eh3d-release.json`, `eh3d-release.json.sig`, `EH3D-ANDROID-CONTROL-release.apk` and its `.sha256` (an APK has no `.sig`: its signature is inside it, and the record, which is signed, carries its hash and `version_code`). `POST /api/v1/updates/upload/apply` with `{ "components": ["android"] }` asks the update helper to check them and publish the app in `app_update_dir`; it restarts nothing and does not wait for the machines. A lower version code than the published one is refused. The app cannot be asked of GitHub with `/updates/apply`.
+
+| Route | What it does |
+|---|---|
+| `GET /api/v1/app/android` | For anybody signed in. `{ "offered": false, "available": false }` while the switch `app_update_offer` is off (the default); with it on, `available` and, when there is an app, `version`, `version_code`, `size` and `sha256`. |
+| `GET /api/v1/app/android/apk` | The APK. 404 `no_app_release` when the switch is off or there is none. |
+
+The phone asks when it is opened, tells its user, and only when the user accepts it downloads the file, checks the size, the SHA-256, the version code and that it is signed like the installed app, and opens the installer of Android. An iPhone cannot install an app by itself, so there is nothing of this for it.
 
 The components are `server` (EH3D-SERVER, installed as `/opt/eh3d-server`) and `studio` (EH3D-STUDIO, the folder of its pages). The helper checks the SHA-256 of each file against the one the release publishes, and keeps the old folder as `.previous` (and says in `previous.json` whether it is there and which version it holds).
 
@@ -471,6 +482,7 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `machine_exists` | 409 | A machine with this id already exists. |
 | `machines_busy` | 409 | A job is running: the update would restart the server and stop it. |
 | `missing_layer` | 422 | The job brings no file, or the check needs a copper layer and none of the files is one. |
+| `no_app_release` | 404 | The server offers no Android app: the switch app_update_offer is off or no app has been installed from an upload. |
 | `no_head` | 404 | The machine has no node of the drill head. |
 | `no_hole` | 409 | The picture of the drill head shows no hole to calibrate with. |
 | `no_inspection` | 404 | No quality check has been made on this machine since the server started. |
