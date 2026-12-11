@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **A Bambu printer that shows another certificate is now refused (fix; not yet built, the Rust tests have not been run on this change):** the read of a printer looked for the word of the changed certificate at the top of its answer, but the word lives in the `read` block, so the refusal `bambu_certificate_changed` was never given and the state was shown instead. A small function now looks in the right place; 1 new test covers it. No other check of the same kind was found.
+
 ## [0.3.4] - The Android app from the server, real GRBL jobs for a laser, a release installed without GitHub and stricter safety defaults (not tried on a machine)
 
 - **This version is not yet built or packaged:** format and lints pass and so do the Python tests; the Rust tests have not been run on this code, and there is no package for the CM5 yet.

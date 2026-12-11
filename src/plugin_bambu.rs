@@ -1233,7 +1233,7 @@ impl MachinePlugin for BambuPlugin {
         }
         let mut answer = self.engine.read(machine, &eff, Instant::now())?;
         // a printer that shows another certificate than the remembered one is not a state to show: it is said as a refusal of its own
-        if answer["source_error"] == "bambu-certificate-changed" {
+        if certificate_changed(&answer) {
             return Err(PluginError::Coded(
                 "bambu_certificate_changed",
                 "the printer shows another certificate than the one that was remembered, so nothing was sent to it; if it was changed or reset on purpose, an administrator forgets the old one".into(),
@@ -1299,9 +1299,29 @@ impl MachinePlugin for BambuPlugin {
     }
 }
 
+/// Whether the answer of a read says that the printer showed another certificate than the remembered one.
+/// The word lives in the `read` block of the answer, not at its top.
+fn certificate_changed(answer: &Value) -> bool {
+    answer["read"]["source_error"] == "bambu-certificate-changed"
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_changed_certificate_is_found_where_the_read_block_keeps_it() {
+        let changed = json!({"read": {"source_error": "bambu-certificate-changed"}});
+        assert!(certificate_changed(&changed));
+        // the word at the top of the answer is not where it is kept
+        let top = json!({"source_error": "bambu-certificate-changed", "read": {}});
+        assert!(!certificate_changed(&top));
+        let other = json!({"read": {"source_error": "bambu-link-untrusted"}});
+        assert!(!certificate_changed(&other));
+        let none = json!({"read": {"source_error": null}});
+        assert!(!certificate_changed(&none));
+        assert!(!certificate_changed(&json!({})));
+    }
 
     #[test]
     fn a_heater_is_switched_off_when_its_time_is_over_and_a_new_order_moves_the_time() {
