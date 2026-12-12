@@ -276,12 +276,30 @@ impl Kind {
     fn g_allowed(self, tenths: i64) -> bool {
         // only the first work offset (G54): the server does not know the others, so it could not check the travel against them
         let both = [0, 10, 20, 30, 170, 200, 210, 400, 540, 900, 910, 940];
-        both.contains(&tenths) || (self == Kind::Cnc && [40, 490, 800].contains(&tenths))
+        // the planes G18 and G19 only turn the arcs: the reading of a CNC job follows the straight moves and refuses an arc outside the XY plane
+        both.contains(&tenths) || (self == Kind::Cnc && [40, 180, 190, 490, 800].contains(&tenths))
     }
 
     fn m_allowed(self, tenths: i64) -> bool {
         let both = [20, 30, 40, 50, 70, 80, 90, 300];
         both.contains(&tenths) || (self == Kind::Cnc && [0, 10].contains(&tenths))
+    }
+}
+
+/// Why a word that is not on the list is not taken, in the words of the person who sent the file. The reasons are the ones that hold for the checks of a job: what the
+/// server cannot follow when it reads the travel (a zero that is shifted, a move to a stored place, a cycle that moves by itself) is never let in from a phone.
+fn why_not(kind: Kind, letter: char, tenths: i64) -> &'static str {
+    match (letter, tenths) {
+        ('G', 280 | 300) => "it goes to a place the controller stored, which the server cannot follow",
+        ('G', 100 | 920..=929) => "it shifts the zero of the coordinates, where the server cannot check the travel",
+        ('G', 530 | 550..=590) => "a work offset other than G54 is not known to the server, so the travel could not be checked",
+        ('G', 380..=389) => "a probe move stops where the machine finds something, which the server cannot follow",
+        ('G', 410 | 420 | 430 | 490) if kind == Kind::Cnc => "the compensation of the cutter changes the path, which the server cannot follow",
+        ('G', 730 | 810..=899) => "a canned cycle moves by itself and is not judged by the server",
+        ('M', 60) => "a tool change needs a person at the machine and is not taken from a phone",
+        ('M', 980 | 990) => "a subprogram is not read by the server",
+        _ if kind == Kind::Laser => "it is not part of the short list of a laser file",
+        _ => "it is not part of the short list of a CNC file",
     }
 }
 
@@ -405,18 +423,29 @@ pub fn check(kind: Kind, name: &str, text: &str) -> Result<(), String> {
         for &(letter, v) in &words {
             if !kind.letters().contains(letter) {
                 return Err(format!(
-                    "line {n}: the word {letter} is not taken from a phone"
+                    "line {n}: the word {letter} is not taken from a phone{}",
+                    if letter == 'T' {
+                        ": a tool is chosen by a person at the machine, not by a file from a phone"
+                    } else {
+                        ""
+                    }
                 ));
             }
             let tenths = (v * 10.0).round() as i64;
             let exact = (v * 10.0 - tenths as f64).abs() < 1e-6;
             match letter {
                 'G' if !(exact && kind.g_allowed(tenths)) => {
-                    return Err(format!("line {n}: G{v} is not taken from a phone"))
+                    return Err(format!(
+                        "line {n}: G{v} is not taken from a phone: {}",
+                        why_not(kind, 'G', tenths)
+                    ))
                 }
                 'G' => dwell |= tenths == 40,
                 'M' if !(exact && kind.m_allowed(tenths)) => {
-                    return Err(format!("line {n}: M{v} is not taken from a phone"))
+                    return Err(format!(
+                        "line {n}: M{v} is not taken from a phone: {}",
+                        why_not(kind, 'M', tenths)
+                    ))
                 }
                 'M' => ended |= tenths == 20 || tenths == 300,
                 'F' if !(v > 0.0 && v <= MAX_FEED) => {
@@ -513,6 +542,37 @@ mod tests {
             let text = format!("G21\n{line}\nG0 X2\n");
             assert!(check(Kind::Laser, "a.nc", &text).is_err(), "{line:?}");
         }
+    }
+
+    #[test]
+    fn a_refusal_says_why_in_the_words_of_the_file() {
+        let why = |kind: Kind, line: &str| {
+            check(kind, "a.nc", &format!("G21\n{line}\nG0 X2\n")).unwrap_err()
+        };
+        assert!(why(Kind::Cnc, "G28").contains("stored"));
+        assert!(why(Kind::Cnc, "G92 X0").contains("shifts the zero"));
+        assert!(why(Kind::Cnc, "G10 L2 P1 X0").contains("shifts the zero"));
+        assert!(why(Kind::Cnc, "G55").contains("G54"));
+        assert!(why(Kind::Cnc, "G59").contains("G54"));
+        assert!(why(Kind::Cnc, "G38.2 Z-5").contains("probe"));
+        assert!(why(Kind::Cnc, "G81 X1 Z-1 R1 F10").contains("canned cycle"));
+        assert!(why(Kind::Cnc, "G41 D1").contains("cutter"));
+        assert!(why(Kind::Cnc, "M6").contains("tool change"));
+        assert!(why(Kind::Cnc, "T2").contains("tool"));
+        assert!(why(Kind::Cnc, "M98 P10").contains("subprogram"));
+        assert!(why(Kind::Laser, "G92 X0").contains("shifts the zero"));
+        assert!(why(Kind::Laser, "G41").contains("laser"));
+    }
+
+    #[test]
+    fn the_planes_of_the_arcs_are_taken_for_a_cnc_only() {
+        for plane in ["G18", "G19"] {
+            let text = format!("G21\n{plane}\nG0 X1\nG17\nG0 X2\n");
+            assert_eq!(check(Kind::Cnc, "a.nc", &text), Ok(()), "{plane}");
+            assert!(check(Kind::Laser, "a.nc", &text).is_err(), "{plane}");
+        }
+        // a plane that does not exist is not one
+        assert!(check(Kind::Cnc, "a.nc", "G17.1\nG0 X1\n").is_err());
     }
 
     #[test]

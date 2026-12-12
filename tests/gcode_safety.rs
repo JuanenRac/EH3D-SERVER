@@ -212,3 +212,76 @@ fn a_laser_program_is_not_cut_short_or_read_twice_in_silence() {
         assert!(read.is_err(), "{text:?} was accepted: {read:?}");
     }
 }
+
+#[test]
+fn a_printer_program_that_shifts_the_zero_or_swings_out_of_the_bed_is_refused() {
+    let cfg = PrinterConfig {
+        bed: [Some(200.0), Some(200.0), Some(200.0)],
+        ..PrinterConfig::default()
+    };
+    let code = |text: &str| scan_program(text, &cfg).unwrap_err().code;
+    // a position set for X, Y or Z moves the frame the limits are read in; the extruder is no axis of it
+    for text in ["G92 X0\n", "G92 Z-50\nG1 Z0 F600\n", "G92\n", "G92 X0 E0\n"] {
+        assert_eq!(code(text), "bad_gcode", "{text:?}");
+    }
+    assert!(scan_program("G92 E0\nG1 X10 E1 F600\nG92 E0\n", &cfg).is_ok());
+    // arcs: the plane, and the swing of the arc between its ends
+    assert_eq!(code("G18\nG2 X10 Z10 I5\n"), "bad_gcode");
+    assert_eq!(code("G19\nG3 Y10 Z10 J5\n"), "bad_gcode");
+    assert!(scan_program("G18\nG1 X10 F600\nG17\nG1 X20 F600\n", &cfg).is_ok());
+    // an arc whose ends are inside and whose swing goes below zero
+    assert_eq!(
+        code("G1 X3 Y10 F600\nG3 X3 Y0 I0 J-5 F600\n"),
+        "out_of_travel"
+    );
+    assert_eq!(
+        code("G1 X100 Y100 F600\nG2 X100 Y100 R150 F600\n"),
+        "bad_gcode"
+    );
+    assert!(scan_program("G1 X100 Y100 F600\nG2 X120 Y100 I10 J0 F600\n", &cfg).is_ok());
+    // with no bed set the arcs are read as before
+    let free = PrinterConfig::default();
+    assert!(scan_program("G1 X3 Y10 F600\nG3 X3 Y0 I0 J-5 F600\n", &free).is_ok());
+}
+
+#[test]
+fn the_macros_of_klipper_are_judged_where_they_can_be_and_counted() {
+    let cfg = PrinterConfig::default();
+    let code = |text: &str| scan_program(text, &cfg).unwrap_err().code;
+    assert_eq!(
+        code("SET_HEATER_TEMPERATURE HEATER=extruder TARGET=999\n"),
+        "program_over_limit"
+    );
+    assert_eq!(
+        code("set_heater_temperature heater=heater_bed target=500\n"),
+        "program_over_limit"
+    );
+    assert_eq!(
+        code("SET_HEATER_TEMPERATURE HEATER=chamber_heater TARGET=500\n"),
+        "program_over_limit"
+    );
+    assert_eq!(
+        code("SET_HEATER_TEMPERATURE HEATER=my_heater TARGET=50\n"),
+        "bad_gcode"
+    );
+    assert_eq!(
+        code("SET_HEATER_TEMPERATURE HEATER=extruder TARGET=hot\n"),
+        "bad_gcode"
+    );
+    for name in [
+        "EMERGENCY_STOP",
+        "FIRMWARE_RESTART",
+        "RESTART",
+        "SHUTDOWN",
+        "emergency_stop",
+    ] {
+        assert_eq!(code(&format!("{name}\n")), "bad_gcode", "{name}");
+    }
+    let text = "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=200\nSET_HEATER_TEMPERATURE HEATER=extruder TARGET=0\nSTART_PRINT BED=60 EXTRUDER=200\nG1 X1 F600\nEND_PRINT\n";
+    let scan = scan_program(text, &cfg).unwrap();
+    assert_eq!(scan.macros, 4);
+    assert_eq!(scan.max_hotend_c, 200.0);
+    // numbered codes are no macros
+    let plain = scan_program("G28\nM104 S200\nM84\nM862.6 P\"x\"\nT0\n", &cfg).unwrap();
+    assert_eq!(plain.macros, 0);
+}
