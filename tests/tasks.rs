@@ -752,3 +752,116 @@ async fn a_task_never_moves_a_machine_and_a_job_never_starts_by_a_task() {
     .await;
     assert_eq!(st, StatusCode::NOT_FOUND);
 }
+
+/// Sends `bodies` at once, from as many threads of the runtime, and gives each answer in the order of the bodies.
+async fn together(s: &Arc<Server>, token: &str, bodies: Vec<Value>) -> Vec<(StatusCode, Value)> {
+    let mut handles = Vec::new();
+    for body in bodies {
+        let (s, token) = (s.clone(), token.to_string());
+        handles.push(tokio::spawn(async move {
+            call(&s, Method::POST, "/api/v1/tasks", Some(&token), Some(body)).await
+        }));
+    }
+    let mut out = Vec::new();
+    for h in handles {
+        out.push(h.await.unwrap());
+    }
+    out
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_same_request_sent_at_once_many_times_makes_one_task() {
+    let s = Arc::new(server_with("idem-at-once", |c| {
+        c.tasks_per_user = 50;
+        c.max_tasks = 100;
+    }));
+    let a = admin(&s).await;
+    let body = json!({"kind": "server.selftest", "name": "once", "params": {"steps": 1000, "step_ms": 100}, "idempotency_key": "same-key"});
+    for round in 0..4 {
+        let key = format!("same-key-{round}");
+        let mut one = body.clone();
+        one["idempotency_key"] = json!(key);
+        let answers = together(&s, &a, vec![one; 16]).await;
+        let ids: std::collections::BTreeSet<String> = answers
+            .iter()
+            .map(|(st, b)| {
+                assert_eq!(*st, StatusCode::CREATED, "{b}");
+                b["id"].as_str().unwrap().to_string()
+            })
+            .collect();
+        assert_eq!(ids.len(), 1, "round {round}: sixteen requests, one task");
+    }
+    let (_, list) = call(&s, Method::GET, "/api/v1/tasks", Some(&a), None).await;
+    assert_eq!(list.as_array().unwrap().len(), 4, "one task per key");
+    s.state.stop_all();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_key_with_other_bodies_at_once_keeps_the_first_body_and_refuses_the_rest() {
+    let s = Arc::new(server_with("idem-conflict", |c| {
+        c.tasks_per_user = 50;
+        c.max_tasks = 100;
+    }));
+    let a = admin(&s).await;
+    let bodies: Vec<Value> = (1..=12)
+        .map(|steps| {
+            json!({"kind": "server.selftest", "name": "once", "params": {"steps": 100 + steps, "step_ms": 100}, "idempotency_key": "one-key"})
+        })
+        .collect();
+    let answers = together(&s, &a, bodies).await;
+    let made = answers
+        .iter()
+        .filter(|(st, _)| *st == StatusCode::CREATED)
+        .count();
+    let conflicts = answers
+        .iter()
+        .filter(|(st, b)| *st == StatusCode::CONFLICT && b["error"] == "idempotency_conflict")
+        .count();
+    assert_eq!(made, 1, "{answers:?}");
+    assert_eq!(conflicts, 11, "{answers:?}");
+    let (_, list) = call(&s, Method::GET, "/api/v1/tasks", Some(&a), None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    s.state.stop_all();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn tasks_sent_at_once_never_pass_the_limit_of_the_queue_or_of_the_person() {
+    let s = Arc::new(server_with("queue-at-once", |c| {
+        c.max_concurrent_tasks = 1;
+        c.max_tasks = 5;
+        c.tasks_per_user = 3;
+    }));
+    let a = admin(&s).await;
+    let ana = token(&s, &a, "ana", "operator").await;
+    let bob = token(&s, &a, "bob", "operator").await;
+    let slow = selftest(json!({"steps": 1000, "step_ms": 100}));
+    // twelve at once from one person: three places of hers, the rest are refused for the quota
+    let answers = together(&s, &ana, vec![slow.clone(); 12]).await;
+    let made = answers
+        .iter()
+        .filter(|(st, _)| *st == StatusCode::CREATED)
+        .count();
+    let refused = answers
+        .iter()
+        .filter(|(st, b)| *st == StatusCode::TOO_MANY_REQUESTS && b["error"] == "quota")
+        .count();
+    assert_eq!((made, refused), (3, 9), "{answers:?}");
+    // the queue has two places left for everybody: of twelve at once from another person, two get one (her quota is not reached) and the others find it full
+    let answers = together(&s, &bob, vec![slow; 12]).await;
+    let made = answers
+        .iter()
+        .filter(|(st, _)| *st == StatusCode::CREATED)
+        .count();
+    let full = answers
+        .iter()
+        .filter(|(st, b)| *st == StatusCode::TOO_MANY_REQUESTS && b["error"] == "queue_full")
+        .count();
+    assert_eq!((made, full), (2, 10), "{answers:?}");
+    let (_, list) = call(&s, Method::GET, "/api/v1/tasks", Some(&a), None).await;
+    assert_eq!(
+        list.as_array().unwrap().len(),
+        5,
+        "never more than the queue allows"
+    );
+    s.state.stop_all();
+}

@@ -70,6 +70,14 @@ async fn download(State(s): State<Shared>, Authed(who, _): Authed) -> Result<Res
     let file = tokio::fs::File::open(&app.apk)
         .await
         .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "storage", e.to_string()))?;
+    // what is sent is what was checked: a file that changed since `published` looked at it is not sent under the size and the hash of the manifest
+    let opened = file
+        .metadata()
+        .await
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "storage", e.to_string()))?;
+    if opened.len() != app.size {
+        return Err(none());
+    }
     note(&s, "app_download", &who, &[("version", &app.version)]);
     Ok((
         [

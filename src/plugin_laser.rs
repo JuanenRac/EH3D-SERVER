@@ -20,6 +20,7 @@ use crate::plugins::{
     PluginResult, PluginStatus, Prepared, WorkState,
 };
 use crate::state::AppState;
+use crate::sync::Locked;
 
 /// The routes the plugin adds under `/api/v1/work/machines/{id}/`.
 const ROUTES: &[MachineRoute] = &[
@@ -41,6 +42,17 @@ pub struct LaserPlugin {
     engine: Arc<LaserEngine>,
     /// The links to the GRBL controllers of the machines whose settings ask for one (`grbl_link = tcp`; off by default).
     links: Arc<crate::laser_grbl::GrblLinks>,
+}
+
+/// The id a job has in the queue of the work, for the id the engine gives it (the one the controller link and the simulator know it by).
+fn work_id_of(st: &Arc<AppState>, native: &str) -> String {
+    st.work
+        .jobs
+        .locked()
+        .list()
+        .iter()
+        .find(|j| j.native == native)
+        .map_or_else(|| native.to_string(), |j| j.id.clone())
 }
 
 impl LaserPlugin {
@@ -91,7 +103,9 @@ impl LaserPlugin {
         body: &Value,
         by: &str,
     ) -> PluginResult<Value> {
-        let done = self.engine.adjust(machine, cfg, body)?;
+        let mut done = self.engine.adjust(machine, cfg, body)?;
+        let native = std::mem::take(&mut done.job);
+        done.job = work_id_of(st, &native);
         let (applied_to, sent, detail) = if done.real {
             let mut bytes = override_steps(true, done.from_power_pct, done.power_pct);
             bytes.extend(override_steps(false, done.from_speed_pct, done.speed_pct));
@@ -103,7 +117,7 @@ impl LaserPlugin {
                 ),
                 Err(why) => {
                     self.engine
-                        .restore_adjust(&done.job, done.from_power_pct, done.from_speed_pct);
+                        .restore_adjust(&native, done.from_power_pct, done.from_speed_pct);
                     return Err(PluginError::Failed(format!(
                         "the adjustment did not reach the controller and was not made: {why}"
                     )));
@@ -240,7 +254,12 @@ impl MachinePlugin for LaserPlugin {
                 let mut detail = self.engine.detail(machine, &cfg);
                 if let Value::Object(map) = &mut detail {
                     map.insert("grbl_link".into(), self.links.view(machine, &cfg));
-                    map.insert("live_adjust".into(), self.engine.adjust_view(machine, &cfg));
+                    let mut live = self.engine.adjust_view(machine, &cfg);
+                    // the clients know the job by its place in the queue, not by the name the simulator or the controller link gives it
+                    if let Some(native) = live["job"].as_str().map(str::to_string) {
+                        live["job"] = json!(work_id_of(st, &native));
+                    }
+                    map.insert("live_adjust".into(), live);
                     map.insert("vector_bridges".into(), json!(cfg.vector_bridges));
                     map.insert(
                         "grbl_jobs".into(),

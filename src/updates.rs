@@ -183,6 +183,8 @@ pub struct Updates {
     /// The version of the server itself and the folder of the pages of EH3D-STUDIO it serves.
     server_version: String,
     studio_dir: Option<PathBuf>,
+    /// Taken while a place for an upload is counted and made, so that uploads that begin together cannot pass the limit of files together.
+    gate: std::sync::Arc<std::sync::Mutex<()>>,
 }
 
 fn read_json(path: &Path) -> Option<Value> {
@@ -195,6 +197,7 @@ impl Updates {
             dir,
             server_version: server_version.to_string(),
             studio_dir,
+            gate: std::sync::Arc::default(),
         }
     }
 
@@ -290,13 +293,25 @@ impl Updates {
         self.clean_inbox(PART_STALE);
         let folder = self.inbox(component);
         std::fs::create_dir_all(&folder)?;
+        // counted and made in one go: what is being written counts too, or uploads that begin together would all find a place
+        let _one_at_a_time = self.gate.lock().unwrap_or_else(|e| e.into_inner());
         let kept = self.uploaded(component);
-        if kept.len() >= INBOX_FILES && !kept.iter().any(|f| f.0 == name) {
+        let writing = std::fs::read_dir(&folder)?
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(PART))
+            .count();
+        if kept.len() + writing >= INBOX_FILES && !kept.iter().any(|f| f.0 == name) {
             return Ok(None);
         }
         let unique = hex::encode(rand::random::<[u8; 8]>());
+        let part = folder.join(format!(".{unique}{PART}"));
+        // the place is taken now: the part exists before the lock is let go
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&part)?;
         Ok(Some(PartFile {
-            part: folder.join(format!(".{unique}{PART}")),
+            part,
             dest: folder.join(name),
         }))
     }
@@ -735,6 +750,37 @@ mod tests {
         assert_eq!(written["action"], "clear_history");
         // one request at a time, as with the others
         assert!(u.request("clear_history", &[]).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn uploads_that_begin_together_never_pass_the_limit_of_files() {
+        let d = dir("inbox-together");
+        let u = Updates::new(d.clone(), "0.0.1", None);
+        // eleven different releases of the studio begin at once, none has ended
+        let granted: Vec<Option<PartFile>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..11)
+                .map(|i| {
+                    let u = &u;
+                    scope.spawn(move || {
+                        u.start_upload("studio", &format!("eh3d-studio-0.2.{i}.tar.gz"))
+                            .unwrap()
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        assert_eq!(
+            granted.iter().flatten().count(),
+            INBOX_FILES,
+            "only the places there are"
+        );
+        // an upload that ends frees nothing before it is kept, and one that is dropped gives its place back
+        drop(granted);
+        assert!(u
+            .start_upload("studio", "eh3d-studio-0.2.99.tar.gz")
+            .unwrap()
+            .is_some());
         let _ = std::fs::remove_dir_all(&d);
     }
 }

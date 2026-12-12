@@ -908,20 +908,29 @@ impl AppState {
 
     /// Stops a running job (the machine stops with the drivers off); a job that is only ready is cancelled where it stands.
     pub fn cancel_job(&self, id: &str, by: &str) -> bool {
-        let running =
-            self.gcode_runs.locked().contains_key(id) || self.runs.locked().contains_key(id);
+        // a run that is over is not stopped: the thread that follows it may not have put it away yet, and it is the end that the job keeps
+        let running = self
+            .gcode_runs
+            .locked()
+            .get(id)
+            .is_some_and(|r| !r.state().finished())
+            || self.runs.locked().get(id).is_some_and(|r| !r.finished());
         if running {
             if let Some(job) = self.jobs.locked().get_mut(id) {
                 job.stopped_by = by.to_string();
             }
         }
         if let Some(run) = self.gcode_runs.locked().get(id) {
-            run.cancel();
-            return true;
+            if !run.state().finished() {
+                run.cancel();
+                return true;
+            }
         }
         if let Some(run) = self.runs.locked().get(id) {
-            run.cancel();
-            return true;
+            if !run.finished() {
+                run.cancel();
+                return true;
+            }
         }
         let mut jobs = self.jobs.locked();
         match jobs.get_mut(id) {
