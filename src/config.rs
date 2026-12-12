@@ -193,6 +193,8 @@ pub struct ServerConfig {
     pub login_ip_limit: u32,
     /// Accept the token of the session in the address (`?token=`) of the camera and of the websocket, as the first versions of the clients sent it. Off: only a ticket.
     pub url_token: bool,
+    /// Let a sign-in that asks for it keep its token in a cookie (HttpOnly, SameSite=Strict, `Secure` with TLS) that the browser sends by itself, so that Studio does not keep the token where a script can read it. A request with the cookie also needs the header `X-EH3D-Client` and, when it names an origin, the one of the server. The token in `Authorization` keeps working for every client. Off by default.
+    pub auth_remember_cookie: bool,
     /// While the server has no user yet, answer only the connections that come from this very computer (127.0.0.1): the first administrator is made from here. True always applies it. When
     /// the line is not in the file, it applies by itself as soon as the server can be reached from the network (`network_open`, or a `listen` that is not this computer); `local_until_setup = false`
     /// is the explicit way to turn it off there. See `local_until_setup_in_force`.
@@ -444,6 +446,7 @@ impl Default for ServerConfig {
             push_service_account_file: PathBuf::from("push-service-account.json"),
             login_ip_limit: 10,
             url_token: false,
+            auth_remember_cookie: false,
             local_until_setup: false,
             local_until_setup_set: false,
             exit_on_panic: true,
@@ -614,6 +617,7 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
                     }
                 }
             }
+            "auth_remember_cookie" => c.auth_remember_cookie = flag(&key, value).map_err(at)?,
             "login_ip_limit" => {
                 c.login_ip_limit = number(&key, value, 0, 1_000).map_err(at)? as u32
             }
@@ -1253,6 +1257,18 @@ mod tests {
         ] {
             assert!(parse(&format!("{bad}\n")).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_cookie_of_a_remembered_login_is_off_unless_asked_for() {
+        assert!(!parse("").unwrap().auth_remember_cookie);
+        assert!(!ServerConfig::default().auth_remember_cookie);
+        assert!(
+            parse("auth_remember_cookie = on\n")
+                .unwrap()
+                .auth_remember_cookie
+        );
+        assert!(parse("auth_remember_cookie = maybe\n").is_err());
     }
 
     #[test]

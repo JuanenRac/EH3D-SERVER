@@ -91,6 +91,7 @@ pub const FILE_ONLY: &[&str] = &[
     "mdns_name",
     "trust_forwarded_for",
     "local_until_setup",
+    "auth_remember_cookie",
     "tls_cert_file",
     "plain_http_private_only",
     "studio_csp",

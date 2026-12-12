@@ -73,7 +73,7 @@ async fn login(
     peer: Option<ConnectInfo<std::net::SocketAddr>>,
     headers: HeaderMap,
     ApiJson(b): ApiJson<AppLogin>,
-) -> ApiResult {
+) -> Result<(HeaderMap, Json<Value>), ApiError> {
     // the address of the socket: a header could be written by the one who is guessing (see `client_ip`)
     let ip = crate::api::client_ip(&s, peer, &headers);
     let shown_ip = ip.map(|a| a.to_string()).unwrap_or_default();
@@ -135,10 +135,24 @@ async fn login(
         ),
     }
     let (token, role, expires, id, app) = result?;
-    Ok(Json(json!({
+    // "remember me" in the cookie: only when the switch is on, the page asked for it and it is the page the server serves
+    let asks = headers
+        .get(crate::api::REMEMBER_HEADER)
+        .is_some_and(|v| v.as_bytes() == b"1");
+    let cookie = if asks && crate::api::cookie_allowed(&s.cfg, &headers) {
+        crate::api::session_cookie(&s.cfg, &token, expires)
+    } else {
+        None
+    };
+    let kept = cookie.is_some();
+    let mut answer = json!({
         "token": token, "name": name, "role": role, "app": app,
         "session_id": id, "expires_s": expires, "station": at_station,
-    })))
+    });
+    if kept {
+        answer["cookie"] = json!(true);
+    }
+    Ok((crate::api::cookie_headers(&s.cfg, cookie), Json(answer)))
 }
 
 /// The stations registered with the server (never their keys).
@@ -211,30 +225,53 @@ async fn delete_station(
     Ok(Json(json!({ "ok": true, "closed": closed })))
 }
 
-async fn logout(State(s): State<Shared>, Authed(who, token): Authed) -> ApiResult {
+async fn logout(
+    State(s): State<Shared>,
+    Authed(who, token): Authed,
+) -> Result<(HeaderMap, Json<Value>), ApiError> {
     let info = s.auth.locked().session_of(&token);
     s.auth.locked().logout(&token);
     let (app, id) = info.map(|i| (i.app, i.id)).unwrap_or_default();
     crate::api::note(&s, "logout", &who, &[("app", &app), ("session", &id)]);
-    Ok(Json(json!({ "ok": true })))
+    let headers = crate::api::cookie_headers(&s.cfg, crate::api::clearing_cookie(&s.cfg));
+    Ok((headers, Json(json!({ "ok": true }))))
 }
 
-async fn logout_all(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
+async fn logout_all(
+    State(s): State<Shared>,
+    Authed(who, _): Authed,
+) -> Result<(HeaderMap, Json<Value>), ApiError> {
     if who.is_token {
         return Err(person_only());
     }
     let closed = s.auth.locked().close_sessions_of(&who.name);
     crate::api::note(&s, "logout_all", &who, &[("closed", &closed.to_string())]);
-    Ok(Json(json!({ "closed": closed })))
+    let headers = crate::api::cookie_headers(&s.cfg, crate::api::clearing_cookie(&s.cfg));
+    Ok((headers, Json(json!({ "closed": closed }))))
 }
 
-async fn refresh(State(s): State<Shared>, Authed(who, token): Authed) -> ApiResult {
+async fn refresh(
+    State(s): State<Shared>,
+    headers: HeaderMap,
+    Authed(who, token): Authed,
+) -> Result<(HeaderMap, Json<Value>), ApiError> {
     if who.is_token {
         return Err(person_only());
     }
     let left = s.auth.locked().refresh(&token, now())?;
     crate::api::note(&s, "session_refresh", &who, &[]);
-    Ok(Json(json!({ "expires_s": left })))
+    // a login kept in the cookie keeps its cookie as long as the login now lasts
+    let kept = headers.get(header::AUTHORIZATION).is_none()
+        && crate::api::cookie_allowed(&s.cfg, &headers);
+    let line = if kept {
+        crate::api::session_cookie(&s.cfg, &token, left)
+    } else {
+        None
+    };
+    Ok((
+        crate::api::cookie_headers(&s.cfg, line),
+        Json(json!({ "expires_s": left })),
+    ))
 }
 
 fn info_json(info: &SessionInfo, current: bool) -> Value {

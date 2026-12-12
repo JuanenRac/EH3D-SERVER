@@ -1095,6 +1095,54 @@
       }
     },
     {
+      "key": "auth_remember_cookie",
+      "group": "login",
+      "type": "boolean",
+      "default": false,
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "security",
+      "label": {
+        "en": "Remember me in a cookie",
+        "es": "Recordarme en una cookie",
+        "de": "Angemeldet bleiben per Cookie",
+        "fr": "Rester connecté par cookie",
+        "it": "Ricordami in un cookie",
+        "ja": "ログイン保持をクッキーで行う",
+        "zh": "用 Cookie 记住登录",
+        "pt": "Lembrar-me num cookie"
+      },
+      "help": {
+        "en": "Keep the token of a remember-me sign-in in an HttpOnly cookie (SameSite=Strict, Secure with TLS) instead of the page's storage; needs the X-EH3D-Client header and the same origin. Off by default.",
+        "es": "Guarda el token de un acceso con recordarme en una cookie HttpOnly (SameSite=Strict, Secure con TLS) en vez del almacenamiento de la página; exige la cabecera X-EH3D-Client y el mismo origen. Apagado de serie.",
+        "de": "Hält das Token einer Anmeldung mit Merken in einem HttpOnly-Cookie (SameSite=Strict, Secure mit TLS) statt im Speicher der Seite; verlangt den Header X-EH3D-Client und denselben Ursprung. Standardmäßig aus.",
+        "fr": "Garde le jeton d'une connexion mémorisée dans un cookie HttpOnly (SameSite=Strict, Secure avec TLS) au lieu du stockage de la page ; exige l'en-tête X-EH3D-Client et la même origine. Désactivé par défaut.",
+        "it": "Conserva il token di un accesso con ricordami in un cookie HttpOnly (SameSite=Strict, Secure con TLS) invece dell'archivio della pagina; richiede l'intestazione X-EH3D-Client e la stessa origine. Spento di serie.",
+        "ja": "ログイン保持のトークンをページのストレージではなく HttpOnly クッキー (SameSite=Strict、TLS 時は Secure) に保存します。X-EH3D-Client ヘッダーと同一オリジンが必要です。既定はオフ。",
+        "zh": "将“记住我”登录的令牌保存在 HttpOnly Cookie（SameSite=Strict，启用 TLS 时带 Secure）中，而不是页面存储；需要 X-EH3D-Client 请求头和同源。默认关闭。",
+        "pt": "Guarda o token de um início de sessão com lembrar-me num cookie HttpOnly (SameSite=Strict, Secure com TLS) em vez do armazenamento da página; exige o cabeçalho X-EH3D-Client e a mesma origem. Desligado de origem."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts. A looser value weakens the protection of the server.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Un valor más laxo debilita la protección del servidor.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Ein lockererer Wert schwächt den Schutz des Servers.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Une valeur plus souple affaiblit la protection du serveur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Un valore meno rigido indebolisce la protezione del server.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。緩い値にするとサーバーの保護が弱まります。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。较宽松的值会削弱服务器的保护。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Um valor mais permissivo enfraquece a proteção do servidor."
+      }
+    },
+    {
       "key": "persist_sessions",
       "group": "login",
       "type": "boolean",

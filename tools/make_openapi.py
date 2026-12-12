@@ -1012,7 +1012,8 @@ SCHEMAS.update({
                             "station_key": s("The key of a registered station: the login is made at it, with the application it was registered as.")},
                            ["name", "password", "app"]),
     "AppLoginResponse": obj({"token": s(), "name": s(), "role": ref("Role"), "app": s(), "session_id": s("Shown in the list of sessions; the token never is."), "expires_s": I,
-                             "station": {"type": "boolean", "description": "True when the login was made at a registered station."}},
+                             "station": {"type": "boolean", "description": "True when the login was made at a registered station."},
+                             "cookie": {"type": "boolean", "description": "Present and true only when the answer also set the HttpOnly cookie of the login (`auth_remember_cookie`)."}},
                             ["token", "name", "role", "app", "session_id", "expires_s"]),
     "AuthClaims": obj({
         "name": s(), "role": ref("Role"), "is_token": B, "app": nullable(S), "session_id": nullable(S), "created": nullable(I), "last_seen": nullable(I),
@@ -1069,7 +1070,10 @@ SCHEMAS.update({
 op("POST", "/auth/login", "auth", "none", "Log in for an application", body="AppLoginRequest", ok=(200, "AppLoginResponse", "application/json"),
    errors=["bad_credentials", "throttled", "bad_app"],
    desc="Like `POST /login`, and the login says which application it is for. Wrong passwords block the name (`auth_max_failures`, `auth_lockout_s`) and the address (`login_ip_limit`); "
-        "a person has at most `auth_max_sessions` logins open (the oldest is closed). Every login, failure and refusal is in the audit, never the password or the token.",
+        "a person has at most `auth_max_sessions` logins open (the oldest is closed). Every login, failure and refusal is in the audit, never the password or the token. "
+        "With `auth_remember_cookie` on, a login that sends the headers `X-EH3D-Remember: 1` and `X-EH3D-Client` (and, when it sends an `Origin`, the one of the server) also gets the token in an HttpOnly, "
+        "SameSite=Strict cookie (`Secure` when the server has its own certificate) under `/api/`, and the answer says `cookie: true`; a request that has no `Authorization` header is then judged by that cookie "
+        "when it carries `X-EH3D-Client` and an `Origin` that, if present, is the server's. The token in `Authorization` keeps working and wins. Logging out takes the cookie away.",
    example={"name": "juan", "password": "a long password", "app": "studio"})
 op("POST", "/auth/logout", "auth", "any", "End the login")
 op("POST", "/auth/logout-all", "auth", "person", "End every login of the caller", ok=(200, "LoggedOutAll", "application/json"))

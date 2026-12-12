@@ -174,6 +174,8 @@ answer_needs_question = true
 login_ip_limit = 10
 # Accept the token of the session in the address of the camera and of the websocket (the first versions of the clients sent it there). Off by default: the clients ask for a ticket (POST /api/v1/tickets), good for one use within 30 seconds.
 url_token = false
+# Let Studio keep the token of a "remember me" sign-in in a cookie (HttpOnly, SameSite=Strict, only under /api/, Secure when the server has its own certificate) instead of in the page's storage. The cookie counts only when the request also carries the header X-EH3D-Client and, if it names an origin, the one of this server; the token in the Authorization header keeps working for the other clients. Off by default; changing it needs a restart.
+auth_remember_cookie = false
 # While the server has no user yet, answer only connections from this very computer (127.0.0.1), so that nobody else on the network can make the first administrator. Left out, it applies by itself as soon as the server can be reached from the network (network_open on, or a listen address that is not this computer); true applies it always and false turns it off on purpose. Once there is a user it makes no difference.
 # local_until_setup = true
 # The homing cycle ($H, on a machine that allows the $ lines) answers only when the machine has finished; give it more than the longest homing takes.
