@@ -805,6 +805,7 @@ SCHEMAS.update({
     "HoldRequest": obj({"confirm": B}, ["confirm"], description="The person confirmed apart that the machine may move."),
     "HoldTaken": obj({"hold": s(), "beat_ms": I, "max_s": I}, ["hold", "beat_ms", "max_s"]),
     "LaserInputs": obj({"enclosure_closed": B, "air_assist_on": B, "focused": B}, ["enclosure_closed", "air_assist_on", "focused"]),
+    "LaserAdjustRequest": obj({"power_pct": I, "speed_pct": I}, [], description="Whole percents of what the job was planned with, one of them or both; a value that is not asked stays as it is."),
     "ObjectsRequest": obj({"paths": arr({"type": "object", "additionalProperties": True, "description": "`layer`, `points` and `closed` as in a vector job, and optionally `id`, `name` and `part`."}),
                            "operations": arr({"type": "object", "additionalProperties": True, "description": "The operations of the vector job (`layer`, `mode`, `power_pct`, `speed`, `passes`)."}),
                            "artifact_text": s("The JSON of a vector job, instead of `paths` and `operations`.")}, [],
@@ -935,6 +936,14 @@ op("POST", "/work/machines/{id}/laser/objects/check", "work", "operator", "Check
    desc="Only for a machine of the `laser` plugin. The rules are those of the contract of the objects: never more power than the layer (or the machine), never less speed than the layer or more than the machine, never more passes than the machine allows, `skip` leaves an object out, and a layer must be one of the job. "
         "A rule that fails is `422 bad_objects` whose detail starts with its code (`PHOENIX-LASER-OBJ-...`) and names the object. The answer says `applied: false` and `forwarded: false`: this route only checks and sends nothing to a machine; a vector job that carries `overrides` applies them when it is prepared.",
    example={"overrides": [{"id": "logo", "power": 20, "passes": 2}], "on_excess": "reject"})
+op("POST", "/work/machines/{id}/laser/adjust", "work", "operator", "Change the power and the speed of a laser job that runs or is held, inside the limits", scope="jobs:start", body="LaserAdjustRequest",
+   errors=MACHINE_ERR + ["not_supported", "not_in_state", "laser_estop_latched", "laser_adjust_off", "laser_adjust_limit", "bad_plugin_request", "plugin_failed"], **MOP,
+   desc="Off unless `laser_live_adjust` is on in `server.cfg` (`409 laser_adjust_off`). `power_pct` and `speed_pct` are whole percents of what the job was planned with (from 10; 100 is as planned). The server decides: the power never goes over "
+        "`laser_live_adjust_power_max_pct` (100 by default, so it only lowers) nor over the power limit of the machine, and the speed never goes under `laser_live_adjust_speed_min_pct` (100 by default, so it only raises, because a slower head burns more) "
+        "nor over the feed limit of the machine; a value past them is `422 laser_adjust_limit` and the job is left as it was. Nothing is adjusted when no job runs or is held (`409 not_in_state`) and while the machine is latched. The simulated run goes on at the new speed; "
+        "on a real controller (`laser_grbl_jobs`) the change goes as the real-time overrides of GRBL, they go back to 100 at the start and at the end of every job, and when they cannot be sent the job stays as it was (`502 plugin_failed`). "
+        "The answer has the values in force, the ones before, where it was applied and the bounds. Simulator only; nothing was tried on a laser.",
+   example={"power_pct": 80})
 op("GET", "/work/machines/{id}/tools", "work", "viewer", "What a CAM worker has built in", scope="machines:view", errors=MACHINE_ERR + ["not_supported"], **MOP,
    desc="Only for a machine of the `cam` plugin: the kinds of job and what makes each one.")
 op("GET", "/work/machines/{id}/feeders", "work", "viewer", "The feeders of a pick-and-place machine", scope="machines:view", errors=MACHINE_ERR + ["not_supported"], **MOP,
@@ -1003,7 +1012,8 @@ SCHEMAS.update({
                             "station_key": s("The key of a registered station: the login is made at it, with the application it was registered as.")},
                            ["name", "password", "app"]),
     "AppLoginResponse": obj({"token": s(), "name": s(), "role": ref("Role"), "app": s(), "session_id": s("Shown in the list of sessions; the token never is."), "expires_s": I,
-                             "station": {"type": "boolean", "description": "True when the login was made at a registered station."}},
+                             "station": {"type": "boolean", "description": "True when the login was made at a registered station."},
+                             "cookie": {"type": "boolean", "description": "Present and true only when the answer also set the HttpOnly cookie of the login (`auth_remember_cookie`)."}},
                             ["token", "name", "role", "app", "session_id", "expires_s"]),
     "AuthClaims": obj({
         "name": s(), "role": ref("Role"), "is_token": B, "app": nullable(S), "session_id": nullable(S), "created": nullable(I), "last_seen": nullable(I),
@@ -1060,7 +1070,10 @@ SCHEMAS.update({
 op("POST", "/auth/login", "auth", "none", "Log in for an application", body="AppLoginRequest", ok=(200, "AppLoginResponse", "application/json"),
    errors=["bad_credentials", "throttled", "bad_app"],
    desc="Like `POST /login`, and the login says which application it is for. Wrong passwords block the name (`auth_max_failures`, `auth_lockout_s`) and the address (`login_ip_limit`); "
-        "a person has at most `auth_max_sessions` logins open (the oldest is closed). Every login, failure and refusal is in the audit, never the password or the token.",
+        "a person has at most `auth_max_sessions` logins open (the oldest is closed). Every login, failure and refusal is in the audit, never the password or the token. "
+        "With `auth_remember_cookie` on, a login that sends the headers `X-EH3D-Remember: 1` and `X-EH3D-Client` (and, when it sends an `Origin`, the one of the server) also gets the token in an HttpOnly, "
+        "SameSite=Strict cookie (`Secure` when the server has its own certificate) under `/api/`, and the answer says `cookie: true`; a request that has no `Authorization` header is then judged by that cookie "
+        "when it carries `X-EH3D-Client` and an `Origin` that, if present, is the server's. The token in `Authorization` keeps working and wins. Logging out takes the cookie away.",
    example={"name": "juan", "password": "a long password", "app": "studio"})
 op("POST", "/auth/logout", "auth", "any", "End the login")
 op("POST", "/auth/logout-all", "auth", "person", "End every login of the caller", ok=(200, "LoggedOutAll", "application/json"))

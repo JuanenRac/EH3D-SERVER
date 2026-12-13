@@ -169,7 +169,7 @@ pub struct Analysis {
     pub out_of_travel: Vec<usize>,
 }
 
-fn arc_extremes(
+pub(crate) fn arc_extremes(
     from: [f64; 3],
     to: [f64; 3],
     center: (f64, f64),
@@ -195,7 +195,7 @@ fn arc_extremes(
 }
 
 /// The center of an arc given by its radius `r` (the `R` word), as G-code reads it: a positive radius is the shorter arc.
-fn center_from_radius(
+pub(crate) fn center_from_radius(
     from: [f64; 3],
     to: [f64; 3],
     r: f64,

@@ -2747,6 +2747,61 @@ async fn a_stopped_drilling_job_goes_on_from_the_saved_request_and_the_holes_don
 }
 
 #[tokio::test]
+async fn a_stopped_job_goes_on_with_the_tools_that_were_off_and_with_no_others_unless_nothing_was_done(
+) {
+    use eh3d_server::jobs::JobState;
+    let s = server("resume-tools");
+    let boss = admin(&s).await;
+    demo_machine(&s, &boss, "m1").await;
+    let mut asked = drill_job();
+    asked["skip_tools"] = json!([2]);
+    let (_, job) = post(&s, &boss, "/api/v1/machines/m1/jobs", Some(asked)).await;
+    let first = job["id"].as_str().unwrap().to_string();
+    stop_job(&s, &first, JobState::Failed, 1, 0, 0);
+    let path = format!("/api/v1/jobs/{first}/resume-from");
+    // what was done is counted on the tools that were on: another list counts it on other holes
+    for other in [json!([1]), json!([]), json!([1, 2]), json!([3])] {
+        let (status, body) = post(&s, &boss, &path, Some(json!({"skip_tools": other}))).await;
+        assert_eq!(
+            (status, body["error"].as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some("bad_request")),
+            "{other}: {body}"
+        );
+        assert!(
+            body["detail"]
+                .as_str()
+                .unwrap()
+                .contains("tools that are off cannot change"),
+            "{body}"
+        );
+    }
+    // the same list is accepted
+    let (status, same) = post(&s, &boss, &path, Some(json!({"skip_tools": [2]}))).await;
+    assert_eq!(status, StatusCode::OK, "{same}");
+    let same_id = same["id"].as_str().unwrap().to_string();
+    let (_, kept) = get(&s, &boss, &format!("/api/v1/jobs/{same_id}/request")).await;
+    assert_eq!(kept["request"]["skip_tools"], json!([2]));
+    // nothing named: the tools that were off stay off
+    let (status, plain) = post(&s, &boss, &path, None).await;
+    assert_eq!(status, StatusCode::OK, "{plain}");
+    let plain_id = plain["id"].as_str().unwrap().to_string();
+    let (_, kept) = get(&s, &boss, &format!("/api/v1/jobs/{plain_id}/request")).await;
+    assert_eq!(kept["request"]["skip_tools"], json!([2]));
+    // a person who starts again from the first hole counts nothing done: the list may change
+    let (status, again) = post(
+        &s,
+        &boss,
+        &path,
+        Some(json!({"skip": 0, "skip_tools": [1]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    let again_id = again["id"].as_str().unwrap().to_string();
+    let (_, kept) = get(&s, &boss, &format!("/api/v1/jobs/{again_id}/request")).await;
+    assert_eq!(kept["request"]["skip_tools"], json!([1]));
+}
+
+#[tokio::test]
 async fn a_stopped_routing_job_goes_on_after_the_paths_it_finished_and_repeats_the_one_it_cut_short(
 ) {
     use eh3d_server::jobs::JobState;

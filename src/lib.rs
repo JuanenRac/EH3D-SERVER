@@ -54,6 +54,7 @@ pub mod inflate;
 pub mod inspect;
 pub mod jobs;
 pub mod laser;
+pub mod laser_bridges;
 pub mod laser_grbl;
 pub mod machines;
 pub mod marlin;

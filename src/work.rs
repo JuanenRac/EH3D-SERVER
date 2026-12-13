@@ -1201,8 +1201,20 @@ impl AppState {
                 return Err(WError::AuthorizationRequired.into());
             }
         }
-        if self.work.jobs.locked().active_on(&job.machine).is_some() {
-            return Err(WError::MachineBusy.into());
+        // the job that has the machine may have ended (or been stopped) since the book last looked: it is asked again before a person is told the machine is busy
+        let holder = self
+            .work
+            .jobs
+            .locked()
+            .active_on(&job.machine)
+            .map(|j| j.id.clone());
+        if let Some(holder) = holder {
+            if self
+                .work_refresh_one(&holder)
+                .is_some_and(|j| j.state.active())
+            {
+                return Err(WError::MachineBusy.into());
+            }
         }
         plugin.start(self, &job.machine, &job.native, &who.name)?;
         self.work_moved(
@@ -1260,7 +1272,21 @@ impl AppState {
                 )
             }
             WorkState::Running | WorkState::Paused => {
-                plugin.stop(self, &job.machine, &job.native, &who.name)?;
+                match plugin.stop(self, &job.machine, &job.native, &who.name) {
+                    Ok(()) => {}
+                    // the job ended by itself after the book last looked: it is the end that is told, not a state it was never in
+                    Err(PluginError::NotInState) => {
+                        let ended = self
+                            .work_refresh_one(id)
+                            .is_some_and(|j| j.state.finished());
+                        return Err(if ended {
+                            WError::NotCancellable.into()
+                        } else {
+                            PluginError::NotInState.into()
+                        });
+                    }
+                    Err(e) => return Err(e.into()),
+                }
                 self.work_moved(id, job.state, WorkState::Cancelled, &who.name, "stopped")
             }
             _ => Err(WError::NotCancellable.into()),

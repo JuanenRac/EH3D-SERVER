@@ -94,6 +94,14 @@ pub struct LaserConfig {
     pub focused: bool,
     pub latch_on_door_open: bool,
     pub m3_run_up: f64,
+    /// A vector job may ask for tabs and a perforation in its cut operations (`laser_vector_bridges` in `server.cfg`, off by default; the plugin sets it from the server, it is
+    /// not a setting of the machine).
+    pub vector_bridges: bool,
+    /// A job that runs or is held may be adjusted (`laser_live_adjust` in `server.cfg`, off by default; set by the plugin, not a setting of the machine), and the most power and the
+    /// least speed, in percent of the planned ones, the adjustment may ask for (`laser_live_adjust_power_max_pct`, `laser_live_adjust_speed_min_pct`).
+    pub live_adjust: bool,
+    pub live_power_max: f64,
+    pub live_speed_min: f64,
     pub sim_rate: f64,
     /// The inputs come from the readings the machine sends (`true`, the default) or from the settings of the simulator.
     pub interlock_live: bool,
@@ -191,6 +199,10 @@ impl Default for LaserConfig {
             focused: true,
             latch_on_door_open: true,
             m3_run_up: 2.0,
+            vector_bridges: false,
+            live_adjust: false,
+            live_power_max: 100.0,
+            live_speed_min: 100.0,
             sim_rate: 1.0,
             interlock_live: true,
             interlock_max_age_s: 2.0,
@@ -472,6 +484,8 @@ pub struct Analysis {
     pub length_mm: f64,
     pub cut_mm: f64,
     pub max_s_seen: f64,
+    /// The highest feed the program asks, in mm/min (0 when it asks none).
+    pub max_feed_seen: f64,
     pub clamped: usize,
     pub beam_off_added: bool,
     /// The box of the moves with the beam on: `(min_x, min_y, max_x, max_y)`.
@@ -736,6 +750,7 @@ pub fn analyze(
     let mut lines: Vec<String> = Vec::new();
     let mut steps: Vec<Step> = Vec::new();
     let (mut max_seen, mut clamped) = (0.0f64, 0usize);
+    let mut max_feed_seen = 0.0f64;
     // the line where the program ends (M2, M30)
     let mut ended: Option<usize> = None;
     for (index, line) in raw.iter().enumerate() {
@@ -882,6 +897,7 @@ pub fn analyze(
                 );
             }
             rd.feed = mm;
+            max_feed_seen = max_feed_seen.max(mm);
         }
         let mut power_word = None;
         if let Some(sv) = asv {
@@ -1013,6 +1029,7 @@ pub fn analyze(
         length_mm: rd.length,
         cut_mm: rd.cut,
         max_s_seen: max_seen,
+        max_feed_seen,
         clamped,
         beam_off_added,
         cut_box: rd.cut_box,
@@ -1056,12 +1073,23 @@ fn asks(value: &Value) -> bool {
 }
 
 fn not_applied(name: &str) -> LaserError {
+    let hint = if crate::laser_bridges::MEMBERS.contains(&name) {
+        " (tabs and a perforation in a cut operation are taken when laser_vector_bridges is on in server.cfg)"
+    } else {
+        ""
+    };
     LaserError {
         code: "bad_operation",
         detail: format!(
-            "`{name}` is not applied by the server to a vector job: write the program with it and send it as a gcode job"
+            "`{name}` is not applied by the server to a vector job: write the program with it and send it as a gcode job{hint}"
         ),
     }
+}
+
+/// Whether an operation may carry the member: the ones the server applies and, with `laser_vector_bridges` on, the tabs and the perforation of a cut.
+fn operation_takes(name: &str, cfg: &LaserConfig) -> bool {
+    OPERATION_MEMBERS.contains(&name)
+        || (cfg.vector_bridges && crate::laser_bridges::MEMBERS.contains(&name))
 }
 
 /// Refuses the request, a path or an operation that asks for something that would be left out in silence.
@@ -1069,9 +1097,21 @@ fn nothing_left_out(
     levels: &[&Value],
     paths: &[Value],
     operations: &[Value],
+    cfg: &LaserConfig,
 ) -> Result<(), LaserError> {
-    for object in levels.iter().copied().chain(paths).chain(operations) {
+    for object in levels.iter().copied().chain(paths) {
         for name in NOT_APPLIED {
+            if object.get(name).is_some_and(asks) {
+                return Err(not_applied(name));
+            }
+        }
+    }
+    // an operation may ask for what the server applies; the rest of the list is refused, and `perf_gap_mm` with it when the bridges are off
+    for object in operations {
+        for name in NOT_APPLIED {
+            if operation_takes(name, cfg) {
+                continue;
+            }
             if object.get(name).is_some_and(asks) {
                 return Err(not_applied(name));
             }
@@ -1085,7 +1125,7 @@ fn nothing_left_out(
     }
     for operation in operations.iter().filter_map(Value::as_object) {
         for (name, value) in operation {
-            if !OPERATION_MEMBERS.contains(&name.as_str()) && asks(value) {
+            if !operation_takes(name, cfg) && asks(value) {
                 return Err(not_applied(name));
             }
         }
@@ -1280,11 +1320,62 @@ fn cfg_inside(cfg: &LaserConfig, point: (f64, f64)) -> bool {
 /// `overrides` (with `on_excess`, `max_overrides` and `digest`) change the settings of single objects (`src/objects.rs`): an object is never given more power or less
 /// speed than the operation that works it, whatever its override says.
 pub fn vector_program(request: &Value, cfg: &LaserConfig) -> Result<String, LaserError> {
-    vector_job(request, cfg).map(|(text, _)| text)
+    vector_job(request, cfg).map(|made| made.text)
 }
 
-/// [`vector_program`], and what was done with the settings of single objects when the request had them.
-fn vector_job(request: &Value, cfg: &LaserConfig) -> Result<(String, Option<Value>), LaserError> {
+/// What a vector job made: the program, what was done with the settings of single objects when the request had them, and what was done with the tabs and the perforation
+/// when an operation asked for them.
+struct Made {
+    text: String,
+    objects: Option<Value>,
+    bridges: Option<Value>,
+}
+
+/// How many paths the tabs and the perforation of a vector job were applied to, and in how many pieces.
+#[derive(Default)]
+struct BridgeCount {
+    asked: bool,
+    paths: usize,
+    whole: usize,
+    pieces: usize,
+}
+
+/// One burnt part of a path, as the lines of the program: dynamic power (`M4`) or constant power (`M3`) with its run-up.
+fn burn_piece(
+    text: &mut String,
+    pts: &[(f64, f64)],
+    closed: bool,
+    constant: bool,
+    pct: f64,
+    speed: f64,
+    cfg: &LaserConfig,
+) -> Result<(), LaserError> {
+    if constant {
+        let power = cfg.max_s * pct / 100.0;
+        return constant_pass(text, pts, closed, power, speed, cfg);
+    }
+    text.push_str(&format!(
+        "G0 X{} Y{}\nM4 S{}\n",
+        num(pts[0].0),
+        num(pts[0].1),
+        num(cfg.max_s * pct / 100.0)
+    ));
+    for (i, (x, y)) in pts.iter().enumerate().skip(1) {
+        if i == 1 {
+            text.push_str(&format!("G1 X{} Y{} F{}\n", num(*x), num(*y), num(speed)));
+        } else {
+            text.push_str(&format!("G1 X{} Y{}\n", num(*x), num(*y)));
+        }
+    }
+    if closed {
+        text.push_str(&format!("G1 X{} Y{}\n", num(pts[0].0), num(pts[0].1)));
+    }
+    text.push_str("M5\n");
+    Ok(())
+}
+
+/// [`vector_program`], and what was done with the settings of single objects and with the bridges when the request had them.
+fn vector_job(request: &Value, cfg: &LaserConfig) -> Result<Made, LaserError> {
     let wrong = |code: &'static str, why: &str| LaserError {
         code,
         detail: why.to_string(),
@@ -1337,8 +1428,9 @@ fn vector_job(request: &Value, cfg: &LaserConfig) -> Result<(String, Option<Valu
         Some(_) => return Err(wrong("bad_operation", "laser_mode is `m4` or `m3`")),
     };
     let levels: Vec<&Value> = std::iter::once(request).chain(in_artifact).collect();
-    nothing_left_out(&levels, paths, operations)?;
+    nothing_left_out(&levels, paths, operations, cfg)?;
     let objects = per_object(&levels, paths, operations, cfg)?;
+    let mut counted = BridgeCount::default();
     let of = |place: usize| {
         objects
             .as_ref()
@@ -1381,6 +1473,12 @@ fn vector_job(request: &Value, cfg: &LaserConfig) -> Result<(String, Option<Valu
                 .ok_or_else(|| wrong("bad_operation", "passes is a whole number from 1 to 100"))?
                 as usize,
         };
+        // the tabs or the perforation of a cut (refused above while `laser_vector_bridges` is off)
+        let bridges = crate::laser_bridges::Spec::of(
+            op,
+            op.get("mode").and_then(Value::as_str) == Some("cut"),
+        )?;
+        counted.asked |= bridges.is_some();
         let mut used = 0usize;
         let wanted = layer.trim().to_lowercase();
         for (place, path) in paths.iter().enumerate() {
@@ -1423,7 +1521,21 @@ fn vector_job(request: &Value, cfg: &LaserConfig) -> Result<(String, Option<Valu
             let passes = change
                 .and_then(|c| c.passes)
                 .map_or(passes, |n| n.min(100) as usize);
-            points += pts.len() * passes;
+            // the parts of the path that are burnt: the whole path, or the pieces the tabs or the perforation leave (a tab asked of an open path is cut whole)
+            let parts: Vec<(Vec<(f64, f64)>, bool)> = match &bridges {
+                Some(spec) if spec.takes(closed) => {
+                    let pieces = crate::laser_bridges::split(&pts, closed, spec)?;
+                    counted.paths += 1;
+                    counted.pieces += pieces.len();
+                    pieces.into_iter().map(|p| (p.points, p.closed)).collect()
+                }
+                Some(_) => {
+                    counted.whole += 1;
+                    vec![(pts, closed)]
+                }
+                None => vec![(pts, closed)],
+            };
+            points += parts.iter().map(|(p, _)| p.len()).sum::<usize>() * passes;
             if points > MAX_POINTS {
                 return Err(wrong(
                     "too_big",
@@ -1431,28 +1543,9 @@ fn vector_job(request: &Value, cfg: &LaserConfig) -> Result<(String, Option<Valu
                 ));
             }
             for _ in 0..passes {
-                if constant {
-                    let power = cfg.max_s * pct / 100.0;
-                    constant_pass(&mut text, &pts, closed, power, speed, cfg)?;
-                    continue;
+                for (piece, piece_closed) in &parts {
+                    burn_piece(&mut text, piece, *piece_closed, constant, pct, speed, cfg)?;
                 }
-                text.push_str(&format!(
-                    "G0 X{} Y{}\nM4 S{}\n",
-                    num(pts[0].0),
-                    num(pts[0].1),
-                    num(cfg.max_s * pct / 100.0)
-                ));
-                for (i, (x, y)) in pts.iter().enumerate().skip(1) {
-                    if i == 1 {
-                        text.push_str(&format!("G1 X{} Y{} F{}\n", num(*x), num(*y), num(speed)));
-                    } else {
-                        text.push_str(&format!("G1 X{} Y{}\n", num(*x), num(*y)));
-                    }
-                }
-                if closed {
-                    text.push_str(&format!("G1 X{} Y{}\n", num(pts[0].0), num(pts[0].1)));
-                }
-                text.push_str("M5\n");
             }
         }
         // a layer whose objects were all moved away has nothing to do, which is not a mistake
@@ -1467,8 +1560,19 @@ fn vector_job(request: &Value, cfg: &LaserConfig) -> Result<(String, Option<Valu
             ));
         }
     }
+    let bridges = counted.asked.then(|| {
+        serde_json::json!({
+            "paths": counted.paths,
+            "whole_paths": counted.whole,
+            "pieces": counted.pieces,
+        })
+    });
     let Some(objects) = objects else {
-        return Ok((text, None));
+        return Ok(Made {
+            text,
+            objects: None,
+            bridges,
+        });
     };
     // an override that no operation took up would be left out in silence
     if objects
@@ -1493,7 +1597,11 @@ fn vector_job(request: &Value, cfg: &LaserConfig) -> Result<(String, Option<Valu
         "skipped": objects.skipped,
         "notes": objects.notes,
     });
-    Ok((text, Some(applied)))
+    Ok(Made {
+        text,
+        objects: Some(applied),
+        bridges,
+    })
 }
 
 // ---- the machines and their jobs -----------------------------------------------------------------------------------------------------
@@ -1523,11 +1631,21 @@ struct LaserJob {
     /// The job went to the real controller of the machine (`laser_grbl_jobs`): its progress is the lines the controller answered, not the clock.
     real: bool,
     real_done: usize,
+    /// The highest `S` and the highest feed (mm/min) of the program as it was checked: what a live adjustment is measured against.
+    planned_max_s: f64,
+    planned_max_f: f64,
+    /// What a live adjustment set, in percent of the planned power and speed (100 and 100 as planned).
+    power_pct: f64,
+    speed_pct: f64,
+    /// The seconds of work done before the last change of speed (the simulated run goes on from there at the new speed).
+    work_base: f64,
+    /// The overrides of a real controller were moved away from 100: they go back to 100 when the job ends.
+    reset_due: bool,
 }
 
 impl LaserJob {
     fn work_s(&self) -> f64 {
-        self.clock.work_s(self.rate)
+        self.work_base + self.clock.work_s(self.rate * self.speed_pct / 100.0)
     }
 
     fn done(&self) -> usize {
@@ -1538,6 +1656,125 @@ impl LaserJob {
             _ => finished_items(&self.cumulative, self.work_s()),
         }
     }
+}
+
+/// The least percent a live adjustment may ask for, and the most (the real-time overrides of GRBL go from 10 to 200 percent).
+pub const ADJUST_FLOOR_PCT: f64 = 10.0;
+pub const ADJUST_CEIL_PCT: f64 = 200.0;
+
+/// Where a live adjustment may go, in percent of the planned power and speed of the job.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AdjustBounds {
+    pub power_min: f64,
+    pub power_max: f64,
+    pub speed_min: f64,
+    pub speed_max: f64,
+}
+
+impl AdjustBounds {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "power_pct": {"min": self.power_min, "max": self.power_max},
+            "speed_pct": {"min": self.speed_min, "max": self.speed_max},
+        })
+    }
+}
+
+/// The bounds of a live adjustment of a job whose program asks `planned_max_s` of power and `planned_max_f` mm/min of feed at the most. The power never goes over what the
+/// server allows (`live_power_max`, 100 by default: it only lowers) nor over the power limit of the machine, whatever the job planned; the speed never goes under what the server
+/// allows (`live_speed_min`, 100 by default: it only raises, because a slower head burns more) nor over the feed limit of the machine.
+pub fn adjust_bounds(cfg: &LaserConfig, planned_max_s: f64, planned_max_f: f64) -> AdjustBounds {
+    let by_power = if planned_max_s > 0.0 {
+        cfg.limit_s() / planned_max_s * 100.0
+    } else {
+        100.0
+    };
+    let by_feed = if planned_max_f > 0.0 {
+        cfg.max_feed / planned_max_f * 100.0
+    } else {
+        100.0
+    };
+    let whole = |v: f64| (v + 1e-6).floor();
+    AdjustBounds {
+        power_min: ADJUST_FLOOR_PCT,
+        power_max: whole(cfg.live_power_max.min(by_power).min(ADJUST_CEIL_PCT))
+            .max(ADJUST_FLOOR_PCT),
+        speed_min: cfg.live_speed_min.clamp(ADJUST_FLOOR_PCT, 100.0),
+        speed_max: whole(by_feed.min(ADJUST_CEIL_PCT)).max(ADJUST_FLOOR_PCT),
+    }
+}
+
+/// Reads `{"power_pct": n, "speed_pct": n}`: whole percents of what the job was planned with, one of them or both, and nothing else.
+fn read_adjust(body: &Value) -> PluginResult<(Option<f64>, Option<f64>)> {
+    let map = body.as_object().ok_or_else(|| {
+        PluginError::Bad(
+            "the body is {\"power_pct\", \"speed_pct\"}: percent of what the job was planned with"
+                .into(),
+        )
+    })?;
+    if let Some(other) = map
+        .keys()
+        .find(|k| !matches!(k.as_str(), "power_pct" | "speed_pct"))
+    {
+        return Err(PluginError::Bad(format!(
+            "{other} is not part of an adjustment: it has power_pct and speed_pct"
+        )));
+    }
+    let get = |key: &str| -> PluginResult<Option<f64>> {
+        match map.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(v) => v
+                .as_f64()
+                .filter(|n| n.is_finite() && n.fract() == 0.0)
+                .map(Some)
+                .ok_or_else(|| {
+                    PluginError::Bad(format!(
+                        "{key} is a whole number of percent of what the job was planned with"
+                    ))
+                }),
+        }
+    };
+    let (power, speed) = (get("power_pct")?, get("speed_pct")?);
+    if power.is_none() && speed.is_none() {
+        return Err(PluginError::Bad(
+            "an adjustment has power_pct, speed_pct or both".into(),
+        ));
+    }
+    Ok((power, speed))
+}
+
+/// What a live adjustment did.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Adjusted {
+    pub job: String,
+    pub power_pct: f64,
+    pub speed_pct: f64,
+    /// What they were before.
+    pub from_power_pct: f64,
+    pub from_speed_pct: f64,
+    /// The job is on a real controller: the change has to go to it as real-time overrides.
+    pub real: bool,
+    pub bounds: AdjustBounds,
+}
+
+fn adjust_off() -> PluginError {
+    PluginError::Coded(
+        "laser_adjust_off",
+        "the adjustment of a job that runs is off: set laser_live_adjust = true in server.cfg"
+            .into(),
+    )
+}
+
+/// `kind` is `most` or `least`: the bound of the adjustment that the asked value is past.
+fn adjust_limit(what: &str, asked: f64, kind: &str, bound: f64) -> PluginError {
+    PluginError::Coded(
+        "laser_adjust_limit",
+        format!(
+            "{what} of {} percent is not allowed: the {kind} for this job is {} percent of what it was planned with (the limits of the server and of the machine)",
+            num(asked),
+            num(bound)
+        ),
+    )
 }
 
 /// The laser machines of the server: their jobs and what each one is now.
@@ -1670,6 +1907,7 @@ impl LaserEngine {
         }
         cfg.guard(kind != "test_fire")?;
         let mut objects: Option<Value> = None;
+        let mut bridges: Option<Value> = None;
         let (kind_name, analysis): (&'static str, Analysis) =
             match kind {
                 "gcode" => {
@@ -1721,9 +1959,10 @@ impl LaserEngine {
                     ("test_fire", made)
                 }
                 "vector" => {
-                    let (program, applied) = vector_job(request, cfg)?;
-                    objects = applied;
-                    ("vector", analyze(&program, &limits, start, 100.0)?)
+                    let made = vector_job(request, cfg)?;
+                    objects = made.objects;
+                    bridges = made.bridges;
+                    ("vector", analyze(&made.text, &limits, start, 100.0)?)
                 }
                 "rearm" => {
                     return Err(PluginError::Bad(
@@ -1739,6 +1978,9 @@ impl LaserEngine {
         let mut view = view_of(kind_name, &analysis, &limits);
         if let Some(applied) = objects {
             view["objects"] = applied;
+        }
+        if let Some(done) = bridges {
+            view["bridges"] = done;
         }
         let cumulative: Vec<f64> = analysis.steps.iter().map(|s| s.t).collect();
         self.jobs.locked().insert(
@@ -1756,6 +1998,12 @@ impl LaserEngine {
                 lines: analysis.lines,
                 real: false,
                 real_done: 0,
+                planned_max_s: analysis.max_s_seen,
+                planned_max_f: analysis.max_feed_seen,
+                power_pct: 100.0,
+                speed_pct: 100.0,
+                work_base: 0.0,
+                reset_due: false,
             },
         );
         Ok(Prepared { native_id, view })
@@ -1896,6 +2144,114 @@ impl LaserEngine {
         true
     }
 
+    /// Changes the power and the speed of the job that runs or is held on the machine, in whole percents of what the job was planned with. It is refused while the server does
+    /// not allow it (`laser_adjust_off`), while the machine is latched, when no job runs or is held (`not_in_state`) and when a value is past what the server allows or past
+    /// what the machine can take (`laser_adjust_limit`, see [`adjust_bounds`]). A value that is not asked stays as it is. The simulated run goes on at the new speed from where
+    /// it was; a job on a real controller has the change sent to it by the plugin as real-time overrides.
+    pub fn adjust(&self, machine: &str, cfg: &LaserConfig, body: &Value) -> PluginResult<Adjusted> {
+        if !cfg.live_adjust {
+            return Err(adjust_off());
+        }
+        if self.latched(machine) {
+            return Err(estop_latched());
+        }
+        let (want_power, want_speed) = read_adjust(body)?;
+        let mut jobs = self.jobs.locked();
+        let Some((id, job)) = jobs
+            .iter_mut()
+            .find(|(_, j)| j.machine == machine && j.state.active())
+        else {
+            return Err(PluginError::NotInState);
+        };
+        let id = id.clone();
+        let bounds = adjust_bounds(cfg, job.planned_max_s, job.planned_max_f);
+        for (what, asked) in [("power_pct", want_power), ("speed_pct", want_speed)] {
+            if asked.is_some_and(|v| v < ADJUST_FLOOR_PCT) {
+                return Err(PluginError::Bad(format!(
+                    "{what} is from {} percent: to stop a job use the pause or the emergency stop",
+                    num(ADJUST_FLOOR_PCT)
+                )));
+            }
+        }
+        let power = want_power.unwrap_or(job.power_pct);
+        let speed = want_speed.unwrap_or(job.speed_pct);
+        if want_power.is_some() && power > bounds.power_max {
+            return Err(adjust_limit("power_pct", power, "most", bounds.power_max));
+        }
+        if want_speed.is_some() && speed > bounds.speed_max {
+            return Err(adjust_limit("speed_pct", speed, "most", bounds.speed_max));
+        }
+        if want_speed.is_some() && speed < bounds.speed_min {
+            return Err(adjust_limit("speed_pct", speed, "least", bounds.speed_min));
+        }
+        let (from_power_pct, from_speed_pct) = (job.power_pct, job.speed_pct);
+        if !job.real && (speed - job.speed_pct).abs() > 1e-9 {
+            // the work done so far is kept and the rest goes at the new speed
+            let running = job.clock.running();
+            job.work_base = job.work_s();
+            job.clock = SimClock::new();
+            if running {
+                job.clock.run();
+            }
+        }
+        job.power_pct = power;
+        job.speed_pct = speed;
+        if job.real && ((power - 100.0).abs() > 1e-9 || (speed - 100.0).abs() > 1e-9) {
+            job.reset_due = true;
+        }
+        Ok(Adjusted {
+            job: id,
+            power_pct: power,
+            speed_pct: speed,
+            from_power_pct,
+            from_speed_pct,
+            real: job.real,
+            bounds,
+        })
+    }
+
+    /// Puts a job back where its adjustment was (the change could not be sent to the real controller, so the job is as it was).
+    pub fn restore_adjust(&self, native_id: &str, power_pct: f64, speed_pct: f64) {
+        if let Some(job) = self.jobs.locked().get_mut(native_id) {
+            job.power_pct = power_pct;
+            job.speed_pct = speed_pct;
+        }
+    }
+
+    /// Whether the overrides of the real controller have to go back to 100 percent now: the job ended and had moved them. Said once.
+    pub fn take_override_reset(&self, native_id: &str) -> bool {
+        let mut jobs = self.jobs.locked();
+        match jobs.get_mut(native_id) {
+            Some(job) if job.reset_due && job.state.finished() => {
+                job.reset_due = false;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// What a live adjustment may be for the machine now, for the detail of the machine: whether it is on and the bounds of the job that runs or is held.
+    pub fn adjust_view(&self, machine: &str, cfg: &LaserConfig) -> Value {
+        let jobs = self.jobs.locked();
+        let active = jobs
+            .iter()
+            .find(|(_, j)| j.machine == machine && j.state.active());
+        let (job, now, bounds) = match active {
+            Some((id, j)) => (
+                Some(id.clone()),
+                json!({"power_pct": j.power_pct, "speed_pct": j.speed_pct}),
+                Some(adjust_bounds(cfg, j.planned_max_s, j.planned_max_f)),
+            ),
+            None => (None, Value::Null, None),
+        };
+        json!({
+            "enabled": cfg.live_adjust,
+            "job": job,
+            "now": now,
+            "bounds": bounds.map(|b| b.to_json()),
+        })
+    }
+
     /// An administrator looked at the machine: the latch of the emergency stop is released.
     pub fn release(&self, machine: &str) -> Value {
         let mut now = self.now.locked();
@@ -1974,7 +2330,8 @@ impl LaserEngine {
             if let Some(step) = done.checked_sub(1).and_then(|i| job.steps.get(i)) {
                 rt.x = step.x;
                 rt.y = step.y;
-                rt.s = step.s;
+                // the power a live adjustment set is the one the head shows (never above the planned one unless the server allowed it, and never above the limit)
+                rt.s = step.s * job.power_pct / 100.0;
                 rt.beam = step.beam && job.state == WorkState::Running;
             }
             if job.state == WorkState::Done {
@@ -2821,6 +3178,422 @@ mod tests {
             vector_program(&none, &cfg).unwrap(),
             vector_program(&plain, &cfg).unwrap()
         );
+    }
+
+    /// The machine of the tests of the bridges: they are on.
+    fn bridging() -> LaserConfig {
+        LaserConfig {
+            vector_bridges: true,
+            ..engine_cfg()
+        }
+    }
+
+    /// A vector request with one closed square of `side` mm from (10, 10), cut at 10 % and 600 mm/min with what `extra` adds to its operation.
+    fn square_cut(side: f64, mode: &str, extra: Value) -> Value {
+        let (a, b) = (10.0, 10.0 + side);
+        let mut op = json!({"layer": "a", "mode": "cut", "power_pct": 10, "speed": 600});
+        for (key, value) in extra.as_object().unwrap() {
+            op[key.as_str()] = value.clone();
+        }
+        json!({
+            "kind": "vector",
+            "laser_mode": mode,
+            "paths": [{"layer": "a", "points": [[a, a], [b, a], [b, b], [a, b]], "closed": true}],
+            "operations": [op],
+        })
+    }
+
+    #[test]
+    fn tabs_and_a_perforation_are_taken_only_when_the_server_allows_them() {
+        let off = engine_cfg();
+        for extra in [
+            json!({"tabs": 2}),
+            json!({"tabs": 2, "tab_width_mm": 3}),
+            json!({"perf_cut_mm": 2, "perf_gap_mm": 2}),
+            json!({"perf_gap_mm": 2}),
+        ] {
+            let e = vector_program(&square_cut(40.0, "m4", extra.clone()), &off).unwrap_err();
+            assert_eq!(e.code, "bad_operation", "{extra}");
+            assert!(e.detail.contains("laser_vector_bridges"), "{}", e.detail);
+        }
+        // with them on, the same request is a program with its places left whole
+        let on = bridging();
+        let whole = vector_program(&square_cut(40.0, "m4", json!({})), &on).unwrap();
+        assert_eq!(whole.matches("M4 S100\n").count(), 1);
+        let tabbed = vector_program(
+            &square_cut(40.0, "m4", json!({"tabs": 2, "tab_width_mm": 4})),
+            &on,
+        )
+        .unwrap();
+        assert_eq!(tabbed.matches("M4 S100\n").count(), 2, "{tabbed}");
+        assert_eq!(tabbed.matches("M5\n").count(), 2);
+        // the program is read like any other and burns the perimeter less the tabs: 160 - 2 * 4
+        let read = analyze(&tabbed, &Limits::of(&on), (0.0, 0.0), 100.0).unwrap();
+        assert!((read.cut_mm - 152.0).abs() < 1e-6, "{}", read.cut_mm);
+        // the names that were never taken are still refused
+        for name in [
+            "tab_width",
+            "bridges",
+            "bridge_mm",
+            "perf_cut",
+            "perforation",
+        ] {
+            let mut r = square_cut(40.0, "m4", json!({}));
+            r["operations"][0][name] = json!(1);
+            let e = vector_program(&r, &on).unwrap_err();
+            assert_eq!(e.code, "bad_operation", "{name}");
+            assert!(e.detail.contains(name), "{}", e.detail);
+        }
+        // and they stay refused on the request and on a path
+        let mut at_request = square_cut(40.0, "m4", json!({}));
+        at_request["tabs"] = json!(2);
+        assert!(vector_program(&at_request, &on).is_err());
+        let mut at_path = square_cut(40.0, "m4", json!({}));
+        at_path["paths"][0]["tabs"] = json!(2);
+        assert!(vector_program(&at_path, &on).is_err());
+    }
+
+    #[test]
+    fn a_perforation_cuts_dashes_in_constant_power_with_the_laser_off_between_them() {
+        let on = bridging();
+        let request = square_cut(40.0, "m3", json!({"perf_cut_mm": 4, "perf_gap_mm": 6}));
+        let program = vector_program(&request, &on).unwrap();
+        // 160 mm of ring in periods of 10 mm: 16 dashes, each with its run-up and run-out with the laser off
+        assert_eq!(program.matches("M3 S0\n").count(), 16, "{program}");
+        let read = analyze(&program, &Limits::of(&on), (0.0, 0.0), 100.0).unwrap();
+        assert!((read.cut_mm - 64.0).abs() < 1e-6, "{}", read.cut_mm);
+        // two passes burn each dash twice
+        let mut twice = request.clone();
+        twice["operations"][0]["passes"] = json!(2);
+        assert_eq!(
+            vector_program(&twice, &on)
+                .unwrap()
+                .matches("M3 S0\n")
+                .count(),
+            32
+        );
+    }
+
+    #[test]
+    fn what_a_bridge_cannot_do_is_refused_and_an_open_path_with_tabs_is_cut_whole() {
+        let on = bridging();
+        // on an engraving, with both, too short, a tab without its width
+        let mut engrave = square_cut(40.0, "m4", json!({"tabs": 2}));
+        engrave["operations"][0]["mode"] = json!("engrave");
+        let mut both = square_cut(
+            40.0,
+            "m4",
+            json!({"tabs": 2, "perf_cut_mm": 2, "perf_gap_mm": 2}),
+        );
+        both["laser_mode"] = json!("m4");
+        for bad in [
+            engrave,
+            both,
+            square_cut(2.0, "m4", json!({"tabs": 3, "tab_width_mm": 2})),
+            square_cut(40.0, "m4", json!({"tabs": 2, "tab_width_mm": 0})),
+            square_cut(40.0, "m4", json!({"perf_cut_mm": 2})),
+            square_cut(1.0, "m4", json!({"perf_cut_mm": 5, "perf_gap_mm": 5})),
+        ] {
+            let e = vector_program(&bad, &on).unwrap_err();
+            assert_eq!(e.code, "bad_operation", "{bad}: {}", e.detail);
+        }
+        // an open path is cut whole by tabs and counted in the view
+        let e = LaserEngine::default();
+        let mut open = one_cut(json!([[10, 10], [60, 10], [60, 40]]), false, "m4");
+        open["operations"][0]["tabs"] = json!(2);
+        let p = e.prepare("l1", &on, &open).unwrap();
+        assert_eq!(p.view["bridges"]["whole_paths"], 1);
+        assert_eq!(p.view["bridges"]["paths"], 0);
+        assert!((p.view["cut_mm"].as_f64().unwrap() - 80.0).abs() < 1e-6);
+        // a closed one is counted by its pieces; a job with no bridge has no `bridges` in its view
+        let tabbed = e
+            .prepare(
+                "l1",
+                &on,
+                &square_cut(40.0, "m4", json!({"tabs": 3, "tab_width_mm": 2})),
+            )
+            .unwrap();
+        assert_eq!(tabbed.view["bridges"]["pieces"], 3);
+        assert_eq!(tabbed.view["bridges"]["paths"], 1);
+        let plain = e
+            .prepare(
+                "l1",
+                &on,
+                &one_cut(json!([[10, 10], [20, 10]]), false, "m4"),
+            )
+            .unwrap();
+        assert!(plain.view.get("bridges").is_none());
+    }
+
+    #[test]
+    fn the_bridges_go_through_the_same_limits_as_every_program() {
+        // a bridge never lifts a limit: the power is the one of the operation, held to the limit of the machine, and a piece is held to the bed
+        let on = bridging();
+        let mut loud = square_cut(40.0, "m4", json!({"tabs": 2, "tab_width_mm": 4}));
+        loud["operations"][0]["power_pct"] = json!(50);
+        let e = LaserEngine::default()
+            .prepare("l1", &on, &loud)
+            .err()
+            .unwrap();
+        assert!(
+            matches!(e, PluginError::Coded("laser_power_limit", _)),
+            "{e:?}"
+        );
+        let mut off_bed = square_cut(40.0, "m4", json!({"perf_cut_mm": 2, "perf_gap_mm": 2}));
+        off_bed["paths"][0]["points"][1] = json!([500, 10]);
+        let e = LaserEngine::default()
+            .prepare("l1", &on, &off_bed)
+            .err()
+            .unwrap();
+        assert!(
+            matches!(e, PluginError::Coded("outside_course", _)),
+            "{e:?}"
+        );
+    }
+
+    #[test]
+    fn the_overrides_of_one_object_are_never_over_what_its_operation_has_and_bridges_do_not_change_that(
+    ) {
+        let on = bridging();
+        let mut r = square_cut(40.0, "m4", json!({"tabs": 2, "tab_width_mm": 4}));
+        r["paths"][0]["id"] = json!("logo");
+        // more power than the operation (10 %) is refused, and less power is taken down to the object
+        r["overrides"] = json!([{"id": "logo", "power": 30}]);
+        assert_eq!(vector_program(&r, &on).unwrap_err().code, "bad_objects");
+        r["overrides"] = json!([{"id": "logo", "power": 5, "speed": 900, "passes": 2}]);
+        let program = vector_program(&r, &on).unwrap();
+        assert!(
+            program.contains("M4 S50\n") && !program.contains("M4 S100\n"),
+            "{program}"
+        );
+        assert!(program.contains(" F900\n"), "{program}");
+        // two passes of two pieces
+        assert_eq!(program.matches("M4 S50\n").count(), 4);
+        // an object that is left out burns nothing, and a job that is left with nothing is refused
+        r["overrides"] = json!([{"id": "logo", "mode": "skip"}]);
+        assert_eq!(vector_program(&r, &on).unwrap_err().code, "bad_operation");
+    }
+
+    fn running_job(e: &LaserEngine, cfg: &LaserConfig, program: &str) -> String {
+        let id = job(e, cfg, json!({"kind": "gcode", "text": program}));
+        e.start("l1", &id).unwrap();
+        id
+    }
+
+    /// A machine that takes the adjustment, at the speed of real time so that a job of 100 s is still running.
+    fn adjustable() -> LaserConfig {
+        LaserConfig {
+            live_adjust: true,
+            sim_rate: 1.0,
+            ..LaserConfig::default()
+        }
+    }
+
+    #[test]
+    fn a_job_is_adjusted_only_when_the_server_allows_it_and_one_runs() {
+        let e = LaserEngine::default();
+        let plain = LaserConfig {
+            sim_rate: 1.0,
+            ..LaserConfig::default()
+        };
+        let id = running_job(&e, &plain, "M4 S100\nG1 X100 F60\nM5");
+        let off = e.adjust("l1", &plain, &json!({"power_pct": 50}));
+        assert!(
+            matches!(off, Err(PluginError::Coded("laser_adjust_off", _))),
+            "{off:?}"
+        );
+        e.stop(&id).unwrap();
+        e.release("l1");
+        let on = adjustable();
+        // nothing runs: nothing is adjusted
+        assert_eq!(
+            e.adjust("l1", &on, &json!({"power_pct": 50})),
+            Err(PluginError::NotInState)
+        );
+        // a machine that an emergency stop latched is not adjusted either
+        let id = running_job(&e, &on, "M4 S100\nG1 X100 F60\nM5");
+        e.stop(&id).unwrap();
+        assert!(matches!(
+            e.adjust("l1", &on, &json!({"power_pct": 50})),
+            Err(PluginError::Coded("laser_estop_latched", _))
+        ));
+    }
+
+    #[test]
+    fn the_adjustment_by_default_only_lowers_the_power_and_only_raises_the_speed() {
+        let e = LaserEngine::default();
+        let cfg = adjustable();
+        running_job(&e, &cfg, "M4 S100\nG1 X100 F60\nM5");
+        let lowered = e.adjust("l1", &cfg, &json!({"power_pct": 80})).unwrap();
+        assert_eq!((lowered.power_pct, lowered.speed_pct), (80.0, 100.0));
+        assert_eq!(
+            (lowered.from_power_pct, lowered.from_speed_pct),
+            (100.0, 100.0)
+        );
+        assert!(!lowered.real);
+        // more power than planned, a slower head and a speed past the feed limit are `laser_adjust_limit`, and the job stays as it was
+        for bad in [
+            json!({"power_pct": 101}),
+            json!({"speed_pct": 99}),
+            json!({"speed_pct": 201}),
+            json!({"power_pct": 50, "speed_pct": 50}),
+        ] {
+            let r = e.adjust("l1", &cfg, &bad);
+            assert!(
+                matches!(r, Err(PluginError::Coded("laser_adjust_limit", _))),
+                "{bad}: {r:?}"
+            );
+        }
+        let kept = e.adjust("l1", &cfg, &json!({"speed_pct": 150})).unwrap();
+        assert_eq!((kept.power_pct, kept.speed_pct), (80.0, 150.0));
+        assert_eq!((kept.from_power_pct, kept.from_speed_pct), (80.0, 100.0));
+        // what is not a whole percent, below 10, unknown or empty is not a request
+        for bad in [
+            json!({"power_pct": 80.5}),
+            json!({"power_pct": 9}),
+            json!({"speed_pct": 0}),
+            json!({"power_pct": -5}),
+            json!({"power_pct": "80"}),
+            json!({"power_pct": 80, "colour": 1}),
+            json!({}),
+            json!([80]),
+            Value::Null,
+        ] {
+            let r = e.adjust("l1", &cfg, &bad);
+            assert!(matches!(r, Err(PluginError::Bad(_))), "{bad}: {r:?}");
+        }
+        // the failed ones changed nothing
+        let same = e.adjust("l1", &cfg, &json!({"power_pct": 80})).unwrap();
+        assert_eq!((same.from_power_pct, same.from_speed_pct), (80.0, 150.0));
+    }
+
+    #[test]
+    fn what_the_server_raises_is_still_held_to_the_limits_of_the_machine() {
+        let e = LaserEngine::default();
+        let wide = LaserConfig {
+            live_power_max: 150.0,
+            live_speed_min: 50.0,
+            ..adjustable()
+        };
+        // the program asks S100 of a limit of S400: the power may go up to 150 percent, not to 151, and the head may go down to 50 percent
+        running_job(&e, &wide, "M4 S100\nG1 X100 F60\nM5");
+        assert!(e
+            .adjust("l1", &wide, &json!({"power_pct": 150, "speed_pct": 50}))
+            .is_ok());
+        let over = e.adjust("l1", &wide, &json!({"power_pct": 151}));
+        assert!(
+            matches!(over, Err(PluginError::Coded("laser_adjust_limit", _))),
+            "{over:?}"
+        );
+        let slow = e.adjust("l1", &wide, &json!({"speed_pct": 49}));
+        assert!(
+            matches!(slow, Err(PluginError::Coded("laser_adjust_limit", _))),
+            "{slow:?}"
+        );
+        // a job that already asks the limit of the machine (S400, 40 percent) cannot be raised at all, whatever the server says; the same for the feed limit
+        let e2 = LaserEngine::default();
+        let loose = LaserConfig {
+            live_power_max: 200.0,
+            ..adjustable()
+        };
+        running_job(&e2, &loose, "M4 S400\nG1 X100 F6000\nM5");
+        for bad in [json!({"power_pct": 101}), json!({"speed_pct": 101})] {
+            let r = e2.adjust("l1", &loose, &bad);
+            assert!(
+                matches!(r, Err(PluginError::Coded("laser_adjust_limit", _))),
+                "{bad}: {r:?}"
+            );
+        }
+        assert!(e2
+            .adjust("l1", &loose, &json!({"power_pct": 100, "speed_pct": 100}))
+            .is_ok());
+    }
+
+    #[test]
+    fn the_bounds_of_an_adjustment_come_from_the_server_the_machine_and_the_program() {
+        let cfg = LaserConfig {
+            live_power_max: 150.0,
+            live_speed_min: 60.0,
+            ..adjustable()
+        };
+        // S100 of a limit of S400: the server says 150, the machine would allow 400
+        let b = adjust_bounds(&cfg, 100.0, 60.0);
+        assert_eq!((b.power_min, b.power_max), (10.0, 150.0));
+        assert_eq!((b.speed_min, b.speed_max), (60.0, 200.0));
+        // S300: the machine allows 133 percent of it, which is less than the server says
+        let b = adjust_bounds(&cfg, 300.0, 4000.0);
+        assert_eq!(b.power_max, 133.0);
+        assert_eq!(b.speed_max, 150.0);
+        // the limit itself leaves no room, and nothing to burn or to move keeps the planned value as the most
+        let b = adjust_bounds(&cfg, 400.0, 6000.0);
+        assert_eq!((b.power_max, b.speed_max), (100.0, 100.0));
+        let b = adjust_bounds(&cfg, 0.0, 0.0);
+        assert_eq!((b.power_max, b.speed_max), (100.0, 100.0));
+        // the defaults of the server only lower and only raise
+        let b = adjust_bounds(&adjustable(), 100.0, 60.0);
+        assert_eq!((b.power_max, b.speed_min), (100.0, 100.0));
+    }
+
+    #[test]
+    fn a_simulated_job_goes_on_at_the_new_speed_from_where_it_was_and_shows_the_new_power() {
+        let e = LaserEngine::default();
+        let cfg = adjustable();
+        let id = running_job(&e, &cfg, "M4 S100\nG1 X100 F60\nM5");
+        // 10 s of work were done
+        e.jobs.locked().get_mut(&id).unwrap().clock.set_ran_s(10.0);
+        let first = e.jobs.locked().get(&id).unwrap().work_s();
+        assert!((first - 10.0).abs() < 1e-9, "{first}");
+        e.adjust("l1", &cfg, &json!({"speed_pct": 200})).unwrap();
+        let kept = e.jobs.locked().get(&id).unwrap().work_s();
+        assert!((kept - 10.0).abs() < 1e-9, "the work done is kept: {kept}");
+        // 5 more seconds at twice the speed are 10 seconds of work
+        e.jobs.locked().get_mut(&id).unwrap().clock.set_ran_s(5.0);
+        let later = e.jobs.locked().get(&id).unwrap().work_s();
+        assert!((later - 20.0).abs() < 1e-9, "{later}");
+        // the power the head shows is the adjusted one
+        let planned = e.jobs.locked().get(&id).unwrap().steps[0].s;
+        e.adjust("l1", &cfg, &json!({"power_pct": 50})).unwrap();
+        e.status(&id).unwrap();
+        let shown = e.detail("l1", &cfg)["power"]["s"].as_f64().unwrap();
+        assert!((shown - planned * 0.5).abs() < 1e-9, "{shown} {planned}");
+        // the detail of the adjustment says what is allowed and what is set
+        let view = e.adjust_view("l1", &cfg);
+        assert_eq!(view["enabled"], true);
+        assert_eq!(view["job"], id.as_str());
+        assert_eq!(view["now"]["power_pct"], 50.0);
+        assert_eq!(view["bounds"]["power_pct"]["max"], 100.0);
+        assert_eq!(view["bounds"]["speed_pct"]["min"], 100.0);
+    }
+
+    #[test]
+    fn the_overrides_of_a_real_controller_go_back_to_100_when_the_job_ends_and_only_once() {
+        let e = LaserEngine::default();
+        let cfg = adjustable();
+        let id = job(
+            &e,
+            &cfg,
+            json!({"kind": "gcode", "text": "M4 S100\nG1 X100 F60\nM5"}),
+        );
+        e.take_real(&id).unwrap();
+        e.start("l1", &id).unwrap();
+        // 100 and 100 move nothing
+        let same = e.adjust("l1", &cfg, &json!({"power_pct": 100})).unwrap();
+        assert!(same.real);
+        assert!(!e.take_override_reset(&id));
+        let moved = e
+            .adjust("l1", &cfg, &json!({"power_pct": 80, "speed_pct": 120}))
+            .unwrap();
+        assert_eq!((moved.from_power_pct, moved.power_pct), (100.0, 80.0));
+        // it runs: nothing goes back yet
+        assert!(!e.take_override_reset(&id));
+        // a change that could not be sent is put back
+        e.restore_adjust(&id, moved.from_power_pct, moved.from_speed_pct);
+        let back = e.adjust("l1", &cfg, &json!({"power_pct": 90})).unwrap();
+        assert_eq!((back.from_power_pct, back.from_speed_pct), (100.0, 100.0));
+        e.stop(&id).unwrap();
+        assert!(e.take_override_reset(&id));
+        assert!(!e.take_override_reset(&id));
+        assert!(!e.take_override_reset("no-such-job"));
     }
 
     #[test]

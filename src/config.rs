@@ -162,6 +162,18 @@ pub struct ServerConfig {
     /// receive buffer of the controller counted, instead of the simulator; every such job starts only with an authorization of its hash. Off by default. Not tried on a
     /// real machine.
     pub laser_grbl_jobs: bool,
+    /// A vector job of a laser machine may ask for tabs and a perforation in its cut operations (`tabs`, `tab_width_mm`, `perf_cut_mm`, `perf_gap_mm`). They only take burning
+    /// away, but a job that asks for them is refused while this is off, as it always was. Off by default. Not tried on a real machine.
+    pub laser_vector_bridges: bool,
+    /// A person may change the power and the speed of a laser job that runs or is held (`POST /work/machines/{id}/laser/adjust`), in percent of what the job was planned with.
+    /// Off by default. Not tried on a real machine.
+    pub laser_live_adjust: bool,
+    /// The most power, in percent of the planned one, a live adjustment may ask for (100 to 200): 100, the default, lets it only lower the power. Whatever this says, the
+    /// power never goes over the limit of the machine (`power_limit_pct`).
+    pub laser_live_adjust_power_max_pct: u64,
+    /// The least speed, in percent of the planned one, a live adjustment may ask for (10 to 100): 100, the default, lets it only raise the speed, because a slower head burns more.
+    /// Whatever this says, the speed never goes over the feed limit of the machine (`max_feed_mm_min`).
+    pub laser_live_adjust_speed_min_pct: u64,
     /// The height, in mm of the work coordinates, a resumed G-code job goes up to before the spindle starts and before it crosses.
     pub resume_safe_z_mm: u64,
     /// How long, in seconds, a resumed G-code job gives the spindle to reach its speed.
@@ -181,6 +193,8 @@ pub struct ServerConfig {
     pub login_ip_limit: u32,
     /// Accept the token of the session in the address (`?token=`) of the camera and of the websocket, as the first versions of the clients sent it. Off: only a ticket.
     pub url_token: bool,
+    /// Let a sign-in that asks for it keep its token in a cookie (HttpOnly, SameSite=Strict, `Secure` with TLS) that the browser sends by itself, so that Studio does not keep the token where a script can read it. A request with the cookie also needs the header `X-EH3D-Client` and, when it names an origin, the one of the server. The token in `Authorization` keeps working for every client. Off by default.
+    pub auth_remember_cookie: bool,
     /// While the server has no user yet, answer only the connections that come from this very computer (127.0.0.1): the first administrator is made from here. True always applies it. When
     /// the line is not in the file, it applies by itself as soon as the server can be reached from the network (`network_open`, or a `listen` that is not this computer); `local_until_setup = false`
     /// is the explicit way to turn it off there. See `local_until_setup_in_force`.
@@ -419,6 +433,10 @@ impl Default for ServerConfig {
             grbl_spindle_stop_on_pause: false,
             grbl_laser_pause_confirm: true,
             laser_grbl_jobs: false,
+            laser_vector_bridges: false,
+            laser_live_adjust: false,
+            laser_live_adjust_power_max_pct: 100,
+            laser_live_adjust_speed_min_pct: 100,
             resume_safe_z_mm: 5,
             resume_spindle_wait_s: 3,
             resume_plunge_feed_mm_min: 100,
@@ -428,6 +446,7 @@ impl Default for ServerConfig {
             push_service_account_file: PathBuf::from("push-service-account.json"),
             login_ip_limit: 10,
             url_token: false,
+            auth_remember_cookie: false,
             local_until_setup: false,
             local_until_setup_set: false,
             exit_on_panic: true,
@@ -598,6 +617,7 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
                     }
                 }
             }
+            "auth_remember_cookie" => c.auth_remember_cookie = flag(&key, value).map_err(at)?,
             "login_ip_limit" => {
                 c.login_ip_limit = number(&key, value, 0, 1_000).map_err(at)? as u32
             }
@@ -609,6 +629,14 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
                 c.grbl_laser_pause_confirm = flag(&key, value).map_err(at)?
             }
             "laser_grbl_jobs" => c.laser_grbl_jobs = flag(&key, value).map_err(at)?,
+            "laser_vector_bridges" => c.laser_vector_bridges = flag(&key, value).map_err(at)?,
+            "laser_live_adjust" => c.laser_live_adjust = flag(&key, value).map_err(at)?,
+            "laser_live_adjust_power_max_pct" => {
+                c.laser_live_adjust_power_max_pct = number(&key, value, 100, 200).map_err(at)?
+            }
+            "laser_live_adjust_speed_min_pct" => {
+                c.laser_live_adjust_speed_min_pct = number(&key, value, 10, 100).map_err(at)?
+            }
             "resume_safe_z_mm" => c.resume_safe_z_mm = number(&key, value, 0, 500).map_err(at)?,
             "resume_spindle_wait_s" => {
                 c.resume_spindle_wait_s = number(&key, value, 0, 120).map_err(at)?
@@ -1138,6 +1166,39 @@ mod tests {
         assert!(!parse("").unwrap().laser_grbl_jobs);
         assert!(parse("laser_grbl_jobs = true\n").unwrap().laser_grbl_jobs);
         assert!(parse("laser_grbl_jobs = perhaps\n").is_err());
+        // the tabs and the perforation of a vector job, and the adjustment of a job that runs, are off unless the file says so, and the adjustment only lowers the power
+        // and only raises the speed by default
+        let d = parse("").unwrap();
+        assert!(!d.laser_vector_bridges && !d.laser_live_adjust);
+        assert_eq!(
+            (
+                d.laser_live_adjust_power_max_pct,
+                d.laser_live_adjust_speed_min_pct
+            ),
+            (100, 100)
+        );
+        assert!(
+            parse("laser_vector_bridges = true\n")
+                .unwrap()
+                .laser_vector_bridges
+        );
+        assert!(parse("laser_live_adjust = on\n").unwrap().laser_live_adjust);
+        assert!(parse("laser_vector_bridges = perhaps\n").is_err());
+        assert_eq!(
+            parse("laser_live_adjust_power_max_pct = 150\n")
+                .unwrap()
+                .laser_live_adjust_power_max_pct,
+            150
+        );
+        for bad in [
+            "laser_live_adjust_power_max_pct = 99\n",
+            "laser_live_adjust_power_max_pct = 201\n",
+            "laser_live_adjust_speed_min_pct = 9\n",
+            "laser_live_adjust_speed_min_pct = 101\n",
+            "laser_live_adjust_speed_min_pct = fast\n",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
         assert!(!parse("").unwrap().grbl_spindle_stop_on_pause);
         assert!(
             parse("grbl_spindle_stop_on_pause = on\n")
@@ -1196,6 +1257,18 @@ mod tests {
         ] {
             assert!(parse(&format!("{bad}\n")).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_cookie_of_a_remembered_login_is_off_unless_asked_for() {
+        assert!(!parse("").unwrap().auth_remember_cookie);
+        assert!(!ServerConfig::default().auth_remember_cookie);
+        assert!(
+            parse("auth_remember_cookie = on\n")
+                .unwrap()
+                .auth_remember_cookie
+        );
+        assert!(parse("auth_remember_cookie = maybe\n").is_err());
     }
 
     #[test]

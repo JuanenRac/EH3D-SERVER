@@ -176,3 +176,11 @@ Seven keys are new in the contract: the switches `bambu_write_enabled`, `bambu_w
 * offers no start, resume, move, extrusion, file or G-code control, because the server has none.
 
 `capabilities.writes` of the plugin is now `limited` (with `writes_default: off`) and `read_only` is `false`; `writes` and `read_only` of a machine say what is open at that moment. This replaces what the section on the reading of Bambu printers says about controls.
+
+## Tabs, perforation and the adjustment of a laser job that runs
+
+Four keys are new in the contract (`laser_vector_bridges`, `laser_live_adjust`, `laser_live_adjust_power_max_pct` and `laser_live_adjust_speed_min_pct`, all with `write.via = "file"`, in the group `machines`, so a client shows them and says where they are set) and two codes in `docs/error-codes.json`: `laser_adjust_off` (409) and `laser_adjust_limit` (422), which each client gives their sentence in the eight languages. A client copies the new `docs/settings-contract.json` and `docs/error-codes.json` (`tools/sync_settings_contract.py --write` and `tools/sync_api_examples.py` of the client) and regenerates its client of `docs/openapi.json`. Then:
+
+* an operation with `mode: cut` may carry `tabs`, `tab_width_mm`, `perf_cut_mm` and `perf_gap_mm` only while `detail.vector_bridges` of the machine is true; the window of PHOENIX-LASER sends them from its layers and reads `view.bridges` (`paths`, `whole_paths`, `pieces`) of the job, and the note that the server ignores them goes only when `vector_bridges` is true;
+* the screen of a running laser job offers the adjustment only when `detail.live_adjust.enabled` is true, draws its sliders inside `detail.live_adjust.bounds` (`power_pct` and `speed_pct`, each with `min` and `max`) and sends `POST /work/machines/{id}/laser/adjust` with whole percents; whatever a client lets a person type, the server decides (`422 laser_adjust_limit`) and the client shows the values the answer gives (`power_pct`, `speed_pct`, `was`, `bounds`);
+* a client never sends a value above the bounds, and its own ceiling for raising a value can only be lower than the one of the server.

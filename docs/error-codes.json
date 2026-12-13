@@ -450,6 +450,16 @@
     "status": 409
   },
   {
+    "code": "laser_adjust_limit",
+    "description": "A live adjustment of a laser job asks for more power, or a slower or a faster head, than the server or the machine allows for that job.",
+    "status": 422
+  },
+  {
+    "code": "laser_adjust_off",
+    "description": "The adjustment of a laser job that runs is off: laser_live_adjust is not on in server.cfg.",
+    "status": 409
+  },
+  {
     "code": "laser_estop_latched",
     "description": "An emergency stop latched the laser machine: nothing is prepared or started on it until an administrator releases it.",
     "status": 409

@@ -1095,6 +1095,54 @@
       }
     },
     {
+      "key": "auth_remember_cookie",
+      "group": "login",
+      "type": "boolean",
+      "default": false,
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "security",
+      "label": {
+        "en": "Remember me in a cookie",
+        "es": "Recordarme en una cookie",
+        "de": "Angemeldet bleiben per Cookie",
+        "fr": "Rester connecté par cookie",
+        "it": "Ricordami in un cookie",
+        "ja": "ログイン保持をクッキーで行う",
+        "zh": "用 Cookie 记住登录",
+        "pt": "Lembrar-me num cookie"
+      },
+      "help": {
+        "en": "Keep the token of a remember-me sign-in in an HttpOnly cookie (SameSite=Strict, Secure with TLS) instead of the page's storage; needs the X-EH3D-Client header and the same origin. Off by default.",
+        "es": "Guarda el token de un acceso con recordarme en una cookie HttpOnly (SameSite=Strict, Secure con TLS) en vez del almacenamiento de la página; exige la cabecera X-EH3D-Client y el mismo origen. Apagado de serie.",
+        "de": "Hält das Token einer Anmeldung mit Merken in einem HttpOnly-Cookie (SameSite=Strict, Secure mit TLS) statt im Speicher der Seite; verlangt den Header X-EH3D-Client und denselben Ursprung. Standardmäßig aus.",
+        "fr": "Garde le jeton d'une connexion mémorisée dans un cookie HttpOnly (SameSite=Strict, Secure avec TLS) au lieu du stockage de la page ; exige l'en-tête X-EH3D-Client et la même origine. Désactivé par défaut.",
+        "it": "Conserva il token di un accesso con ricordami in un cookie HttpOnly (SameSite=Strict, Secure con TLS) invece dell'archivio della pagina; richiede l'intestazione X-EH3D-Client e la stessa origine. Spento di serie.",
+        "ja": "ログイン保持のトークンをページのストレージではなく HttpOnly クッキー (SameSite=Strict、TLS 時は Secure) に保存します。X-EH3D-Client ヘッダーと同一オリジンが必要です。既定はオフ。",
+        "zh": "将“记住我”登录的令牌保存在 HttpOnly Cookie（SameSite=Strict，启用 TLS 时带 Secure）中，而不是页面存储；需要 X-EH3D-Client 请求头和同源。默认关闭。",
+        "pt": "Guarda o token de um início de sessão com lembrar-me num cookie HttpOnly (SameSite=Strict, Secure com TLS) em vez do armazenamento da página; exige o cabeçalho X-EH3D-Client e a mesma origem. Desligado de origem."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts. A looser value weakens the protection of the server.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Un valor más laxo debilita la protección del servidor.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Ein lockererer Wert schwächt den Schutz des Servers.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Une valeur plus souple affaiblit la protection du serveur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Un valore meno rigido indebolisce la protezione del server.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。緩い値にするとサーバーの保護が弱まります。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。较宽松的值会削弱服务器的保护。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Um valor mais permissivo enfraquece a proteção do servidor."
+      }
+    },
+    {
       "key": "persist_sessions",
       "group": "login",
       "type": "boolean",
@@ -2918,6 +2966,202 @@
         "ja": "grbl_link = tcp のレーザージョブを制御器へ送ります。各ジョブは事前承認が必要で、エラーやアラームで停止とリセット。既定はオフ、実機では未確認です。",
         "zh": "grbl_link = tcp 的激光作业发送到控制器，每个作业须先授权；出错或报警即暂停并复位。默认关闭；未在实机上试过。",
         "pt": "Os trabalhos laser com grbl_link = tcp vão ao controlador, cada um autorizado antes; erro ou alarme = retenção e reinício. Desligado; não testado em máquina."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts. A wrong value can stop a job on a real machine or leave it held; try it on the simulator first.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Un valor erróneo puede detener un trabajo en una máquina real o dejarla retenida; probar antes en el simulador.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Ein falscher Wert kann einen Auftrag an einer echten Maschine stoppen oder sie angehalten lassen; zuerst im Simulator testen.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Une mauvaise valeur peut arrêter un travail sur une vraie machine ou la laisser retenue ; essayer d'abord sur le simulateur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Un valore sbagliato può fermare un lavoro su una macchina reale o lasciarla bloccata; provare prima sul simulatore.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。誤った値は実機のジョブを止めたり機械を保留状態にしたりします。先にシミュレーターで試してください。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。错误的值可能使真实机床上的作业中止或停在保持状态；请先在模拟器上试用。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Um valor errado pode parar um trabalho numa máquina real ou deixá-la retida; experimentar primeiro no simulador."
+      }
+    },
+    {
+      "key": "laser_vector_bridges",
+      "group": "machines",
+      "type": "boolean",
+      "default": false,
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "machine",
+      "label": {
+        "en": "Tabs and perforation in laser vector jobs",
+        "es": "Puentes y perforado en trabajos vectoriales láser",
+        "de": "Stege und Perforation in Laser-Vektoraufträgen",
+        "fr": "Ponts et perforation dans les travaux vectoriels laser",
+        "it": "Ponticelli e perforazione nei lavori vettoriali laser",
+        "ja": "レーザーのベクタージョブでタブとミシン目",
+        "zh": "激光矢量作业中的连接桥与穿孔",
+        "pt": "Pontes e perfuração em trabalhos vetoriais laser"
+      },
+      "help": {
+        "en": "A cut may leave tabs or dashes uncut; they only remove burning. Off: a job that asks for them is refused. Simulator only.",
+        "es": "Un corte puede dejar puentes o trazos sin cortar; solo quitan quemado. Apagado: se rechaza el trabajo que los pide. Solo simulador.",
+        "de": "Ein Schnitt darf Stege oder Striche stehen lassen; sie nehmen nur Brennen weg. Aus: ein Auftrag damit wird abgelehnt. Nur Simulator.",
+        "fr": "Une découpe peut laisser des ponts ou des tirets ; ils retirent seulement de la brûlure. Désactivé : le travail qui les demande est refusé. Simulateur seul.",
+        "it": "Un taglio può lasciare ponticelli o tratti intatti; tolgono solo bruciatura. Spento: il lavoro che li chiede viene rifiutato. Solo simulatore.",
+        "ja": "切断でタブや破線部分を残せます。焼く量が減るだけです。オフなら要求するジョブは拒否されます。シミュレーターのみ。",
+        "zh": "切割可留下连接桥或虚线段，只会减少烧蚀。关闭时，请求它们的作业会被拒绝。仅模拟器。",
+        "pt": "Um corte pode deixar pontes ou traços sem cortar; só retiram queima. Desligado: o trabalho que os pede é recusado. Só simulador."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts. A wrong value can stop a job on a real machine or leave it held; try it on the simulator first.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Un valor erróneo puede detener un trabajo en una máquina real o dejarla retenida; probar antes en el simulador.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Ein falscher Wert kann einen Auftrag an einer echten Maschine stoppen oder sie angehalten lassen; zuerst im Simulator testen.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Une mauvaise valeur peut arrêter un travail sur une vraie machine ou la laisser retenue ; essayer d'abord sur le simulateur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Un valore sbagliato può fermare un lavoro su una macchina reale o lasciarla bloccata; provare prima sul simulatore.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。誤った値は実機のジョブを止めたり機械を保留状態にしたりします。先にシミュレーターで試してください。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。错误的值可能使真实机床上的作业中止或停在保持状态；请先在模拟器上试用。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Um valor errado pode parar um trabalho numa máquina real ou deixá-la retida; experimentar primeiro no simulador."
+      }
+    },
+    {
+      "key": "laser_live_adjust",
+      "group": "machines",
+      "type": "boolean",
+      "default": false,
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "machine",
+      "label": {
+        "en": "Adjust a laser job while it runs",
+        "es": "Ajustar un trabajo láser en marcha",
+        "de": "Laserauftrag während des Laufs anpassen",
+        "fr": "Ajuster un travail laser en cours",
+        "it": "Regolare un lavoro laser in corso",
+        "ja": "実行中のレーザージョブを調整",
+        "zh": "运行中调整激光作业",
+        "pt": "Ajustar um trabalho laser em curso"
+      },
+      "help": {
+        "en": "A person may change the power and the speed of a running or held job, inside the limits below and the machine's. Off; simulator only.",
+        "es": "Una persona puede cambiar potencia y velocidad de un trabajo en marcha o en pausa, dentro de los límites de abajo y de la máquina. Apagado; solo simulador.",
+        "de": "Eine Person darf Leistung und Geschwindigkeit eines laufenden oder angehaltenen Auftrags ändern, innerhalb der Grenzen unten und der Maschine. Aus; nur Simulator.",
+        "fr": "Une personne peut changer puissance et vitesse d'un travail en cours ou en pause, dans les limites ci-dessous et celles de la machine. Désactivé ; simulateur seul.",
+        "it": "Una persona può cambiare potenza e velocità di un lavoro in corso o in pausa, entro i limiti sotto e quelli della macchina. Spento; solo simulatore.",
+        "ja": "実行中または一時停止中のジョブの出力と速度を、下の上限と機械の上限内で変更できます。既定はオフ、シミュレーターのみ。",
+        "zh": "可在下列限值和机床限值内，更改运行或暂停作业的功率与速度。默认关闭；仅模拟器。",
+        "pt": "Uma pessoa pode mudar a potência e a velocidade de um trabalho em curso ou em pausa, dentro dos limites abaixo e da máquina. Desligado; só simulador."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts. A wrong value can stop a job on a real machine or leave it held; try it on the simulator first.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Un valor erróneo puede detener un trabajo en una máquina real o dejarla retenida; probar antes en el simulador.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Ein falscher Wert kann einen Auftrag an einer echten Maschine stoppen oder sie angehalten lassen; zuerst im Simulator testen.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Une mauvaise valeur peut arrêter un travail sur une vraie machine ou la laisser retenue ; essayer d'abord sur le simulateur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Un valore sbagliato può fermare un lavoro su una macchina reale o lasciarla bloccata; provare prima sul simulatore.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。誤った値は実機のジョブを止めたり機械を保留状態にしたりします。先にシミュレーターで試してください。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。错误的值可能使真实机床上的作业中止或停在保持状态；请先在模拟器上试用。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Um valor errado pode parar um trabalho numa máquina real ou deixá-la retida; experimentar primeiro no simulador."
+      }
+    },
+    {
+      "key": "laser_live_adjust_power_max_pct",
+      "group": "machines",
+      "type": "integer",
+      "min": 100,
+      "max": 200,
+      "default": 100,
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "machine",
+      "label": {
+        "en": "Most power of a live adjustment",
+        "es": "Potencia máxima del ajuste en marcha",
+        "de": "Höchste Leistung der Anpassung im Lauf",
+        "fr": "Puissance maximale de l'ajustement en cours",
+        "it": "Potenza massima della regolazione in corso",
+        "ja": "実行中調整の最大出力",
+        "zh": "运行中调整的最大功率",
+        "pt": "Potência máxima do ajuste em curso"
+      },
+      "help": {
+        "en": "Percent of the planned power (100 to 200); 100 only lowers it. Never over the power limit of the machine.",
+        "es": "Porcentaje de la potencia prevista (100 a 200); 100 solo la baja. Nunca sobre el límite de potencia de la máquina.",
+        "de": "Prozent der geplanten Leistung (100 bis 200); 100 senkt sie nur. Nie über der Leistungsgrenze der Maschine.",
+        "fr": "Pourcentage de la puissance prévue (100 à 200) ; 100 ne fait que la baisser. Jamais au-dessus de la limite de la machine.",
+        "it": "Percentuale della potenza prevista (da 100 a 200); 100 la abbassa soltanto. Mai oltre il limite di potenza della macchina.",
+        "ja": "予定出力に対する割合 (100〜200)。100 なら下げるだけです。機械の出力上限は超えません。",
+        "zh": "占计划功率的百分比（100 至 200）；100 只能降低。绝不超过机床的功率限值。",
+        "pt": "Percentagem da potência prevista (100 a 200); 100 só a baixa. Nunca acima do limite de potência da máquina."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts. A wrong value can stop a job on a real machine or leave it held; try it on the simulator first.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Un valor erróneo puede detener un trabajo en una máquina real o dejarla retenida; probar antes en el simulador.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Ein falscher Wert kann einen Auftrag an einer echten Maschine stoppen oder sie angehalten lassen; zuerst im Simulator testen.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Une mauvaise valeur peut arrêter un travail sur une vraie machine ou la laisser retenue ; essayer d'abord sur le simulateur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Un valore sbagliato può fermare un lavoro su una macchina reale o lasciarla bloccata; provare prima sul simulatore.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。誤った値は実機のジョブを止めたり機械を保留状態にしたりします。先にシミュレーターで試してください。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。错误的值可能使真实机床上的作业中止或停在保持状态；请先在模拟器上试用。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Um valor errado pode parar um trabalho numa máquina real ou deixá-la retida; experimentar primeiro no simulador."
+      }
+    },
+    {
+      "key": "laser_live_adjust_speed_min_pct",
+      "group": "machines",
+      "type": "integer",
+      "min": 10,
+      "max": 100,
+      "default": 100,
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "machine",
+      "label": {
+        "en": "Least speed of a live adjustment",
+        "es": "Velocidad mínima del ajuste en marcha",
+        "de": "Niedrigste Geschwindigkeit der Anpassung im Lauf",
+        "fr": "Vitesse minimale de l'ajustement en cours",
+        "it": "Velocità minima della regolazione in corso",
+        "ja": "実行中調整の最低速度",
+        "zh": "运行中调整的最低速度",
+        "pt": "Velocidade mínima do ajuste em curso"
+      },
+      "help": {
+        "en": "Percent of the planned speed (10 to 100); 100 only raises it, a slower head burns more. Never over the feed limit.",
+        "es": "Porcentaje de la velocidad prevista (10 a 100); 100 solo la sube, una cabeza lenta quema más. Nunca sobre el límite de avance.",
+        "de": "Prozent der geplanten Geschwindigkeit (10 bis 100); 100 erhöht sie nur, ein langsamer Kopf brennt mehr. Nie über der Vorschubgrenze.",
+        "fr": "Pourcentage de la vitesse prévue (10 à 100) ; 100 ne fait que l'augmenter, une tête lente brûle plus. Jamais au-dessus de la limite d'avance.",
+        "it": "Percentuale della velocità prevista (da 10 a 100); 100 la alza soltanto, una testa lenta brucia di più. Mai oltre il limite di avanzamento.",
+        "ja": "予定速度に対する割合 (10〜100)。100 なら上げるだけです（遅いほど多く焼けます）。送り上限は超えません。",
+        "zh": "占计划速度的百分比（10 至 100）；100 只能加快，越慢烧得越多。绝不超过进给限值。",
+        "pt": "Percentagem da velocidade prevista (10 a 100); 100 só a sobe, uma cabeça lenta queima mais. Nunca acima do limite de avanço."
       },
       "warning": {
         "en": "Set in server.cfg; it takes effect after the server restarts. A wrong value can stop a job on a real machine or leave it held; try it on the simulator first.",

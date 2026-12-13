@@ -416,6 +416,34 @@ pub struct Scan {
     pub estimate_s: f64,
     /// The first line (counted from 1) of each layer.
     pub layer_starts: Vec<usize>,
+    /// The lines that call a macro of the firmware by its name (Klipper), which the server cannot judge: they are taken, and counted.
+    pub macros: u64,
+}
+
+/// The macros of Klipper that stop the printer or restart its software: not part of a program, as `M112` is not (the stop is a route).
+const MACROS_REFUSED: [&str; 4] = ["EMERGENCY_STOP", "FIRMWARE_RESTART", "RESTART", "SHUTDOWN"];
+
+/// The name of the macro a line calls (`SET_PRESSURE_ADVANCE ADVANCE=0.04`), and the rest of the line; `None` for a line of numbered codes (`G1 X1`, `M104 S200`).
+fn macro_call(code: &str) -> Option<(String, &str)> {
+    let (first, rest) = match code.split_once(char::is_whitespace) {
+        Some((first, rest)) => (first, rest.trim()),
+        None => (code, ""),
+    };
+    let named = first.len() >= 3
+        && first.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && first
+            .chars()
+            .take(2)
+            .all(|c| c.is_ascii_alphabetic() || c == '_');
+    named.then(|| (first.to_ascii_uppercase(), rest))
+}
+
+/// The value of `KEY=value` in the parameters of a macro (the key is read in capitals or not).
+fn macro_param<'a>(rest: &'a str, key: &str) -> Option<&'a str> {
+    rest.split_whitespace().find_map(|p| {
+        let (k, v) = p.split_once('=')?;
+        k.eq_ignore_ascii_case(key).then_some(v)
+    })
 }
 
 /// The commands whose argument is a text: what stands in it asks nothing of the printer.
@@ -505,8 +533,11 @@ pub fn scan_program(text: &str, cfg: &PrinterConfig) -> Result<Scan, Fault> {
         travel_mm: 0.0,
         estimate_s: 0.0,
         layer_starts: Vec::new(),
+        macros: 0,
     };
     let (mut pos, mut absolute, mut scale, mut feed) = ([0.0f64; 3], true, 1.0f64, 0.0f64);
+    // the plane of the arcs (G17, G18, G19)
+    let mut plane = 17;
     let mut next_layer = 0usize;
     for (index, e) in entries.iter().enumerate() {
         while next_layer < layers_marked.len() && layers_marked[next_layer] <= e.raw + 1 {
@@ -514,6 +545,63 @@ pub fn scan_program(text: &str, cfg: &PrinterConfig) -> Result<Scan, Fault> {
             next_layer += 1;
         }
         let line = e.raw + 1;
+        if let Some((name, rest)) = macro_call(&e.text) {
+            if MACROS_REFUSED.contains(&name.as_str()) {
+                return fail(
+                    "bad_gcode",
+                    format!("line {line}: {name} stops the printer or restarts its software and is not accepted in a program: the stop is a route"),
+                );
+            }
+            if name == "SET_HEATER_TEMPERATURE" {
+                let heater = macro_param(rest, "HEATER")
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                let target = match macro_param(rest, "TARGET") {
+                    None => 0.0,
+                    Some(t) => match t.parse::<f64>() {
+                        Ok(v) if v.is_finite() => v,
+                        _ => {
+                            return fail(
+                                "bad_gcode",
+                                format!("line {line}: the TARGET of {name} is not a number"),
+                            )
+                        }
+                    },
+                };
+                let index = if heater.starts_with("extruder") {
+                    Some(0)
+                } else if heater == "heater_bed" {
+                    Some(1)
+                } else if heater.contains("chamber") {
+                    Some(2)
+                } else {
+                    None
+                };
+                match index {
+                    Some(i) if target > cfg.limits[i] => {
+                        return fail(
+                            "program_over_limit",
+                            format!(
+                                "line {line}: {name} asks the heater {heater} for more than its limit of {} C",
+                                num(cfg.limits[i])
+                            ),
+                        )
+                    }
+                    Some(0) => scan.max_hotend_c = scan.max_hotend_c.max(target),
+                    Some(1) => scan.max_bed_c = scan.max_bed_c.max(target),
+                    Some(_) => {}
+                    None if target > 0.0 => {
+                        return fail(
+                            "bad_gcode",
+                            format!("line {line}: {name} heats a heater (`{heater}`) for which the machine has no limit"),
+                        )
+                    }
+                    None => {}
+                }
+            }
+            scan.macros += 1;
+            continue;
+        }
         let words = match printer_words(written.get(e.raw).copied().unwrap_or(""), &e.text) {
             Ok(words) => words,
             Err(why) => return fail("bad_gcode", format!("line {line}: {why}")),
@@ -567,6 +655,17 @@ pub fn scan_program(text: &str, cfg: &PrinterConfig) -> Result<Scan, Fault> {
             }
         }
         match g {
+            Some(170) => plane = 17,
+            Some(180) => plane = 18,
+            Some(190) => plane = 19,
+            // a position set to a new value shifts the frame of the bed for the moves after it, which the reading of the limits cannot follow; the extruder (`G92 E0`) is no axis of it
+            Some(920) if words.iter().all(|w| !matches!(w.0, 'X' | 'Y' | 'Z')) && words.iter().any(|w| w.0 == 'E') => {}
+            Some(920) => {
+                return fail(
+                    "bad_gcode",
+                    format!("line {line}: G92 sets a position of the axes X, Y or Z, which moves the zero where the limits of the bed cannot be followed"),
+                )
+            }
             Some(200) => scale = 25.4,
             Some(210) => scale = 1.0,
             Some(900) => absolute = true,
@@ -606,6 +705,14 @@ pub fn scan_program(text: &str, cfg: &PrinterConfig) -> Result<Scan, Fault> {
         if !matches!(g, Some(0 | 10 | 20 | 30)) {
             continue;
         }
+        let from = pos;
+        let arc = matches!(g, Some(20 | 30));
+        if arc && plane != 17 {
+            return fail(
+                "bad_gcode",
+                format!("line {line}: an arc outside the plane of X and Y (after G18 or G19) is not judged by the server"),
+            );
+        }
         let mut to = pos;
         for (i, axis) in ['X', 'Y', 'Z'].into_iter().enumerate() {
             if let Some(v) = code(axis) {
@@ -628,8 +735,45 @@ pub fn scan_program(text: &str, cfg: &PrinterConfig) -> Result<Scan, Fault> {
                 }
             }
         }
-        let d =
-            ((to[0] - pos[0]).powi(2) + (to[1] - pos[1]).powi(2) + (to[2] - pos[2]).powi(2)).sqrt();
+        // an arc swings out of the line between its ends: the farthest points it reaches are inside the bed too
+        if arc && cfg.bed[0].is_some() && cfg.bed[1].is_some() {
+            let clockwise = g == Some(20);
+            let centre = match (code('I'), code('J'), code('R')) {
+                (None, None, Some(r)) => {
+                    crate::cnc::center_from_radius(from, to, r * scale, clockwise)
+                        .map_err(|why| Fault {
+                            code: "bad_gcode",
+                            detail: format!("line {line}: {why}"),
+                        })?
+                        .into()
+                }
+                (None, None, None) => None,
+                (i, j, _) => Some((
+                    from[0] + i.unwrap_or(0.0) * scale,
+                    from[1] + j.unwrap_or(0.0) * scale,
+                )),
+            };
+            if let Some(centre) = centre {
+                for (x, y) in crate::cnc::arc_extremes(from, to, centre, clockwise) {
+                    for (i, v) in [x, y].into_iter().enumerate() {
+                        let limit = cfg.bed[i].unwrap_or(f64::MAX);
+                        if v < -1e-6 || v > limit + 1e-6 {
+                            return fail(
+                                "out_of_travel",
+                                format!(
+                                    "line {line}: the arc reaches {}{} mm, outside 0 to {} mm",
+                                    ['X', 'Y'][i],
+                                    num(v),
+                                    num(limit)
+                                ),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        let d = ((to[0] - from[0]).powi(2) + (to[1] - from[1]).powi(2) + (to[2] - from[2]).powi(2))
+            .sqrt();
         scan.travel_mm += d;
         let speed = if g == Some(0) {
             200.0
@@ -1493,7 +1637,7 @@ impl Printer3dEngine {
                 }
                 json!({
                     "kind": "print", "name": job.name, "lines": scan.lines, "layers": scan.layers, "max_hotend_c": scan.max_hotend_c,
-                    "max_bed_c": scan.max_bed_c, "max_feed_mm_s": scan.max_feed_mm_s, "travel_mm": round2(scan.travel_mm),
+                    "max_bed_c": scan.max_bed_c, "max_feed_mm_s": scan.max_feed_mm_s, "travel_mm": round2(scan.travel_mm), "macros": scan.macros,
                     "estimate_s": round2(scan.estimate_s), "preheat": request.get("preheat").and_then(Value::as_bool).unwrap_or(false),
                 })
             }

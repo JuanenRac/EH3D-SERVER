@@ -270,6 +270,87 @@ fn bearer(parts: &Parts) -> Option<String> {
     value.strip_prefix("Bearer ").map(|t| t.trim().to_string())
 }
 
+/// The name of the cookie that keeps the token of a "remember me" login (`auth_remember_cookie`).
+pub(crate) const REMEMBER_COOKIE: &str = "eh3d_session";
+/// The header a browser must send for the cookie to count: a page of another site cannot add it to a request without the server's leave.
+pub(crate) const CLIENT_HEADER: &str = "x-eh3d-client";
+/// The header of a sign-in that asks for the token to be kept in the cookie.
+pub(crate) const REMEMBER_HEADER: &str = "x-eh3d-remember";
+
+/// Whether the request comes from the page the server itself serves: an `Origin` that is there must name the host the request was sent to.
+pub(crate) fn same_origin(headers: &header::HeaderMap) -> bool {
+    let Some(origin) = headers.get(header::ORIGIN) else {
+        return true;
+    };
+    let Some(origin) = origin.to_str().ok() else {
+        return false;
+    };
+    let Some(host) = headers.get(header::HOST).and_then(|h| h.to_str().ok()) else {
+        return false;
+    };
+    let seen = origin.split_once("://").map_or("", |(_, rest)| rest);
+    !host.is_empty() && seen.eq_ignore_ascii_case(host)
+}
+
+/// The value of the cookie of the session in the headers, if there is one.
+fn cookie_value(headers: &header::HeaderMap) -> Option<String> {
+    for line in headers.get_all(header::COOKIE) {
+        for part in line.to_str().ok()?.split(';') {
+            if let Some((name, value)) = part.trim().split_once('=') {
+                if name == REMEMBER_COOKIE && !value.is_empty() {
+                    return Some(value.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Whether the request asks to be judged by the cookie of the session: the switch is on, the page sends the header of the client and the origin is ours.
+pub(crate) fn cookie_allowed(
+    cfg: &crate::config::ServerConfig,
+    headers: &header::HeaderMap,
+) -> bool {
+    cfg.auth_remember_cookie
+        && headers
+            .get(CLIENT_HEADER)
+            .is_some_and(|v| !v.as_bytes().is_empty())
+        && same_origin(headers)
+}
+
+/// The token of a request: `Authorization: Bearer`, and only when there is none, the cookie of a "remember me" login (with its conditions).
+fn credential(cfg: &crate::config::ServerConfig, parts: &Parts) -> Option<String> {
+    if parts.headers.contains_key(header::AUTHORIZATION) {
+        return bearer(parts);
+    }
+    if cookie_allowed(cfg, &parts.headers) {
+        return cookie_value(&parts.headers);
+    }
+    None
+}
+
+/// The `Set-Cookie` line of a login kept in the cookie: HttpOnly, SameSite=Strict, only under `/api/`, `Secure` when the server has its own certificate, and as long as the login lasts.
+pub(crate) fn session_cookie(
+    cfg: &crate::config::ServerConfig,
+    token: &str,
+    max_age_s: u64,
+) -> Option<header::HeaderValue> {
+    let secure = if cfg.tls_cert_file.is_some() {
+        "; Secure"
+    } else {
+        ""
+    };
+    header::HeaderValue::from_str(&format!(
+        "{REMEMBER_COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/api/; Max-Age={max_age_s}{secure}"
+    ))
+    .ok()
+}
+
+/// The `Set-Cookie` line that takes the cookie away.
+pub(crate) fn clearing_cookie(cfg: &crate::config::ServerConfig) -> Option<header::HeaderValue> {
+    session_cookie(cfg, "", 0)
+}
+
 /// Who is asking: the extractor of every endpoint that needs a login.
 pub struct Authed(pub Identity, pub String);
 
@@ -278,7 +359,7 @@ impl FromRequestParts<Shared> for Authed {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &Shared) -> Result<Self, ApiError> {
-        let token = bearer(parts).ok_or_else(|| {
+        let token = credential(&state.cfg, parts).ok_or_else(|| {
             ApiError::new(
                 StatusCode::UNAUTHORIZED,
                 "unauthorized",
@@ -708,10 +789,30 @@ async fn login(
     ))
 }
 
-async fn logout(State(s): State<Shared>, Authed(who, token): Authed) -> ApiResult {
+async fn logout(
+    State(s): State<Shared>,
+    Authed(who, token): Authed,
+) -> Result<(axum::http::HeaderMap, Json<Value>), ApiError> {
     s.auth.locked().logout(&token);
     note(&s, "logout", &who, &[]);
-    Ok(Json(json!({ "ok": true })))
+    Ok((
+        cookie_headers(&s.cfg, clearing_cookie(&s.cfg)),
+        Json(json!({ "ok": true })),
+    ))
+}
+
+/// The headers of an answer that sets or takes away the cookie of the session (none when the switch is off or the line cannot be written).
+pub(crate) fn cookie_headers(
+    cfg: &crate::config::ServerConfig,
+    line: Option<header::HeaderValue>,
+) -> axum::http::HeaderMap {
+    let mut h = axum::http::HeaderMap::new();
+    if cfg.auth_remember_cookie {
+        if let Some(v) = line {
+            h.insert(header::SET_COOKIE, v);
+        }
+    }
+    h
 }
 
 async fn session(Authed(who, _): Authed) -> ApiResult {
@@ -2663,7 +2764,7 @@ pub(crate) fn identify_open(
     q: &TokenQuery,
 ) -> Result<(Identity, String), ApiError> {
     let unauthorized = |why: &str| ApiError::new(StatusCode::UNAUTHORIZED, "unauthorized", why);
-    let token = if let Some(t) = bearer(parts) {
+    let token = if let Some(t) = credential(&s.cfg, parts) {
         t
     } else if let Some(ticket) = &q.ticket {
         s.tickets

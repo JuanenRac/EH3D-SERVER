@@ -1878,4 +1878,216 @@ mod tests {
             StopRecord::at([4.0, 5.0, 6.0])
         );
     }
+
+    // ---- stop and go on, end to end, on a simulated GRBL with both status reports (`$10=1` machine position, `$10=0` work position) ----------------
+
+    use eh3d_controller::grbl::GrblController;
+    use eh3d_controller::grblsim::{Flavor, GrblDevice};
+    use eh3d_controller::wire::{Device, Impair, WireLink};
+
+    /// The simulated GRBL behind a cable, shared so that a second connection finds the machine where the first left it. With `work_report` its status
+    /// reports give the work position (`WPos`, GRBL `$10=0`) instead of the machine position (`MPos`, `$10=1`). A line takes `per_line` to be taken.
+    #[derive(Clone)]
+    struct Cabled {
+        machine: Arc<Mutex<GrblDevice>>,
+        work_report: bool,
+        per_line: Duration,
+    }
+
+    impl Device for Cabled {
+        fn input(&mut self, bytes: &[u8]) -> Vec<u8> {
+            if bytes.contains(&b'\n') {
+                thread::sleep(self.per_line);
+            }
+            let mut machine = self.machine.lock().unwrap();
+            let answer = machine.input(bytes);
+            if !self.work_report {
+                return answer;
+            }
+            let offset = machine.offset(0);
+            let text = String::from_utf8_lossy(&answer).to_string();
+            let mut out = String::new();
+            for line in text.split_inclusive('\n') {
+                out.push_str(&work_report_of(line, offset));
+            }
+            out.into_bytes()
+        }
+    }
+
+    /// A report of the machine position as the report of the work position of the same place.
+    fn work_report_of(line: &str, offset: [f64; 3]) -> String {
+        let Some(at) = line.find("MPos:") else {
+            return line.to_string();
+        };
+        let rest = &line[at + 5..];
+        let end = rest.find('|').or_else(|| rest.find('>')).unwrap();
+        let numbers: Vec<f64> = rest[..end].split(',').map(|n| n.parse().unwrap()).collect();
+        let mut report = format!(
+            "{}WPos:{:.3},{:.3},{:.3}{}",
+            &line[..at],
+            numbers[0] - offset[0],
+            numbers[1] - offset[1],
+            numbers[2] - offset[2],
+            &rest[end..]
+        );
+        // the work offset goes with every report here (the firmware sends it only now and then; what a job does when it is missing is for the test of the stop itself)
+        if !report.contains("WCO:") {
+            let at = report.rfind('>').unwrap();
+            report.insert_str(
+                at,
+                &format!("|WCO:{:.3},{:.3},{:.3}", offset[0], offset[1], offset[2]),
+            );
+        }
+        report
+    }
+
+    /// A job on a connection to the simulated machine, as `open_grbl` makes it: the port shared with the stop.
+    fn grbl_drive(
+        cable: &Cabled,
+        program: gcode::Program,
+        options: RunOptions,
+    ) -> (Arc<Shared>, JoinHandle<Result<GState, String>>) {
+        let shared = Arc::new(Shared::with(options));
+        let (link, handle) = crate::emergency::share(WireLink::new(cable.clone(), Impair::clean()));
+        let handle = Arc::new(handle);
+        let for_hold = handle.clone();
+        *shared.hold_now.locked() = Some(Box::new(move || for_hold.hold()));
+        let for_resume = handle.clone();
+        *shared.resume_now.locked() = Some(Box::new(move || for_resume.resume()));
+        *shared.stopper.locked() = Some(handle);
+        let controller = GrblController::new(link);
+        let worker = shared.clone();
+        let join = thread::spawn(move || {
+            let end = drive(
+                Box::new(controller),
+                &program.entries,
+                program.preamble,
+                program.resume,
+                Duration::from_secs(5),
+                &worker,
+            );
+            settle(&worker);
+            end
+        });
+        (shared, join)
+    }
+
+    fn long_program() -> String {
+        // the work zero is set where the head stands, so that the work position and the machine position differ
+        let mut text = String::from("G21 G90\nG0 X10 Y20 Z-1\nG10 L20 P0 X0 Y0 Z0\n");
+        for i in 0..300 {
+            text.push_str(&format!("G0 X{} Y{}\n", i % 50, (i * 3) % 50));
+        }
+        text
+    }
+
+    /// Stops a job that is on its way and gives what it left: the end state, the record of the stop and where the simulated machine stands.
+    fn stop_on_the_way(cable: &Cabled, text: &str) -> (GState, StopRecord, [f64; 3], usize) {
+        let program = gcode::parse(text, 0, false).unwrap();
+        let (shared, join) = grbl_drive(cable, program, RunOptions::default());
+        until("the job did not get going", || {
+            shared.next.load(Ordering::SeqCst) >= 40
+        });
+        shared.cancel.store(true, Ordering::SeqCst);
+        let end = join.join().unwrap().unwrap();
+        let record = shared.record.locked().clone().expect("a stop is recorded");
+        let at = cable.machine.lock().unwrap().position();
+        let reached = shared.next.load(Ordering::SeqCst);
+        (end, record, at, reached)
+    }
+
+    fn both_reports(check: impl Fn(&Cabled, &str, bool)) {
+        for work_report in [false, true] {
+            let cable = Cabled {
+                machine: Arc::new(Mutex::new(GrblDevice::new(Flavor::Grbl))),
+                work_report,
+                per_line: Duration::from_millis(4),
+            };
+            check(&cable, &long_program(), work_report);
+        }
+    }
+
+    #[test]
+    fn a_stop_records_the_machine_position_with_either_status_report() {
+        both_reports(|cable, text, work_report| {
+            let (end, record, at, reached) = stop_on_the_way(cable, text);
+            assert_eq!(end, GState::Cancelled, "work_report={work_report}");
+            assert!(reached < 300, "it was stopped on the way: {reached}");
+            // the position of the machine, not the work position (the offset is 10, 20, -1)
+            assert!(record.known, "work_report={work_report}: {record:?}");
+            assert_eq!(record.machine_mm, Some(at), "work_report={work_report}");
+        });
+    }
+
+    #[test]
+    fn a_stopped_job_goes_on_only_where_the_machine_was_left_with_either_status_report() {
+        both_reports(|cable, text, work_report| {
+            let (_, record, _, reached) = stop_on_the_way(cable, text);
+            let known = record.machine_mm.expect("known");
+            // the simulated move that was on its way has ended by the time a person looks again
+            for _ in 0..3 {
+                cable.machine.lock().unwrap().input(b"?");
+            }
+            // the reset of a machine that was still moving makes the controller alarm: the job is refused, with the reason, and nothing is sent
+            if cable.machine.lock().unwrap().alarm().is_some() {
+                let asked = RunOptions {
+                    expected_mm: Some(known),
+                    ..RunOptions::default()
+                };
+                let program = gcode::parse(text, reached, false).unwrap();
+                let (shared, join) = grbl_drive(cable, program, asked);
+                let refused = join.join().unwrap().unwrap_err();
+                assert!(
+                    refused.contains("alarm"),
+                    "work_report={work_report}: {refused}"
+                );
+                assert!(!shared.sent.load(Ordering::SeqCst));
+                let kept = shared.record.locked().clone().unwrap();
+                assert!(!kept.known, "{kept:?}");
+                // a person unlocks it; the position is the one that was recorded
+                cable.machine.lock().unwrap().input(b"$X\n");
+                // and the move that was on its way when the reset came is over
+                for _ in 0..3 {
+                    cable.machine.lock().unwrap().input(b"?");
+                }
+            }
+            // moved by hand while it stood: refused, nothing is sent
+            let asked = RunOptions {
+                expected_mm: Some([known[0] + 5.0, known[1], known[2]]),
+                ..RunOptions::default()
+            };
+            let program = gcode::parse(text, reached, false).unwrap();
+            let (shared, join) = grbl_drive(cable, program, asked);
+            let refused = join.join().unwrap().unwrap_err();
+            assert!(
+                refused.contains("not where the job left it"),
+                "work_report={work_report}: {refused}"
+            );
+            assert!(!shared.sent.load(Ordering::SeqCst), "nothing went out");
+            // where it was left: it waits for a person before the first move, then runs to the end
+            let asked = RunOptions {
+                expected_mm: Some(known),
+                ..RunOptions::default()
+            };
+            let program = gcode::parse(text, reached, false).unwrap();
+            assert!(program.resume);
+            let (shared, join) = grbl_drive(cable, program, asked);
+            until("the job did not wait for a person", || {
+                *shared.state.locked() == GState::Held(Hold::Resume) || join.is_finished()
+            });
+            assert!(
+                !join.is_finished(),
+                "work_report={work_report}: it ended before it was asked: {:?} {:?}",
+                shared.state.locked(),
+                shared.record.locked()
+            );
+            assert_eq!(shared.next.load(Ordering::SeqCst), 0, "no line went out");
+            shared.confirm.store(true, Ordering::SeqCst);
+            assert_eq!(
+                join.join().unwrap(),
+                Ok(GState::Done),
+                "work_report={work_report}"
+            );
+        });
+    }
 }

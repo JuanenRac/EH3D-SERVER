@@ -187,6 +187,7 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/work/machines/:id/hold/:hold` | DELETE | any login or token | Let a hold-to-run go |
 | `/api/v1/work/machines/:id/hold/:hold/beat` | POST | any login or token | Keep a hold-to-run alive while the finger is on the button |
 | `/api/v1/work/machines/:id/jog` | POST | operator + `jobs:start` | Jog a CNC machine |
+| `/api/v1/work/machines/:id/laser/adjust` | POST | operator + `jobs:start` | Change the power and the speed of a laser job that runs or is held, inside the limits |
 | `/api/v1/work/machines/:id/laser/inputs` | POST | admin + `machines:manage` | Report the inputs of the enclosure, the air assist and the focus of a laser machine |
 | `/api/v1/work/machines/:id/laser/objects` | POST | operator + `jobs:prepare` | List the objects of a vector job of a laser machine |
 | `/api/v1/work/machines/:id/laser/objects/check` | POST | operator + `jobs:prepare` | Check the settings of single objects of a vector job of a laser machine |

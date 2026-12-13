@@ -715,8 +715,21 @@ async fn the_bungard_plugin_works_on_the_same_machines_and_the_same_jobs_as_the_
     assert_eq!(went_on["state"], "running");
     // a held job and a running one can always be stopped
     let (status, stopped) = act(&s, &boss, &id, "cancel").await;
-    assert_eq!(status, StatusCode::OK, "{stopped}");
-    assert_eq!(stopped["state"], "cancelled");
+    if status == StatusCode::OK {
+        assert_eq!(stopped["state"], "cancelled");
+    } else {
+        // a job of two holes may be over by itself before the stop gets in: the answer then says it ended, and the job is done
+        // the book of the old routes may not have heard of the end yet (it looks every 150 ms): then it is still `not_in_state`
+        assert!(
+            status == StatusCode::CONFLICT
+                && matches!(
+                    stopped["error"].as_str(),
+                    Some("not_cancellable" | "not_in_state")
+                ),
+            "{status} {stopped}"
+        );
+        wait_for(&s, &boss, &id, "done").await;
+    }
     // the operator who is needed was told
     let (_, notes) = call(&s, Method::GET, "/api/v1/notifications", Some(&boss), None).await;
     let kinds: Vec<&str> = notes["notifications"]
@@ -931,4 +944,190 @@ async fn the_stream_tells_each_person_only_what_they_may_hear() {
         (status, none.is_none(), body["error"].as_str()),
         (StatusCode::UNAUTHORIZED, true, Some("unauthorized"))
     );
+}
+
+// ---- requests that arrive at once -----------------------------------------------------------------------------------------------------
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn jobs_sent_at_once_never_pass_the_limit_of_the_queue() {
+    let s = std::sync::Arc::new(common::server_with("work-queue-at-once", |c| {
+        c.work_queue_max = 3;
+    }));
+    let boss = admin(&s).await;
+    demo_machine(&s, &boss, "slow", 3_600_000).await;
+    let mut handles = Vec::new();
+    for _ in 0..16 {
+        let (s, boss) = (s.clone(), boss.clone());
+        handles.push(tokio::spawn(async move {
+            call(
+                &s,
+                Method::POST,
+                "/api/v1/work/jobs",
+                Some(&boss),
+                Some(json!({"machine": "slow", "request": {"kind": "demo", "steps": 3}, "name": "run", "app": "studio"})),
+            )
+            .await
+        }));
+    }
+    let mut answers = Vec::new();
+    for h in handles {
+        answers.push(h.await.unwrap());
+    }
+    let made = answers
+        .iter()
+        .filter(|(st, _)| *st == StatusCode::CREATED)
+        .count();
+    let full = answers
+        .iter()
+        .filter(|(st, b)| *st == StatusCode::TOO_MANY_REQUESTS && b["error"] == "queue_full")
+        .count();
+    assert_eq!((made, full), (3, 13), "{answers:?}");
+    let (_, page) = call(
+        &s,
+        Method::GET,
+        "/api/v1/work/jobs?state=queued",
+        Some(&boss),
+        None,
+    )
+    .await;
+    assert_eq!(
+        page["total"], 3,
+        "the queue holds what the limit says and no more"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_hold_a_resume_and_a_cancel_asked_at_once_leave_one_state_and_one_story() {
+    let s = std::sync::Arc::new(server("work-at-once"));
+    let boss = admin(&s).await;
+    demo_machine(&s, &boss, "slow", 3_600_000).await;
+    for round in 0..8 {
+        let job = job_on(&s, &boss, "slow", 3).await;
+        let id = job["id"].as_str().unwrap().to_string();
+        let (status, _) = act(&s, &boss, &id, "start").await;
+        assert_eq!(status, StatusCode::OK);
+        // sixteen requests at once: holds and resumes, and at the end one cancel
+        let mut handles = Vec::new();
+        for i in 0..16 {
+            let (s, boss, id) = (s.clone(), boss.clone(), id.clone());
+            let what = if i == 15 {
+                "cancel"
+            } else if i % 2 == 0 {
+                "pause"
+            } else {
+                "resume"
+            };
+            handles.push(tokio::spawn(async move {
+                (what, act(&s, &boss, &id, what).await)
+            }));
+        }
+        let mut cancel_won = false;
+        for h in handles {
+            let (what, (status, body)) = h.await.unwrap();
+            // each request is either done or refused for the state the job was in: never an error of the server
+            assert!(
+                status == StatusCode::OK
+                    || (status == StatusCode::CONFLICT
+                        && matches!(
+                            body["error"].as_str(),
+                            Some("not_in_state" | "not_cancellable")
+                        )),
+                "round {round}, {what}: {status} {body}"
+            );
+            if what == "cancel" && status == StatusCode::OK {
+                cancel_won = true;
+            }
+        }
+        // the book reads the machine again before it is looked at (a state that was moved while another request moved it too is settled by what the machine says)
+        s.state.work_refresh_one(&id);
+        let (_, now) = call(
+            &s,
+            Method::GET,
+            &format!("/api/v1/work/jobs/{id}"),
+            Some(&boss),
+            None,
+        )
+        .await;
+        let story: Vec<&str> = now["history"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|h| h["state"].as_str().unwrap())
+            .collect();
+        // the story is a walk through the states that are allowed, one step at a time
+        for pair in story.windows(2) {
+            assert!(
+                matches!(
+                    (pair[0], pair[1]),
+                    ("queued", "running")
+                        | ("running", "paused")
+                        | ("paused", "running")
+                        | ("running" | "paused", "cancelled")
+                ),
+                "round {round}: {story:?}"
+            );
+        }
+        assert_eq!(story.last().copied(), now["state"].as_str(), "{story:?}");
+        if cancel_won {
+            assert_eq!(now["state"], "cancelled");
+        }
+        // whatever it is, it can be stopped now, and the machine is free for the next round
+        if now["state"] != "cancelled" {
+            let (status, stopped) = act(&s, &boss, &id, "cancel").await;
+            assert_eq!(status, StatusCode::OK, "{stopped}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_stop_of_a_job_that_ended_by_itself_says_that_it_ended() {
+    let s = server("work-ended-before-stop");
+    let boss = admin(&s).await;
+    let (status, _) = call(
+        &s,
+        Method::POST,
+        "/api/v1/machines",
+        Some(&boss),
+        Some(json!({"id": "bm", "name": "Bungard", "model": "ccd-mtc", "connection": {"kind": "demo"}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    for round in 0..4 {
+        let (status, made) = call(
+            &s,
+            Method::POST,
+            "/api/v1/work/jobs",
+            Some(&boss),
+            Some(json!({"machine": "bm", "request": {"kind": "gcode", "name": "frame", "gcode": "G21 G90\nG0 X10 Y10\nM30\n"}})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let id = made["id"].as_str().unwrap().to_string();
+        let native = made["native"].as_str().unwrap().to_string();
+        let (status, _) = act(&s, &boss, &id, "start").await;
+        assert_eq!(status, StatusCode::OK);
+        // the machine is done; the queue may or may not have looked at it yet (nothing here asks it to)
+        let limit = Instant::now() + Duration::from_secs(60);
+        loop {
+            let (_, old) = call(
+                &s,
+                Method::GET,
+                &format!("/api/v1/jobs/{native}"),
+                Some(&boss),
+                None,
+            )
+            .await;
+            if old["state"] == "done" {
+                break;
+            }
+            assert!(Instant::now() < limit, "{old}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let (status, stopped) = act(&s, &boss, &id, "cancel").await;
+        assert_eq!(
+            (status, stopped["error"].as_str()),
+            (StatusCode::CONFLICT, Some("not_cancellable")),
+            "round {round}: {stopped}"
+        );
+    }
 }
