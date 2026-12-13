@@ -1,4 +1,8 @@
 {
+  "app": {
+    "available": false,
+    "offered": false
+  },
   "components": [
     {
       "can_undo": false,
@@ -59,10 +63,6 @@
       "state": "done"
     }
   ],
-  "app": {
-    "available": false,
-    "offered": false
-  },
   "upload": {
     "allowed": false,
     "arch": "aarch64",
