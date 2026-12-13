@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **No workflow runs on a timer any more:** the scheduled triggers (and the notice sent to the central dashboard, where there was one) are removed, so GitHub Actions only works on the software of this repository when it changes or when a person starts it.
+
 ## [0.3.4] - The Android app from the server, real GRBL jobs for a laser, a release installed without GitHub and stricter safety defaults (not tried on a machine)
 
 - **This version is not yet built or packaged:** format and lints pass and so do the Python tests; the Rust tests have not been run on this code, and there is no package for the CM5 yet.
