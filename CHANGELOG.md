@@ -5,6 +5,7 @@ All notable changes to this project are documented here.
 ## [Unreleased]
 
 - **A Bambu printer that shows another certificate is now refused (fix; not yet built, the Rust tests have not been run on this change):** the read of a printer looked for the word of the changed certificate at the top of its answer, but the word lives in the `read` block, so the refusal `bambu_certificate_changed` was never given and the state was shown instead. A small function now looks in the right place; 1 new test covers it. No other check of the same kind was found.
+- **The example of the answer about the updates is the one the server gives now (fix of a test):** `tests/examples/updates.json` had the `app` block (the offer of the Android app) at the end, while the server answers it in sorted order, so `the_answer_about_the_updates_matches_the_example_the_studio_reads` failed. The file is made again with `EH3D_WRITE_EXAMPLES=1`; the answer itself and its contract do not change. The copy that Studio reads (`src/examples/updates.json`) still has the old order and is taken with `tools/sync_api_examples.py`.
 
 ## [0.3.4] - The Android app from the server, real GRBL jobs for a laser, a release installed without GitHub and stricter safety defaults (not tried on a machine)
 
