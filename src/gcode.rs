@@ -437,7 +437,10 @@ const NOT_JUDGED: [&str; 10] = [
 ];
 
 /// The first thing that the reader of the suite could not read or judge in a line: its code and what it says.
-fn unreadable(code: &str) -> Option<(&'static str, String)> {
+///
+/// With `cycles` the drilling cycles `G81`, `G82` and `G83` are read the way the reader follows them; the other cycles stay refused. Only the reading of a CNC
+/// job asks for it, as only it follows the moves of a cycle.
+fn unreadable(code: &str, cycles: bool) -> Option<(&'static str, String)> {
     let program = eh3d_parser_gcode::parse(code, Dialect::Grbl);
     if let Some(d) = program
         .diagnostics
@@ -446,7 +449,16 @@ fn unreadable(code: &str) -> Option<(&'static str, String)> {
     {
         return Some((d.code, d.message.clone()));
     }
-    eh3d_parser_gcode::interpret(&program)
+    let trace = if cycles {
+        eh3d_parser_gcode::interpret_with_cycles(
+            &program,
+            &eh3d_parser_gcode::InterpretOptions::default(),
+            &eh3d_parser_gcode::CycleOptions::default(),
+        )
+    } else {
+        eh3d_parser_gcode::interpret(&program)
+    };
+    trace
         .diagnostics
         .into_iter()
         .find(|d| d.severity >= Severity::Error && NOT_JUDGED.contains(&d.code))
@@ -458,7 +470,7 @@ fn refuse_line<T>(raw: usize, why: &str) -> Result<T, GcodeError> {
 }
 
 /// A line that can be sent: refuses what is not G-code, and what the controller would read in another way than the server.
-fn check_line(raw: usize, code: &str, allow_dollar: bool) -> Result<(), GcodeError> {
+fn check_line(raw: usize, code: &str, allow_dollar: bool, cycles: bool) -> Result<(), GcodeError> {
     if code.chars().any(|c| c.is_control() && c != '\t') {
         return refuse_line(raw, "control characters are not G-code");
     }
@@ -478,7 +490,10 @@ fn check_line(raw: usize, code: &str, allow_dollar: bool) -> Result<(), GcodeErr
         }
         let command = dollar_command(code);
         // the words of a jog are read like any others
-        return match command.strip_prefix("$J=").and_then(unreadable) {
+        return match command
+            .strip_prefix("$J=")
+            .and_then(|jog| unreadable(jog, cycles))
+        {
             Some((what, message)) => refuse_line(raw, &format!("{what}: {message}")),
             None => Ok(()),
         };
@@ -495,7 +510,7 @@ fn check_line(raw: usize, code: &str, allow_dollar: bool) -> Result<(), GcodeErr
             "a block-delete line (`/`) is not taken by the controller",
         );
     }
-    if let Some((what, message)) = unreadable(code) {
+    if let Some((what, message)) = unreadable(code, cycles) {
         return refuse_line(raw, &format!("{what}: {message}"));
     }
     Ok(())
@@ -732,6 +747,26 @@ pub fn parse_with(
     restore_outputs: bool,
     allow_dollar: bool,
 ) -> Result<Program, GcodeError> {
+    parse_inner(text, skip, restore_outputs, allow_dollar, false)
+}
+
+/// Like [`parse`] for the reading of a CNC job: the drilling cycles `G81`, `G82` and `G83` are not refused here, as `cnc::analyze` follows their moves and judges them
+/// against the travel of the machine. Every other reader of a program (laser, plans, CAM) keeps refusing them.
+pub fn parse_following_cycles(
+    text: &str,
+    skip: usize,
+    restore_outputs: bool,
+) -> Result<Program, GcodeError> {
+    parse_inner(text, skip, restore_outputs, false, true)
+}
+
+fn parse_inner(
+    text: &str,
+    skip: usize,
+    restore_outputs: bool,
+    allow_dollar: bool,
+    cycles: bool,
+) -> Result<Program, GcodeError> {
     let raw: Vec<&str> = text.lines().collect();
     if raw.len() > MAX_LINES {
         return fail(
@@ -756,7 +791,7 @@ pub fn parse_with(
         if code.is_empty() || code == "%" {
             continue;
         }
-        check_line(n, &code, allow_dollar)?;
+        check_line(n, &code, allow_dollar, cycles)?;
         if let Some(end) = ended {
             return refuse_line(
                 n,

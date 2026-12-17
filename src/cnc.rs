@@ -238,24 +238,60 @@ pub fn analyze(entries: &[Entry], start: [f64; 3], cfg: &CncConfig) -> Result<An
     let (mut feed, mut rpm) = (0.0f64, 0.0f64);
     // arcs are followed in the XY plane only (G17)
     let mut flat = true;
+    // the drilling cycle in force (81, 82 or 83) with its retract plane, depth and peck in millimetres, and whether it comes back to the retract plane (G99)
+    let mut cycle: Option<i32> = None;
+    let (mut cycle_r, mut cycle_z, mut cycle_q): (Option<f64>, Option<f64>, Option<f64>) =
+        (None, None, None);
+    let mut cycle_to_r = false;
     for e in entries {
         let line_no = e.raw + 1;
         let words = gcode::words(&e.text);
         let mut target: [Option<f64>; 3] = [None; 3];
         let (mut ij, mut radius) = ((None, None), None);
+        let (mut cycle_here, mut peck) = (false, None);
         // the unit of a line counts for all its words, wherever the G20 or the G21 stands
         scale = gcode::unit_of(&words).unwrap_or(scale);
         for &(letter, v) in &words {
             match letter {
                 'G' => match (v * 10.0).round() as i32 {
-                    0 => motion = 0,
-                    10 => motion = 1,
-                    20 => motion = 2,
-                    30 => motion = 3,
+                    // a move of the first group ends the cycle
+                    0 => {
+                        motion = 0;
+                        cycle = None;
+                    }
+                    10 => {
+                        motion = 1;
+                        cycle = None;
+                    }
+                    20 => {
+                        motion = 2;
+                        cycle = None;
+                    }
+                    30 => {
+                        motion = 3;
+                        cycle = None;
+                    }
+                    800 => cycle = None,
+                    c @ (810 | 820 | 830) => {
+                        cycle = Some(c / 10);
+                        cycle_here = true;
+                    }
+                    980 => cycle_to_r = false,
+                    990 => cycle_to_r = true,
                     170 => flat = true,
                     180 | 190 => flat = false,
                     900 => absolute = true,
                     910 => absolute = false,
+                    // the zero of a work offset other than the first is kept by the controller, where the server cannot read it
+                    550..=590 => {
+                        return fail(
+                            "bad_gcode",
+                            format!(
+                                "line {line_no}: G{} is a work offset the server does not know, so the travel could not be checked",
+                                num(v)
+                            ),
+                        )
+                    }
                     280 | 300 | 100 | 920..=923 => {
                         return fail(
                             "bad_gcode",
@@ -291,6 +327,7 @@ pub fn analyze(entries: &[Entry], start: [f64; 3], cfg: &CncConfig) -> Result<An
                 'I' => ij.0 = Some(v * scale),
                 'J' => ij.1 = Some(v * scale),
                 'R' => radius = Some(v * scale),
+                'Q' => peck = Some(v * scale),
                 _ => {}
             }
         }
@@ -301,6 +338,101 @@ pub fn analyze(entries: &[Entry], start: [f64; 3], cfg: &CncConfig) -> Result<An
                 to[i] = if absolute { v } else { pos[i] + v };
                 moved = true;
             }
+        }
+        if let (Some(code), true) = (cycle, cycle_here || moved) {
+            // the holes of a cycle: the word R names the retract plane and Z the depth, and both stay for the next hole
+            if !absolute || !flat {
+                return fail(
+                    "bad_gcode",
+                    format!("line {line_no}: G{code} is followed only in absolute distances (G90) and in the XY plane (G17)"),
+                );
+            }
+            if radius.is_some() {
+                cycle_r = radius;
+            }
+            if target[2].is_some() {
+                cycle_z = target[2];
+            }
+            if peck.is_some() {
+                cycle_q = peck;
+            }
+            let (Some(r), Some(z)) = (cycle_r, cycle_z) else {
+                return fail(
+                    "bad_gcode",
+                    format!(
+                        "line {line_no}: G{code} needs the retract plane (R) and the depth (Z)"
+                    ),
+                );
+            };
+            if !(r.is_finite() && z.is_finite() && z < r) {
+                return fail(
+                    "bad_gcode",
+                    format!("line {line_no}: the depth of G{code} is not below its retract plane"),
+                );
+            }
+            if code == 83 && !cycle_q.is_some_and(|q| q.is_finite() && q > 0.0) {
+                return fail(
+                    "bad_gcode",
+                    format!("line {line_no}: G83 needs a peck (Q) above zero"),
+                );
+            }
+            let (x, y) = (target[0].unwrap_or(pos[0]), target[1].unwrap_or(pos[1]));
+            let safe = pos[2].max(r);
+            let back = if cycle_to_r { r } else { safe };
+            // the tool goes up to the retract plane, across, down to it, feeds down to the depth and comes back
+            let legs = [
+                ([pos[0], pos[1], safe], true),
+                ([x, y, safe], true),
+                ([x, y, r], true),
+                ([x, y, z], false),
+                ([x, y, back], true),
+            ];
+            let mut here = pos;
+            for (p, rapid) in legs {
+                if !cfg.inside(p) {
+                    if cfg.reject_out_of_travel {
+                        return fail(
+                            "out_of_travel",
+                            format!(
+                                "line {line_no}: the cycle goes outside the travel of the machine (X {}, Y {}, Z {})",
+                                travel_text(cfg.travel[0], false),
+                                travel_text(cfg.travel[1], false),
+                                travel_text(cfg.travel[2], true)
+                            ),
+                        );
+                    }
+                    if a.out_of_travel.last() != Some(&line_no) {
+                        a.out_of_travel.push(line_no);
+                    }
+                }
+                a.bounds = Some(match a.bounds {
+                    None => (p, p),
+                    Some((lo, hi)) => (
+                        [lo[0].min(p[0]), lo[1].min(p[1]), lo[2].min(p[2])],
+                        [hi[0].max(p[0]), hi[1].max(p[1]), hi[2].max(p[2])],
+                    ),
+                });
+                let d = ((p[0] - here[0]).powi(2)
+                    + (p[1] - here[1]).powi(2)
+                    + (p[2] - here[2]).powi(2))
+                .sqrt();
+                a.travel_mm += d;
+                let speed = if rapid {
+                    cfg.rapid_mm_min
+                } else if feed > 0.0 {
+                    feed
+                } else {
+                    1000.0
+                };
+                a.estimate_s += d / speed * 60.0;
+                here = p;
+            }
+            a.rapid_moves += 1;
+            a.cut_moves += 1;
+            pos = here;
+            a.lines.push(e.text.clone());
+            a.after.push((pos, rpm));
+            continue;
         }
         if moved {
             let mut seen: Vec<[f64; 3]> = vec![to];
@@ -527,10 +659,11 @@ impl CncEngine {
             Some(Value::Bool(b)) => *b,
             Some(_) => return Err(PluginError::Bad("restore_outputs is true or false".into())),
         };
-        let program = gcode::parse(&text, skip, restore).map_err(|e| CncError {
-            code: e.code,
-            detail: e.detail,
-        })?;
+        let program =
+            gcode::parse_following_cycles(&text, skip, restore).map_err(|e| CncError {
+                code: e.code,
+                detail: e.detail,
+            })?;
         if program.entries.len() > MAX_LINES {
             return Err(PluginError::Coded(
                 "too_big",
@@ -907,11 +1040,123 @@ G2 X30 Y50 I20 J0",
         let cfg = cfg_with(100.0);
         let e = analyze(&entries("M3 S20000"), [0.0; 3], &cfg).unwrap_err();
         assert_eq!(e.code, "spindle_limit");
-        for text in ["G28", "G30", "G92 X0", "G10 L2 P1 X0"] {
+        for text in [
+            "G28",
+            "G30",
+            "G92 X0",
+            "G10 L2 P1 X0",
+            "G55 G0 X1",
+            "G59 G0 X1",
+        ] {
             let e = analyze(&entries(text), [0.0; 3], &cfg).unwrap_err();
             assert_eq!(e.code, "bad_gcode", "{text}");
         }
         assert!(analyze(&entries("M3 S12000"), [0.0; 3], &cfg).is_ok());
+    }
+
+    fn cycles(text: &str) -> Vec<Entry> {
+        gcode::parse_following_cycles(text, 0, false)
+            .unwrap()
+            .entries
+    }
+
+    #[test]
+    fn the_holes_of_a_drilling_cycle_are_followed_and_kept_in_the_travel() {
+        let cfg = cfg_with(100.0);
+        let a = analyze(
+            &cycles("G0 Z5\nG81 X10 Y10 Z-3 R2 F100\nX20 Y20\nG80\nG0 X0 Y0\n"),
+            [0.0; 3],
+            &cfg,
+        )
+        .unwrap();
+        // the two holes go down to the depth and the bounds say so
+        assert_eq!(a.bounds.unwrap().0[2], -3.0);
+        assert_eq!(a.after[1].0, [10.0, 10.0, 5.0]);
+        assert_eq!(a.after[2].0, [20.0, 20.0, 5.0]);
+        assert_eq!(a.after[4].0, [0.0, 0.0, 5.0]);
+        assert_eq!((a.cut_moves, a.rapid_moves), (2, 4));
+        // with G99 the tool stays at the retract plane
+        let a = analyze(
+            &cycles("G0 Z5\nG99\nG81 X10 Y10 Z-3 R2 F100\n"),
+            [0.0; 3],
+            &cfg,
+        )
+        .unwrap();
+        assert_eq!(a.after[2].0, [10.0, 10.0, 2.0]);
+        // a peck cycle and a dwell cycle are read the same way
+        for text in ["G83 X5 Y5 Z-3 R2 Q1 F100", "G82 X5 Y5 Z-3 R2 P1 F100"] {
+            assert!(analyze(&cycles(text), [0.0; 3], &cfg).is_ok(), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_cycle_that_leaves_the_travel_or_cannot_be_followed_is_refused() {
+        let cfg = cfg_with(100.0);
+        for (text, code) in [
+            // the retract plane above the travel, though the depth is inside
+            ("G81 X10 Y10 Z-3 R50 F100", "out_of_travel"),
+            // the depth under the travel
+            ("G81 X10 Y10 Z-30 R2 F100", "out_of_travel"),
+            // the hole outside the bed
+            ("G81 X200 Y10 Z-3 R2 F100", "out_of_travel"),
+            // no depth or no retract plane
+            ("G81 X10 Y10 R2 F100", "bad_gcode"),
+            ("G81 X10 Y10 Z-3 F100", "bad_gcode"),
+            // a depth that is not below the retract plane
+            ("G81 X10 Y10 Z2 R2 F100", "bad_gcode"),
+            // no peck
+            ("G83 X10 Y10 Z-3 R2 F100", "bad_gcode"),
+            // relative distances and the other planes
+            ("G91\nG81 X10 Y10 Z-3 R2 F100", "bad_gcode"),
+            ("G18\nG81 X10 Y10 Z-3 R2 F100", "bad_gcode"),
+        ] {
+            let e = analyze(&cycles(text), [0.0; 3], &cfg).unwrap_err();
+            assert_eq!(e.code, code, "{text}");
+        }
+        // the cycles that the server does not follow are refused when the program is read
+        for text in [
+            "G73 X1 Z-3 R2 Q1\n",
+            "G84 X1 Z-3 R2\n",
+            "G89 X1 Z-3 R2 P1\n",
+        ] {
+            assert!(
+                gcode::parse_following_cycles(text, 0, false).is_err(),
+                "{text}"
+            );
+        }
+        // and every reader but the one of a CNC job refuses all of them
+        assert!(gcode::parse("G81 X1 Y1 Z-3 R2\n", 0, false).is_err());
+    }
+
+    #[test]
+    fn a_cycle_ends_with_a_move_of_the_first_group() {
+        let cfg = cfg_with(100.0);
+        // after G0 the words of the axes are a move and not a hole: the depth of the cycle is not drilled again
+        let a = analyze(
+            &cycles("G81 X10 Y10 Z-3 R2 F100\nG0 X20 Y20\n"),
+            [0.0; 3],
+            &cfg,
+        )
+        .unwrap();
+        assert_eq!(a.cut_moves, 1);
+        assert_eq!(a.after[1].0, [20.0, 20.0, 2.0]);
+    }
+
+    #[test]
+    fn the_cycles_agree_with_the_reader_of_the_suite() {
+        // the same program walked by the reader of the library gives the same box: the server and the library hold one idea of a hole
+        let cfg = cfg_with(100.0);
+        let text = "G0 Z5\nG98\nG83 X10 Y10 Z-3 R2 Q1 F100\nX20 Y15\nG80\nG0 X0 Y0 Z5\n";
+        let a = analyze(&cycles(text), [0.0; 3], &cfg).unwrap();
+        let program = eh3d_parser_gcode::parse(text, eh3d_parser_gcode::Dialect::Grbl);
+        let trace = eh3d_parser_gcode::interpret_with_cycles(
+            &program,
+            &eh3d_parser_gcode::InterpretOptions::default(),
+            &eh3d_parser_gcode::CycleOptions::default(),
+        );
+        let (lo, hi) = a.bounds.unwrap();
+        assert!((lo[2] - trace.min.z).abs() < 1e-9 && (hi[2] - trace.max.z).abs() < 1e-9);
+        assert!((hi[0] - trace.max.x).abs() < 1e-9 && (hi[1] - trace.max.y).abs() < 1e-9);
     }
 
     #[test]
