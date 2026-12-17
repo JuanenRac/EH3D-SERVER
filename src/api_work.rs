@@ -972,7 +972,8 @@ async fn create_phone_file(
     let PhoneFile { name, text } = b;
     let target = machine.clone();
     let created = run(move || {
-        if let Err(why) = crate::phone_files::check(kind, &name, &text) {
+        let extras = plugin.phone_file_extras(&state, &target);
+        if let Err(why) = crate::phone_files::check_with(kind, &name, &text, &extras) {
             return Ok(Err(why));
         }
         plugin.phone_file_check(&state, &target, &text)?;

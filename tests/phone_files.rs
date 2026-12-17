@@ -327,3 +327,49 @@ async fn a_bad_file_a_wrong_machine_or_a_viewer_queues_nothing() {
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert!(jobs(&w.s, &w.phone).await.is_empty());
 }
+
+#[tokio::test]
+async fn a_machine_with_its_places_and_tools_takes_the_codes_that_need_them() {
+    let w = shop("phone-places", true).await;
+    let (status, body) = call(
+        &w.s,
+        Method::POST,
+        "/api/v1/work/machines",
+        Some(&w.boss),
+        Some(
+            json!({"id": "c3", "name": "c3", "plugin": "cnc", "settings": {
+                "travel_x_mm": 100, "travel_y_mm": 100, "travel_z_mm": 50, "step_ms": 0,
+                "work_offsets": {"G55": {"x": 40, "y": 10, "z": 0}},
+                "reference_g28": {"x": 0, "y": 0, "z": 20},
+                "tool_table": {"1": {"radius_mm": 3, "length_mm": 5}},
+            }}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    // what the machine has the place, the origin or the tool for is taken
+    for text in [
+        "G21 G90\nG55\nG0 X10 Y10\nG54\nG0 X1\nM30\n",
+        "G21 G90\nG0 X50 Y50\nG28 Z0\nM30\n",
+        "G21 G90\nG43 H1\nG0 Z5\nG49\nG0 X1\nM30\n",
+        "G21 G90\nG0 X0 Y0\nG41 D1 G1 X10 Y0 F100\nG1 X50 Y0\nG40 G1 X60 Y10\nM30\n",
+    ] {
+        let (status, body) = send_file(&w.s, &w.phone, "c3", "a.nc", text).await;
+        assert_eq!(status, StatusCode::CREATED, "{text:?}: {body}");
+    }
+    // what it has not is refused: another system, G30, a tool that is not in the table, the right of a cut on the edge and a path out of the travel
+    for text in [
+        "G21 G90\nG56\nG0 X1\n",
+        "G21 G90\nG30\nG0 X1\n",
+        "G21 G90\nG43 H2\nG0 X1\n",
+        "G21 G90\nG0 X0 Y0\nG42 D1 G1 X10 Y0 F100\nG1 X50 Y0\nG40 G1 X60 Y10\n",
+        "G21 G90\nG55\nG0 X70 Y10\n",
+        "G21 G90\nG0 X1 D1\n",
+    ] {
+        let (status, body) = send_file(&w.s, &w.phone, "c3", "a.nc", text).await;
+        assert!(status.is_client_error(), "{text:?}: {status} {body}");
+    }
+    // the machine with none of it set takes none of it
+    let (status, body) = send_file(&w.s, &w.phone, "c1", "a.nc", "G21 G90\nG55\nG0 X1\n").await;
+    assert!(status.is_client_error(), "{status} {body}");
+}

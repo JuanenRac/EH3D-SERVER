@@ -30,7 +30,7 @@ async fn main() {
             }
             other => {
                 eprintln!("eh3d-server: unknown argument '{other}' (try --help)");
-                std::process::exit(2);
+                std::process::exit(eh3d_server::check::EXIT_USAGE);
             }
         }
     }
@@ -45,7 +45,8 @@ async fn main() {
         Ok(cfg) => cfg,
         Err(e) => {
             eprintln!("eh3d-server: {e}");
-            std::process::exit(2);
+            // the file of the settings does not verify: the same code as `--check` gives
+            std::process::exit(eh3d_server::check::EXIT_NOT_VERIFIED);
         }
     };
     let state = match AppState::open(cfg.clone()) {

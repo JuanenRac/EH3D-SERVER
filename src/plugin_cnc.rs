@@ -109,6 +109,10 @@ impl MachinePlugin for CncPlugin {
             .is_ok_and(|c| c.reject_out_of_travel && c.travel.iter().all(Option::is_some))
     }
 
+    fn phone_file_extras(&self, st: &Arc<AppState>, machine: &str) -> crate::phone_files::Extras {
+        Self::config(st, machine).map_or_else(|_| Default::default(), |c| c.phone_extras())
+    }
+
     fn phone_file_check(
         &self,
         _st: &Arc<AppState>,
