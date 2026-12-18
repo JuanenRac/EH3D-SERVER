@@ -522,6 +522,35 @@ op("POST", "/printers", "printers", "admin", "Register a printer in the list of 
    errors=PRINTERS_OFF + ["bad_request", "bad_printer", "printer_exists", "printers_full"],
    example={"name": "Printer by the window", "family": "bambu_lan", "link": "sim"})
 op("GET", "/printers/{id}", "printers", "viewer", "Read the state of a printer", scope="machines:view", ok=(200, "Printer", "application/json"), errors=PRINTERS_OFF + ["unknown_printer"])
+SCHEMAS.update({
+    "PrinterAccess": obj({
+        "schema": s("`eh3d.printers.access/1`."), "read_only": B, "printer": S, "name": S,
+        "lang": {"type": "string", "enum": ["en", "es", "de", "fr", "it", "ja", "zh", "pt-PT"]},
+        "state": S, "summary": s("One sentence: the state, the progress and the time left, in the language asked for."),
+        "urgency": {"type": "string", "enum": ["none", "info", "attention", "urgent"]},
+        "sound": {"type": "string", "enum": ["none", "soft", "alarm"], "description": "The sound a client may play. The server plays nothing."},
+        "speak": s("What a voice may read; empty while nothing needs attention."), "large_text": {"type": "boolean", "description": "A hint to show the text large."},
+        "alerts": arr(obj({
+            "source": S, "code": S, "severity": {"type": "string", "enum": ["error", "warning", "info"]},
+            "urgency": {"type": "string", "enum": ["none", "info", "attention", "urgent"]}, "sound": {"type": "string", "enum": ["none", "soft", "alarm"]},
+            "plain": s("The alert in plain words, general for the part of the printer and how serious it is."), "detail": s("What the printer said in words, when it did."),
+        }, ["source", "code", "severity", "urgency", "sound", "plain", "detail"])),
+        "translations_reviewed": {"type": "boolean", "description": "Always false: no native speaker has reviewed the texts."},
+    }, ["schema", "read_only", "printer", "lang", "state", "summary", "urgency", "sound", "speak", "large_text", "alerts", "translations_reviewed"]),
+    "PrinterHistory": obj({
+        "schema": s("`eh3d.printers.history/1`."), "read_only": B, "printer": S, "kept": {"type": "integer", "description": "The most events the server keeps in all."},
+        "events": arr(obj({
+            "at_unix": I, "printer": S, "kind": {"type": "string", "enum": ["started", "paused", "resumed", "finished", "failed", "cancelled", "error", "emergency"]},
+            "job_name": S, "alerts": arr(S),
+        }, ["at_unix", "printer", "kind", "job_name", "alerts"])),
+    }, ["schema", "read_only", "printer", "kept", "events"]),
+})
+op("GET", "/printers/{id}/access", "printers", "viewer", "Read the state of a printer in plain words", scope="machines:view", ok=(200, "PrinterAccess", "application/json"),
+   errors=PRINTERS_OFF + ["bad_request", "unknown_printer"], query=[q("lang", S, "One of `en`, `es`, `de`, `fr`, `it`, `ja`, `zh`, `pt-PT` (English when left out).")],
+   desc="The state, the progress and each alert in plain words, how urgent it is, and the sound and the voice a client may use. Nothing is asked of the printer.")
+op("GET", "/printers/{id}/history", "printers", "viewer", "Read how the prints of a printer went", scope="machines:view", ok=(200, "PrinterHistory", "application/json"),
+   errors=PRINTERS_OFF + ["unknown_printer"], query=[q("limit", I, "1 to 200; 50 when left out.")],
+   desc="When each print started, paused, went on and how it ended, the newest first, written by the server from what the printer said. Only the printers of the list have one.")
 op("PUT", "/printers/{id}", "printers", "admin", "Change a printer of the list", scope="machines:manage", body="PrinterChange", ok=(200, "Printer", "application/json"),
    errors=PRINTERS_OFF + ["bad_request", "printer_is_machine", "unknown_printer", "bad_printer", "printer_exists"], desc="Changes what the server keeps; nothing is sent to the printer. What is left out stays.")
 op("DELETE", "/printers/{id}", "printers", "admin", "Remove a printer from the list", scope="machines:manage", errors=PRINTERS_OFF + ["printer_is_machine", "unknown_printer"])
