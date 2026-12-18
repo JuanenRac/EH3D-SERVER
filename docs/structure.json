@@ -257,6 +257,20 @@
           }
         },
         {
+          "name": "printer_access.rs",
+          "tree_name": "printer_access.rs printer_history.rs",
+          "desc": {
+            "en": "the printers in plain words and the history of their prints",
+            "es": "las impresoras en palabras claras y el historial de sus impresiones",
+            "de": "die Drucker in einfachen Worten und der Verlauf ihrer Drucke",
+            "fr": "les imprimantes en mots simples et l'historique de leurs impressions",
+            "it": "le stampanti in parole semplici e la cronologia delle stampe",
+            "ja": "プリンターを平易な言葉で伝える機能と印刷の履歴",
+            "zh": "用通俗语言描述打印机及其打印历史",
+            "pt": "as impressoras em palavras simples e o historial das impressões"
+          }
+        },
+        {
           "name": "bambu_state.rs",
           "tree_name": "bambu_state.rs bambu_source.rs bambu_net.rs bambu_command.rs",
           "desc": {

@@ -27,6 +27,7 @@ use serde_json::{json, Value};
 use crate::bambu::normalize_fingerprint;
 use crate::config::ServerConfig;
 use crate::printer_drivers::TcpHttp;
+use crate::printer_history::History;
 use crate::printer_readers::{
     BambuReader, MoonrakerReader, ReadError, Reading, SimReader, StatusReader,
 };
@@ -341,6 +342,8 @@ pub struct Printers {
     secrets_path: PathBuf,
     pub limits: Limits,
     inner: Mutex<Inner>,
+    /// What happened to the prints (`src/printer_history.rs`). Locked after `inner`, never before.
+    history: Mutex<History>,
 }
 
 /// How a printer is, from the facts. The order of the rules is the safe one: what is not current is never shown as current.
@@ -386,6 +389,7 @@ impl Printers {
             path,
             secrets_path,
             limits: Limits::from_config(cfg),
+            history: Mutex::new(History::open(cfg.data_dir.join("printer-history.json"))),
             inner: Mutex::new(Inner {
                 records: list.into_iter().map(|r| (r.id.clone(), r)).collect(),
                 secrets,
@@ -518,6 +522,7 @@ impl Printers {
         if !renamed_only {
             inner.seen.remove(id);
             inner.slots.remove(id);
+            self.history.locked().forget(id);
         }
         Ok(r)
     }
@@ -535,7 +540,16 @@ impl Printers {
         }
         inner.seen.remove(id);
         inner.slots.remove(id);
+        self.history.locked().forget(id);
         Ok(())
+    }
+
+    /// The history of the prints of a printer of the list (`eh3d.printers.history/1`), the newest first; `None` when there is no such printer in the list.
+    pub fn history_document(&self, id: &str, limit: usize) -> Option<Value> {
+        if !self.inner.locked().records.contains_key(id) {
+            return None;
+        }
+        Some(self.history.locked().document(id, limit))
     }
 
     /// Whether a printer is not to be reached at all because a switch is off.
@@ -621,6 +635,17 @@ impl Printers {
                     r.status.alerts.iter().map(|a| a.code.clone()).collect(),
                 )
             });
+        // what happened to the print is written down from the state that was heard (a printer that did not answer says `unknown` and writes nothing)
+        let job = seen
+            .heard
+            .as_ref()
+            .map_or(String::new(), |(_, r)| r.status.job_name.clone());
+        let when = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        self.history
+            .locked()
+            .observe(id, state, &job, &alerts, when);
         let news =
             json!({ "type": "printer", "id": id, "health": h, "state": state, "alerts": alerts });
         let text = news.to_string();

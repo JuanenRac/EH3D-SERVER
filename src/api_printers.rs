@@ -10,7 +10,7 @@
 
 use std::time::Instant;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::get;
 use axum::Router;
@@ -28,6 +28,65 @@ pub fn routes() -> Router<Shared> {
             "/api/v1/printers/:id",
             get(get_printer).put(change_printer).delete(remove_printer),
         )
+        .route("/api/v1/printers/:id/access", get(printer_access))
+        .route("/api/v1/printers/:id/history", get(printer_history))
+}
+
+#[derive(Deserialize)]
+struct AccessQuery {
+    lang: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct HistoryQuery {
+    limit: Option<usize>,
+}
+
+/// The state and the alerts of a printer in plain words, with the sound and the voice a client may use (`eh3d.printers.access/1`). The words are in the language asked for
+/// with `?lang=` (one of the eight; English when it is left out); nothing is asked of the printer.
+async fn printer_access(
+    State(s): State<Shared>,
+    Authed(who, _): Authed,
+    Path(id): Path<String>,
+    Query(q): Query<AccessQuery>,
+) -> ApiResult {
+    crate::api::need(&who, Role::Viewer)?;
+    crate::api::need_scope(&who, "machines:view")?;
+    on(&s)?;
+    let lang = match q.lang.as_deref() {
+        None | Some("") => 0,
+        Some(tag) => crate::printer_access::lang_index(tag).ok_or_else(|| {
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "bad_request",
+                "the language is not one of en, es, de, fr, it, ja, zh, pt-PT",
+            )
+        })?,
+    };
+    view(&s, &id)
+        .or_else(|| machine(&s, &id))
+        .map(|found| axum::Json(crate::printer_access::access_document(&found, lang)))
+        .ok_or_else(|| PrinterError::Unknown.into())
+}
+
+/// How the prints of a printer of the list went (`eh3d.printers.history/1`), the newest first; `?limit=` takes 1 to 200 (50 when it is left out).
+async fn printer_history(
+    State(s): State<Shared>,
+    Authed(who, _): Authed,
+    Path(id): Path<String>,
+    Query(q): Query<HistoryQuery>,
+) -> ApiResult {
+    crate::api::need(&who, Role::Viewer)?;
+    crate::api::need_scope(&who, "machines:view")?;
+    on(&s)?;
+    let limit = q
+        .limit
+        .unwrap_or(50)
+        .clamp(1, crate::printer_history::MAX_EVENTS);
+    s.printers
+        .history_document(&id, limit)
+        .map(axum::Json)
+        .ok_or_else(|| PrinterError::Unknown.into())
 }
 
 impl From<PrinterError> for ApiError {
