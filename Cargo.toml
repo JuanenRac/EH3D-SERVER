@@ -64,3 +64,19 @@ rcgen = "=0.13.2"
 [profile.dev]
 # a lighter debug build: the file and line of a panic stay, the full debug symbols (the bulk of the target folder) do not
 debug = "line-tables-only"
+
+[workspace]
+
+[workspace.lints.rust]
+# unsafe code is refused; a module that really needs it says so with an explicit #[allow(unsafe_code)] and a comment that gives the reason
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+# the groups the CI already runs with warnings as errors, plus the three macros that must not reach a release
+all = { level = "deny", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+
+[lints]
+workspace = true
