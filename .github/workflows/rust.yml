@@ -48,25 +48,25 @@ jobs:
         with:
           persist-credentials: false
           repository: JuanenRac/EH3D-COMMON
-          ref: e57608728f8c26b79ee2716c5e1a94210c6f64e8
+          ref: 859d961263f0f6162d1d96834bb61cc81ae0bc76
           path: EH3D-COMMON
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: JuanenRac/EH3D-DRILLPRO
-          ref: edbc409bd789b99d6ebde7423fa5a915b365ebca
+          ref: b243596d24bccfcc2be82d1f65723d72451457c7
           path: EH3D-DRILLPRO
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: JuanenRac/EH3D-ROUTEPRO
-          ref: b76d50846eac25c177b88667832da70d22a343d0
+          ref: 21df0f51056b4fb3f2b502070bdaa01748392522
           path: EH3D-ROUTEPRO
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: JuanenRac/EH3D-CORE-LIBS
-          ref: ad0fcc6dfad77c992223a412d0430748199ac2dd
+          ref: 61f7e992ea32ce5196a07b6c4a72c5174acb1f78
           path: EH3D-CORE-LIBS
       - name: Rust toolchain
         shell: bash
