@@ -255,6 +255,11 @@ pub trait MachinePlugin: Send + Sync {
         false
     }
 
+    /// What the settings of the machine add to the short list of a program file from a phone (nothing for a kind that gives the server no more to judge with).
+    fn phone_file_extras(&self, _st: &Arc<AppState>, _machine: &str) -> crate::phone_files::Extras {
+        crate::phone_files::Extras::default()
+    }
+
     /// The checks of a program file from a phone that are stricter than the ones of every job of the machine.
     fn phone_file_check(
         &self,

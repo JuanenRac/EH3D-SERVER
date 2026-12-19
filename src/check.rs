@@ -6,8 +6,8 @@
 //! `eh3d-server --check [--config FILE]`: verifies what the server would start from, without starting it and without writing anything: the file of the settings, the file of
 //! the changes of the security page (`policy.json`) in the data folder and the contract of the settings the server embeds.
 //!
-//! The exit code tells what happened: [`EXIT_OK`] when every check passed, [`EXIT_NOT_VERIFIED`] when a check did not pass (the server would not start as it should, or would
-//! start with something it does not understand), and [`EXIT_USAGE`] for a command line that makes no sense.
+//! The exit code tells what happened: [`EXIT_OK`] (0) when every check passed, [`EXIT_NOT_VERIFIED`] (1) when a check did not pass (the server would not start as it should, or would
+//! start with something it does not understand), and [`EXIT_USAGE`] (2) for a command line that makes no sense.
 
 use std::path::Path;
 
@@ -18,7 +18,9 @@ pub const EXIT_OK: i32 = 0;
 /// The command could not be run (the server could not open its data).
 pub const EXIT_FAILED: i32 = 1;
 /// The verification was not passed: at least one check failed.
-pub const EXIT_NOT_VERIFIED: i32 = 2;
+pub const EXIT_NOT_VERIFIED: i32 = 1;
+/// The command line makes no sense (a word the command does not have): the same code in every program of the suite.
+pub const EXIT_USAGE: i32 = 2;
 
 /// What the checks found, one line each: `ok:` or `FAILED:` and what.
 pub struct Report {
@@ -145,7 +147,7 @@ mod tests {
     }
 
     #[test]
-    fn a_value_out_of_range_or_a_missing_file_is_not_verified_and_the_exit_code_is_two() {
+    fn a_value_out_of_range_or_a_missing_file_is_not_verified_and_the_exit_code_is_one() {
         let dir = folder("bad");
         let file = dir.join("server.cfg");
         std::fs::write(&file, "session_hours = 100000000\nno_such_key = 1\n").unwrap();
@@ -154,7 +156,8 @@ mod tests {
         assert_eq!(r.exit_code(), EXIT_NOT_VERIFIED);
         assert!(r.lines[0].starts_with("FAILED:"));
         let missing = verify(Some(&dir.join("absent.cfg")));
-        assert_eq!(missing.exit_code(), 2);
+        assert_eq!(missing.exit_code(), 1);
+        assert_eq!((EXIT_NOT_VERIFIED, EXIT_USAGE), (1, 2));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

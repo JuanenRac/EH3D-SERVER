@@ -7222,6 +7222,233 @@
         }
       }
     },
+    "/printers/{id}/access": {
+      "get": {
+        "operationId": "get_printers_id_access",
+        "tags": [
+          "printers"
+        ],
+        "summary": "Read the state of a printer in plain words",
+        "description": "The state, the progress and each alert in plain words, how urgent it is, and the sound and the voice a client may use. Nothing is asked of the printer. Role viewer or higher. Scope `machines:view` if the token is limited by scopes.",
+        "x-role": "viewer",
+        "x-scope": "machines:view",
+        "x-error-codes": [
+          "bad_request",
+          "forbidden_scope",
+          "printers_off",
+          "unauthorized",
+          "unknown_printer"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "description": "One of `en`, `es`, `de`, `fr`, `it`, `ja`, `zh`, `pt-PT` (English when left out).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrinterAccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused with `bad_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden_scope",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused with `unknown_printer`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unknown_printer",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Refused with `printers_off`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "printers_off",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/printers/{id}/history": {
+      "get": {
+        "operationId": "get_printers_id_history",
+        "tags": [
+          "printers"
+        ],
+        "summary": "Read how the prints of a printer went",
+        "description": "When each print started, paused, went on and how it ended, the newest first, written by the server from what the printer said. Only the printers of the list have one. Role viewer or higher. Scope `machines:view` if the token is limited by scopes.",
+        "x-role": "viewer",
+        "x-scope": "machines:view",
+        "x-error-codes": [
+          "forbidden_scope",
+          "printers_off",
+          "unauthorized",
+          "unknown_printer"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "1 to 200; 50 when left out.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrinterHistory"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden_scope",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused with `unknown_printer`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unknown_printer",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Refused with `printers_off`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "printers_off",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/tasks/kinds": {
       "get": {
         "operationId": "get_tasks_kinds",
@@ -24774,6 +25001,217 @@
             "type": "boolean"
           }
         },
+        "additionalProperties": false
+      },
+      "PrinterAccess": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string",
+            "description": "`eh3d.printers.access/1`."
+          },
+          "read_only": {
+            "type": "boolean"
+          },
+          "printer": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "lang": {
+            "type": "string",
+            "enum": [
+              "en",
+              "es",
+              "de",
+              "fr",
+              "it",
+              "ja",
+              "zh",
+              "pt-PT"
+            ]
+          },
+          "state": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string",
+            "description": "One sentence: the state, the progress and the time left, in the language asked for."
+          },
+          "urgency": {
+            "type": "string",
+            "enum": [
+              "none",
+              "info",
+              "attention",
+              "urgent"
+            ]
+          },
+          "sound": {
+            "type": "string",
+            "enum": [
+              "none",
+              "soft",
+              "alarm"
+            ],
+            "description": "The sound a client may play. The server plays nothing."
+          },
+          "speak": {
+            "type": "string",
+            "description": "What a voice may read; empty while nothing needs attention."
+          },
+          "large_text": {
+            "type": "boolean",
+            "description": "A hint to show the text large."
+          },
+          "alerts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": [
+                    "error",
+                    "warning",
+                    "info"
+                  ]
+                },
+                "urgency": {
+                  "type": "string",
+                  "enum": [
+                    "none",
+                    "info",
+                    "attention",
+                    "urgent"
+                  ]
+                },
+                "sound": {
+                  "type": "string",
+                  "enum": [
+                    "none",
+                    "soft",
+                    "alarm"
+                  ]
+                },
+                "plain": {
+                  "type": "string",
+                  "description": "The alert in plain words, general for the part of the printer and how serious it is."
+                },
+                "detail": {
+                  "type": "string",
+                  "description": "What the printer said in words, when it did."
+                }
+              },
+              "required": [
+                "source",
+                "code",
+                "severity",
+                "urgency",
+                "sound",
+                "plain",
+                "detail"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "translations_reviewed": {
+            "type": "boolean",
+            "description": "Always false: no native speaker has reviewed the texts."
+          }
+        },
+        "required": [
+          "schema",
+          "read_only",
+          "printer",
+          "lang",
+          "state",
+          "summary",
+          "urgency",
+          "sound",
+          "speak",
+          "large_text",
+          "alerts",
+          "translations_reviewed"
+        ],
+        "additionalProperties": false
+      },
+      "PrinterHistory": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string",
+            "description": "`eh3d.printers.history/1`."
+          },
+          "read_only": {
+            "type": "boolean"
+          },
+          "printer": {
+            "type": "string"
+          },
+          "kept": {
+            "type": "integer",
+            "description": "The most events the server keeps in all."
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "at_unix": {
+                  "type": "integer"
+                },
+                "printer": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "started",
+                    "paused",
+                    "resumed",
+                    "finished",
+                    "failed",
+                    "cancelled",
+                    "error",
+                    "emergency"
+                  ]
+                },
+                "job_name": {
+                  "type": "string"
+                },
+                "alerts": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "at_unix",
+                "printer",
+                "kind",
+                "job_name",
+                "alerts"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "schema",
+          "read_only",
+          "printer",
+          "kept",
+          "events"
+        ],
         "additionalProperties": false
       },
       "StoreFile": {

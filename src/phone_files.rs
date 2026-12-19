@@ -19,6 +19,8 @@ pub const MAX_LINE_LEN: usize = 200;
 const MAX_FEED: f64 = 30_000.0;
 /// The longest dwell (`G4 P`) a CNC file may carry, in seconds.
 const MAX_DWELL_S: f64 = 600.0;
+/// The deepest peck (`G83 Q`) a CNC file may carry, in the units of the file.
+const MAX_PECK_MM: f64 = 100.0;
 
 /// The applications of the phones: their logins make no CNC or laser job except through the route of the files.
 pub const PHONE_APPS: [&str; 3] = ["android", "ios", "watch"];
@@ -267,7 +269,7 @@ impl Kind {
 
     fn letters(self) -> &'static str {
         match self {
-            Kind::Cnc => "GMNXYZIJRFSP",
+            Kind::Cnc => "GMNXYZIJRFSPQ",
             Kind::Laser => "GMNXYIJRFS",
         }
     }
@@ -277,7 +279,10 @@ impl Kind {
         // only the first work offset (G54): the server does not know the others, so it could not check the travel against them
         let both = [0, 10, 20, 30, 170, 200, 210, 400, 540, 900, 910, 940];
         // the planes G18 and G19 only turn the arcs: the reading of a CNC job follows the straight moves and refuses an arc outside the XY plane
-        both.contains(&tenths) || (self == Kind::Cnc && [40, 180, 190, 490, 800].contains(&tenths))
+        // the drilling cycles G81, G82 and G83 (with G98 and G99) are taken for a CNC only: its reading follows each hole and judges it against the travel
+        both.contains(&tenths)
+            || (self == Kind::Cnc
+                && [40, 180, 190, 490, 800, 810, 820, 830, 980, 990].contains(&tenths))
     }
 
     fn m_allowed(self, tenths: i64) -> bool {
@@ -295,6 +300,7 @@ fn why_not(kind: Kind, letter: char, tenths: i64) -> &'static str {
         ('G', 530 | 550..=590) => "a work offset other than G54 is not known to the server, so the travel could not be checked",
         ('G', 380..=389) => "a probe move stops where the machine finds something, which the server cannot follow",
         ('G', 410 | 420 | 430 | 490) if kind == Kind::Cnc => "the compensation of the cutter changes the path, which the server cannot follow",
+        ('G', 730 | 810..=899) if kind == Kind::Cnc => "a canned cycle other than the drilling cycles G81, G82 and G83 moves by itself and is not judged by the server",
         ('G', 730 | 810..=899) => "a canned cycle moves by itself and is not judged by the server",
         ('M', 60) => "a tool change needs a person at the machine and is not taken from a phone",
         ('M', 980 | 990) => "a subprogram is not read by the server",
@@ -377,8 +383,30 @@ fn words_of(code: &str, n: usize) -> Result<Vec<(char, f64)>, String> {
     Ok(out)
 }
 
+/// What a machine adds to the short list of a CNC file because its settings give the server what it needs to judge it: the work systems G55 to G59 with an origin,
+/// G28 and G30 with a reference place, and G41/G42 (`D`) and G43 (`H`) with the tools of its table. A machine with nothing set adds nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Extras {
+    /// The `G` words, in tenths, that are taken besides the short list.
+    pub g: Vec<i64>,
+    /// The word `D` (the tool of `G41` and `G42`) is taken.
+    pub d: bool,
+    /// The word `H` (the tool of `G43`) is taken.
+    pub h: bool,
+}
+
 /// Checks the name, the size and the content of a file for a machine of this kind. The error says why the file is refused.
 pub fn check(kind: Kind, name: &str, text: &str) -> Result<(), String> {
+    check_with(kind, name, text, &Extras::default())
+}
+
+/// Like [`check`], with what the settings of the machine add to the list of a CNC file (see [`Extras`]; a laser takes none).
+pub fn check_with(kind: Kind, name: &str, text: &str, extras: &Extras) -> Result<(), String> {
+    let extras = if kind == Kind::Cnc {
+        extras.clone()
+    } else {
+        Extras::default()
+    };
     check_name(kind, name)?;
     if text.len() > MAX_BYTES {
         return Err(format!("the file is larger than {MAX_BYTES} bytes"));
@@ -419,9 +447,13 @@ pub fn check(kind: Kind, name: &str, text: &str) -> Result<(), String> {
             return Err(format!("line {n}: code after the end of the program"));
         }
         let words = words_of(code, n)?;
-        let mut dwell = false;
+        let (mut dwell, mut peck) = (false, false);
+        let (mut comp, mut length) = (false, false);
         for &(letter, v) in &words {
-            if !kind.letters().contains(letter) {
+            if !(kind.letters().contains(letter)
+                || (letter == 'D' && extras.d)
+                || (letter == 'H' && extras.h))
+            {
                 return Err(format!(
                     "line {n}: the word {letter} is not taken from a phone{}",
                     if letter == 'T' {
@@ -434,13 +466,19 @@ pub fn check(kind: Kind, name: &str, text: &str) -> Result<(), String> {
             let tenths = (v * 10.0).round() as i64;
             let exact = (v * 10.0 - tenths as f64).abs() < 1e-6;
             match letter {
-                'G' if !(exact && kind.g_allowed(tenths)) => {
+                'G' if !(exact && (kind.g_allowed(tenths) || extras.g.contains(&tenths))) => {
                     return Err(format!(
                         "line {n}: G{v} is not taken from a phone: {}",
                         why_not(kind, 'G', tenths)
                     ))
                 }
-                'G' => dwell |= tenths == 40,
+                'G' => {
+                    comp |= tenths == 410 || tenths == 420;
+                    length |= tenths == 430;
+                    // P is a dwell of G4 or of G82, and Q a peck of G83
+                    dwell |= tenths == 40 || tenths == 820;
+                    peck |= tenths == 830;
+                }
                 'M' if !(exact && kind.m_allowed(tenths)) => {
                     return Err(format!(
                         "line {n}: M{v} is not taken from a phone: {}",
@@ -458,10 +496,34 @@ pub fn check(kind: Kind, name: &str, text: &str) -> Result<(), String> {
                 _ => {}
             }
         }
+        // a radius or a length is never made up: the code names its tool on its own line
+        for (needs, word, code) in [(comp, 'D', "G41 or G42"), (length, 'H', "G43")] {
+            if needs && !words.iter().any(|w| w.0 == word) {
+                return Err(format!(
+                    "line {n}: {code} needs {word}, the tool number of the table of the machine"
+                ));
+            }
+        }
         for &(letter, v) in &words {
+            // D names the tool of the table for G41 and G42, H for G43: a whole number of the table, and on the line of its code only
+            if (letter == 'D' && !comp)
+                || (letter == 'H' && !length)
+                || (matches!(letter, 'D' | 'H')
+                    && !(v.fract() == 0.0 && (1.0..=999.0).contains(&v)))
+            {
+                return Err(format!(
+                    "line {n}: {letter} is taken only as the tool number (1 to 999) of {}",
+                    if letter == 'D' { "G41 or G42" } else { "G43" }
+                ));
+            }
             if letter == 'P' && !(dwell && (0.0..=MAX_DWELL_S).contains(&v)) {
                 return Err(format!(
-                    "line {n}: P is taken only as a dwell of G4, up to {MAX_DWELL_S} seconds"
+                    "line {n}: P is taken only as a dwell of G4 or G82, up to {MAX_DWELL_S} seconds"
+                ));
+            }
+            if letter == 'Q' && !(peck && v > 0.0 && v <= MAX_PECK_MM) {
+                return Err(format!(
+                    "line {n}: Q is taken only as the peck of G83, above 0 and up to {MAX_PECK_MM}"
                 ));
             }
         }
@@ -509,7 +571,13 @@ mod tests {
             "G53 G0 X0",
             "G55",
             "G38.2 Z-5",
-            "G81 X1 Z-1 R1 F10",
+            "G84 X1 Z-1 R1 F10",
+            "G73 X1 Z-1 R1 Q1 F10",
+            "G81 X1 Z-1 R1 Q1 F10",
+            "G82 X1 Z-1 R1 P9999 F10",
+            "G83 X1 Z-1 R1 F10 Q0",
+            "G83 X1 Z-1 R1 F10 Q101",
+            "G0 X1 Q1",
             "M6 T1",
             "T1",
             "M98 P10",
@@ -555,13 +623,92 @@ mod tests {
         assert!(why(Kind::Cnc, "G55").contains("G54"));
         assert!(why(Kind::Cnc, "G59").contains("G54"));
         assert!(why(Kind::Cnc, "G38.2 Z-5").contains("probe"));
-        assert!(why(Kind::Cnc, "G81 X1 Z-1 R1 F10").contains("canned cycle"));
+        assert!(why(Kind::Cnc, "G84 X1 Z-1 R1 F10").contains("other than the drilling cycles"));
+        assert!(why(Kind::Laser, "G81 X1 R1").contains("canned cycle"));
         assert!(why(Kind::Cnc, "G41 D1").contains("cutter"));
         assert!(why(Kind::Cnc, "M6").contains("tool change"));
         assert!(why(Kind::Cnc, "T2").contains("tool"));
         assert!(why(Kind::Cnc, "M98 P10").contains("subprogram"));
         assert!(why(Kind::Laser, "G92 X0").contains("shifts the zero"));
         assert!(why(Kind::Laser, "G41").contains("laser"));
+    }
+
+    #[test]
+    fn the_drilling_cycles_are_taken_for_a_cnc_only() {
+        let text = "G21 G90 G17\nG0 X0 Y0 Z5\nG98\nG81 X1 Y1 Z-2 R1 F100\nX2 Y2\nG82 X3 Y3 Z-2 R1 P1\nG99\nG83 X4 Y4 Z-3 R1 Q1\nG80\nM30\n";
+        assert_eq!(check(Kind::Cnc, "a.nc", text), Ok(()));
+        assert!(check(Kind::Laser, "a.nc", text).is_err());
+        // the other cycles and a peck that is not one are not
+        for line in ["G73 X1 Z-3 R1 Q1", "G85 X1 Z-3 R1", "G89 X1 Z-3 R1 P1"] {
+            assert!(
+                check(Kind::Cnc, "a.nc", &format!("G21\n{line}\nG0 X2\n")).is_err(),
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
+    fn what_the_machine_can_judge_is_added_to_the_list_and_nothing_else() {
+        let all = Extras {
+            g: vec![550, 590, 280, 300, 410, 420, 430],
+            d: true,
+            h: true,
+        };
+        let ok = |line: &str| check_with(Kind::Cnc, "a.nc", &format!("G21\n{line}\nG0 X2\n"), &all);
+        for line in [
+            "G55",
+            "G59 G0 X1",
+            "G28",
+            "G30 Z0",
+            "G41 D1",
+            "G42 D12 G1 X5 F100",
+            "G43 H3 Z5",
+            "G40",
+            "G49",
+        ] {
+            assert_eq!(ok(line), Ok(()), "{line}");
+            // the machine that adds nothing refuses the same line
+            assert!(
+                check(Kind::Cnc, "a.nc", &format!("G21\n{line}\nG0 X2\n")).is_err()
+                    == !matches!(line, "G40" | "G49"),
+                "{line}"
+            );
+        }
+        // what is not added stays refused, and D and H are tool numbers of their own codes
+        for line in [
+            "G56",
+            "G28.1",
+            "G30.1",
+            "G53 G0 X1",
+            "G92 X0",
+            "G10 L2 P1 X0",
+            "G43.1 Z1",
+            "G44",
+            "G41.1 D1",
+            "G41",
+            "G41 D0",
+            "G41 D1.5",
+            "G41 D1000",
+            "G0 X1 D1",
+            "G43",
+            "G43 H0",
+            "G0 X1 H1",
+            "G42 H1",
+            "G43 D1",
+            "T1",
+            "M6",
+        ] {
+            assert!(ok(line).is_err(), "{line}");
+        }
+        // a machine that adds only the origins takes no D or H, and a laser takes nothing of this
+        let only = Extras {
+            g: vec![550],
+            d: false,
+            h: false,
+        };
+        assert!(check_with(Kind::Cnc, "a.nc", "G55\nG0 X1\n", &only).is_ok());
+        assert!(check_with(Kind::Cnc, "a.nc", "G41 D1\nG0 X1\n", &only).is_err());
+        assert!(check_with(Kind::Laser, "a.nc", "G21\nG55\nG0 X1\n", &all).is_err());
     }
 
     #[test]

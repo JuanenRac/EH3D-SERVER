@@ -3,7 +3,7 @@
 // Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
 // GPL-3.0-or-later - see LICENSE
 // =============================================================================
-//! `eh3d-server --check`: the exit code is 0 when the verification passes and 2 when it does not, and nothing is written or started.
+//! `eh3d-server --check`: the exit code is 0 when the verification passes and 1 when it does not (2 is a command line that makes no sense), and nothing is written or started.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -29,7 +29,7 @@ fn run(file: &std::path::Path) -> (i32, String) {
 }
 
 #[test]
-fn the_check_exits_zero_when_it_passes_and_two_when_it_does_not() {
+fn the_check_exits_zero_when_it_passes_and_one_when_it_does_not() {
     let dir = folder("exit");
     let data = dir.join("data").to_string_lossy().replace('\\', "/");
     let good = dir.join("good.cfg");
@@ -45,13 +45,13 @@ fn the_check_exits_zero_when_it_passes_and_two_when_it_does_not() {
     let bad = dir.join("bad.cfg");
     std::fs::write(&bad, "session_hours = 0\n").unwrap();
     let (code, text) = run(&bad);
-    assert_eq!(code, 2, "{text}");
+    assert_eq!(code, 1, "{text}");
     assert!(text.contains("FAILED:"), "{text}");
 
     let (code, _) = run(&dir.join("absent.cfg"));
-    assert_eq!(code, 2);
+    assert_eq!(code, 1);
 
-    // a command line that makes no sense is still a usage error, with the same code the server has always given
+    // a command line that makes no sense is a usage error: 2, the code of every program of the suite for it
     let out = Command::new(env!("CARGO_BIN_EXE_eh3d-server"))
         .arg("--no-such-option")
         .output()
