@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- The workflows build against the current EH3D-COMMON and EH3D-CORE-LIBS.
+
 - **The settings contract lists the settings of the machines of each plugin (read only; no route and no behaviour changes):** `docs/settings-contract.json` and `GET /api/v1/settings/contract` have the new section `machine_settings` (`eh3d.machines.settings/1`): for each of the eleven plugins, every setting of a machine with its type, range, default, unit, which way is stricter, whether it is a secret, and its label and help in the eight languages (no native speaker has reviewed them). The generator fails when a setting of the code is missing, and `tests/machine_settings_contract.rs` checks the keys, defaults and ranges against the server. A client shows them and does not loosen them (`docs/CLIENT_SYNC.md`).
 
 ## [0.3.5] - The laser tabs and live adjustment, the G-code of a phone file and of a printer judged more closely, the drilling cycles of a CNC job followed, the work systems, reference places and tool table of a CNC machine followed, the remember-me token in an HttpOnly cookie and tests of a stop and of requests at once

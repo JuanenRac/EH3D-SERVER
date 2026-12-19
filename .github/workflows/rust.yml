@@ -48,7 +48,7 @@ jobs:
         with:
           persist-credentials: false
           repository: JuanenRac/EH3D-COMMON
-          ref: 859d961263f0f6162d1d96834bb61cc81ae0bc76
+          ref: v0.4.9
           path: EH3D-COMMON
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -66,7 +66,7 @@ jobs:
         with:
           persist-credentials: false
           repository: JuanenRac/EH3D-CORE-LIBS
-          ref: 61f7e992ea32ce5196a07b6c4a72c5174acb1f78
+          ref: v0.1.9
           path: EH3D-CORE-LIBS
       - name: Rust toolchain
         shell: bash
