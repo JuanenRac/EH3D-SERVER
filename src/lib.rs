@@ -56,6 +56,7 @@ pub mod jobs;
 pub mod laser;
 pub mod laser_bridges;
 pub mod laser_grbl;
+pub mod limit_memory;
 pub mod machines;
 pub mod marlin;
 pub mod mdns;

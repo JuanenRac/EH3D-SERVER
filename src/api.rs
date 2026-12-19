@@ -1509,20 +1509,26 @@ fn bungard_looser(found: &crate::tighten::Loosened) -> ApiError {
 async fn add_machine(
     State(s): State<Shared>,
     Authed(who, _): Authed,
-    ApiJson(record): ApiJson<MachineRecord>,
+    ApiJson(mut record): ApiJson<MachineRecord>,
 ) -> ApiResult {
     need(&who, Role::Admin)?;
     need_scope(&who, "machines:manage")?;
-    let shown = record.public();
-    {
+    let shown = {
         let mut machines = s.machines.locked();
         if machines.get(&record.id).is_none() {
-            if let Some(found) = crate::tighten::bungard_machine(None, &record) {
+            // a machine made again with the id of a deleted one keeps what that one had
+            let removed = s.limit_memory.locked().bungard(&record.id).cloned();
+            if let Some(old) = &removed {
+                crate::tighten::inherit_bungard(old, &mut record);
+            }
+            if let Some(found) = crate::tighten::bungard_machine(removed.as_ref(), &record) {
                 return Err(bungard_looser(&found));
             }
         }
+        let shown = record.public();
         machines.add(record)?;
-    }
+        shown
+    };
     note(
         &s,
         "machine_add",
@@ -1596,8 +1602,8 @@ async fn put_machine(
     }
     let shown = record.public();
     // a change of a machine that is not there is answered by `replace`
-    if old.is_some() {
-        if let Some(found) = crate::tighten::bungard_machine(old.as_ref(), &record) {
+    if let Some(old) = &old {
+        if let Some(found) = crate::tighten::bungard_machine(Some(&old.into()), &record) {
             return Err(bungard_looser(&found));
         }
     }
@@ -1662,7 +1668,7 @@ async fn spindle_put(
     };
     let mut wanted = old.clone();
     change.clone()(&mut wanted);
-    if let Some(found) = crate::tighten::bungard_machine(Some(&old), &wanted) {
+    if let Some(found) = crate::tighten::bungard_machine(Some(&(&old).into()), &wanted) {
         return Err(bungard_looser(&found));
     }
     let record = machines
@@ -1698,7 +1704,19 @@ async fn delete_machine(
             "a job is running on this machine",
         ));
     }
-    s.machines.locked().remove(&id)?;
+    {
+        let mut machines = s.machines.locked();
+        let limits = machines
+            .get(&id)
+            .map(crate::tighten::BungardLimits::from)
+            .ok_or_else(|| ApiError::from(MachineError::Unknown))?;
+        // written before the machine goes: if it cannot be kept, the machine stays
+        s.limit_memory
+            .locked()
+            .keep_bungard(&id, limits)
+            .map_err(|_| ApiError::from(MachineError::Storage))?;
+        machines.remove(&id)?;
+    }
     note(&s, "machine_delete", &who, &[("machine", &id)]);
     s.publish(json!({ "type": "machine", "id": id }));
     Ok(Json(json!({ "ok": true })))

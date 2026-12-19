@@ -7,8 +7,10 @@
 //! `machine_limit_looser`; loosening it is done by editing the file of the machines on the computer of the server, with the server stopped.
 //!
 //! Which way is stricter is the member `stricter` of the section `machine_settings` of the settings contract: `lower`, `higher`, or the value a switch or a word
-//! has when it is strict. What a machine does not say has the default of the contract, and a new machine is compared with those defaults.
+//! has when it is strict. What a machine does not say has the default of the contract, and a new machine is compared with those defaults, or with what a deleted
+//! machine of the same id had (`src/limit_memory.rs`).
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::machines::MachineRecord;
@@ -88,9 +90,58 @@ pub fn machine_settings(plugin: &str, old: &Value, new: &Value) -> Option<Loosen
     })
 }
 
+/// The limits of a Bungard machine.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct BungardLimits {
+    #[serde(default)]
+    pub spindle: String,
+    #[serde(default)]
+    pub spindle_guard: String,
+    #[serde(default)]
+    pub spindle_original: Option<Override>,
+    #[serde(default)]
+    pub spindle_vfd: Option<Override>,
+    #[serde(default)]
+    pub allow_dollar: bool,
+}
+
+impl From<&MachineRecord> for BungardLimits {
+    fn from(m: &MachineRecord) -> BungardLimits {
+        BungardLimits {
+            spindle: m.spindle.clone(),
+            spindle_guard: m.spindle_guard.clone(),
+            spindle_original: m.spindle_original,
+            spindle_vfd: m.spindle_vfd,
+            allow_dollar: m.allow_dollar,
+        }
+    }
+}
+
+/// A new machine that does not say its spindle or the ceilings of one takes those of the deleted machine of its id.
+pub fn inherit_bungard(old: &BungardLimits, new: &mut MachineRecord) {
+    if new.spindle.is_empty() {
+        new.spindle = old.spindle.clone();
+    }
+    new.spindle_original = new.spindle_original.or(old.spindle_original);
+    new.spindle_vfd = new.spindle_vfd.or(old.spindle_vfd);
+}
+
+/// The settings of a machine of `plugin` that are limits, as `settings` has them.
+pub fn limits_of(plugin: &str, settings: &Value) -> Map<String, Value> {
+    contract_of(plugin)
+        .iter()
+        .filter(|entry| !entry["stricter"].is_null())
+        .filter_map(|entry| {
+            let key = entry["key"].as_str()?;
+            let value = settings.get(key).filter(|v| !v.is_null())?;
+            Some((key.to_string(), value.clone()))
+        })
+        .collect()
+}
+
 /// The first limit of a Bungard machine that `new` would loosen from `old`; `old` is `None` for a new machine. The limits are the switch of the spindle
 /// (`reject` is strict), the `$` lines of GRBL (off is strict), the spindle that is said (not saying one means no job is judged) and the ceilings of each spindle.
-pub fn bungard_machine(old: Option<&MachineRecord>, new: &MachineRecord) -> Option<Loosened> {
+pub fn bungard_machine(old: Option<&BungardLimits>, new: &MachineRecord) -> Option<Loosened> {
     let lost = |key: &str, current: String, wanted: String| {
         Some(Loosened {
             key: key.into(),
@@ -111,16 +162,17 @@ pub fn bungard_machine(old: Option<&MachineRecord>, new: &MachineRecord) -> Opti
         }
     }
     for id in IDS {
-        let of = |m: &MachineRecord| -> Option<Override> {
+        let of = |m: &BungardLimits| -> Option<Override> {
             if id == "vfd" {
                 m.spindle_vfd
             } else {
                 m.spindle_original
             }
         };
+        let new = BungardLimits::from(new);
         let (before, after) = match (
             old.and_then(of).unwrap_or_default().over(id),
-            of(new).unwrap_or_default().over(id),
+            of(&new).unwrap_or_default().over(id),
         ) {
             (Some(before), Some(after)) => (before, after),
             _ => continue,

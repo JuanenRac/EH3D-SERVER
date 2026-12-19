@@ -4090,3 +4090,136 @@ async fn with_the_setting_on_an_answer_has_to_name_the_question() {
     let end = wait_state(&s, &token, &second, &["done", "failed"]).await;
     assert_eq!(end["state"], "failed", "{end}");
 }
+
+#[tokio::test]
+async fn a_deleted_machine_made_again_cannot_be_looser_than_it_was() {
+    let s = server("spindle-remember");
+    let boss = admin(&s).await;
+    demo_machine(&s, &boss, "m1").await;
+    let (status, body) = set_spindle(
+        &s,
+        &boss,
+        "m1",
+        json!({"spindle": "vfd", "vfd": {"max_xy_mm_min": 900}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = call(&s, Method::DELETE, "/api/v1/machines/m1", Some(&boss), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // a restart of the server reads the limits again
+    let cfg = eh3d_server::config::ServerConfig {
+        data_dir: s.dir.clone(),
+        auth_start_needs_station: false,
+        ..eh3d_server::config::ServerConfig::default()
+    };
+    let state = eh3d_server::state::AppState::open(cfg).unwrap();
+    let kept = state.limit_memory.lock().unwrap().bungard("m1").cloned();
+    assert_eq!(kept.expect("kept").spindle, "vfd");
+    drop(state);
+    for looser in [
+        json!({"spindle_vfd": {"max_xy_mm_min": 1500}}),
+        json!({"spindle_vfd": {}}),
+        json!({"allow_dollar": true}),
+        json!({"spindle_guard": "warn"}),
+    ] {
+        let mut record = json!({"id": "m1", "name": "Again", "connection": {"kind": "demo"}});
+        for (key, value) in looser.as_object().unwrap() {
+            record[key] = value.clone();
+        }
+        let (status, body) = call(
+            &s,
+            Method::POST,
+            "/api/v1/machines",
+            Some(&boss),
+            Some(record),
+        )
+        .await;
+        assert_eq!(
+            (status, body["error"].as_str()),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Some("machine_limit_looser")
+            ),
+            "{looser}: {body}"
+        );
+    }
+    // what is left out comes back as it was
+    let (status, shown) = call(
+        &s,
+        Method::POST,
+        "/api/v1/machines",
+        Some(&boss),
+        Some(json!({"id": "m1", "name": "Again", "connection": {"kind": "demo"}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{shown}");
+    assert_eq!(shown["spindle"], "vfd");
+    assert_eq!(shown["spindle_vfd"]["max_xy_mm_min"], 900);
+}
+
+#[tokio::test]
+async fn a_deleted_machine_of_a_plugin_made_again_cannot_be_looser_than_it_was() {
+    let s = server("plugin-remember");
+    let boss = admin(&s).await;
+    let make = |settings: Option<Value>| {
+        let mut body = json!({"id": "l1", "name": "Laser", "plugin": "laser"});
+        if let Some(settings) = settings {
+            body["settings"] = settings;
+        }
+        body
+    };
+    let path = "/api/v1/work/machines";
+    let strict = json!({"power_limit_pct": 20});
+    let (status, body) = call(
+        &s,
+        Method::POST,
+        path,
+        Some(&boss),
+        Some(make(Some(strict))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = call(
+        &s,
+        Method::DELETE,
+        "/api/v1/work/machines/l1",
+        Some(&boss),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let cfg = eh3d_server::config::ServerConfig {
+        data_dir: s.dir.clone(),
+        auth_start_needs_station: false,
+        ..eh3d_server::config::ServerConfig::default()
+    };
+    let state = eh3d_server::state::AppState::open(cfg).unwrap();
+    assert!(state
+        .limit_memory
+        .lock()
+        .unwrap()
+        .plugin("laser", "l1")
+        .is_some_and(|m| m["power_limit_pct"] == 20));
+    drop(state);
+    let looser = json!({"power_limit_pct": 80});
+    let (status, body) = call(
+        &s,
+        Method::POST,
+        path,
+        Some(&boss),
+        Some(make(Some(looser))),
+    )
+    .await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("machine_limit_looser")
+        ),
+        "{body}"
+    );
+    let (status, body) = call(&s, Method::POST, path, Some(&boss), Some(make(None))).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let kept = s.state.work.machines.lock().unwrap().get("l1").cloned();
+    assert_eq!(kept.expect("made").settings["power_limit_pct"], 20);
+}

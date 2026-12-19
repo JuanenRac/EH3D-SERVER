@@ -116,6 +116,7 @@ To restore: stop the server, move the data folder aside, unpack a copy (`tar -xz
 ## Safety of the deployment
 
 - The server is for the house or a VPN into it. It does not terminate TLS: put the proxy of the HTTPS section in front before anything outside the network reaches it.
+- The limits of a machine can only be made stricter through the API, also after deleting it and making it again. To loosen one, stop the server (`systemctl stop`), edit `machines.json` or `work-machines.json` of the data folder (for a deleted machine, remove its entry from `removed-machine-limits.json`) and start it again.
 - The data folder holds the users (Argon2 hashes), the tokens (SHA-256 hashes), the machines with the tokens of their nodes, and the jobs. Back it up (see Backups) and keep it private.
 - A job never starts by itself, and the node stops on its own when its link goes quiet (unless its setting for finishing a held job is on), so a crashed server does not leave a machine moving.
 

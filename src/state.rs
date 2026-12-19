@@ -67,6 +67,8 @@ pub struct AppState {
     pub started: std::time::Instant,
     pub auth: Mutex<Auth>,
     pub machines: Mutex<Machines>,
+    /// The limits of the deleted machines. Taken after the book of the machines, never before it.
+    pub limit_memory: Mutex<crate::limit_memory::LimitMemory>,
     pub jobs: Mutex<JobBook>,
     /// The jobs that are running, by the id of the job.
     pub runs: Mutex<HashMap<String, Arc<RealRun>>>,
@@ -247,6 +249,7 @@ impl AppState {
         }
         crate::plan::set_rack_max_slots(cfg.rack_max_slots);
         let machines = Machines::open(&cfg.data_dir)?;
+        let limit_memory = crate::limit_memory::LimitMemory::open(&cfg.data_dir)?;
         let jobs = JobBook::open(&cfg.data_dir, cfg.keep_jobs)?;
         let (events, _) = broadcast::channel(256);
         let (scoped, _) = broadcast::channel(256);
@@ -284,6 +287,7 @@ impl AppState {
             started: std::time::Instant::now(),
             auth: Mutex::new(auth),
             machines: Mutex::new(machines),
+            limit_memory: Mutex::new(limit_memory),
             jobs: Mutex::new(jobs),
             runs: Mutex::new(HashMap::new()),
             gcode_runs: Mutex::new(HashMap::new()),

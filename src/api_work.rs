@@ -270,14 +270,37 @@ async fn add_machine(
         )
         .into());
     }
-    let settings = settings_of(&s, &b.plugin, b.settings)?;
+    // a machine made again with the id of a deleted one keeps what that one had, and takes what the request leaves out
+    let removed = s
+        .limit_memory
+        .locked()
+        .plugin(&b.plugin, &b.id)
+        .cloned()
+        .unwrap_or_default();
+    let mut wanted = b.settings;
+    if !removed.is_empty() {
+        let mut object = match wanted.take() {
+            None | Some(Value::Null) => serde_json::Map::new(),
+            Some(Value::Object(object)) => object,
+            Some(_) => return Err(WError::BadSettings.into()),
+        };
+        for (key, value) in &removed {
+            let entry = object.entry(key.clone()).or_insert(Value::Null);
+            if entry.is_null() {
+                *entry = value.clone();
+            }
+        }
+        wanted = Some(Value::Object(object));
+    }
+    let settings = settings_of(&s, &b.plugin, wanted)?;
     let state = s.clone();
     let id = b.id.clone();
     let taken = run(move || Ok(state.work_find(&id).is_some())).await?;
     if taken {
         return Err(WError::MachineExists.into());
     }
-    if let Some(found) = crate::tighten::machine_settings(&b.plugin, &json!({}), &settings) {
+    let removed = Value::Object(removed);
+    if let Some(found) = crate::tighten::machine_settings(&b.plugin, &removed, &settings) {
         return Err(looser(&found));
     }
     let machine = WorkMachine {
@@ -373,7 +396,17 @@ async fn remove_machine(
     if open {
         return Err(WError::MachineBusy.into());
     }
-    s.work.machines.locked().remove(&id)?;
+    {
+        let mut book = s.work.machines.locked();
+        let machine = book.get(&id).ok_or(WError::UnknownMachine)?;
+        // written before the machine goes: if it cannot be kept, the machine stays
+        let limits = crate::tighten::limits_of(&machine.plugin, &machine.settings);
+        s.limit_memory
+            .locked()
+            .keep_plugin(&machine.plugin, &id, limits)
+            .map_err(|_| WError::Storage)?;
+        book.remove(&id)?;
+    }
     // the key of the compatibility routes goes with the machine
     let _ = s.compat_keys.revoke(&id);
     crate::api::note(&s, "work_machine_remove", &who, &[("machine", &id)]);
