@@ -8151,5 +8151,3850 @@
       }
     },
     "evidence": "simulator"
+  },
+  "machine_settings": {
+    "schema": "eh3d.machines.settings/1",
+    "read": {
+      "method": "GET",
+      "path": "/api/v1/work/machines",
+      "role": "viewer",
+      "scope": "machines:view",
+      "values": "The settings of each machine are in its `settings`; a secret one is masked."
+    },
+    "write": {
+      "method": "PUT",
+      "path": "/api/v1/work/machines/{id}",
+      "role": "admin",
+      "scope": "machines:manage",
+      "client_rule": "A client shows these settings and does not loosen them: `stricter` says which way is stricter (`lower`, `higher`, or the value of a switch that is stricter)."
+    },
+    "plugins": [
+      {
+        "plugin": "bambu",
+        "title": {
+          "en": "Bambu printer",
+          "es": "Impresora Bambu",
+          "de": "Bambu-Drucker",
+          "fr": "Imprimante Bambu",
+          "it": "Stampante Bambu",
+          "ja": "Bambu プリンター",
+          "zh": "Bambu 打印机",
+          "pt": "Impressora Bambu"
+        },
+        "settings": [
+          {
+            "key": "enabled",
+            "secret": false,
+            "type": "boolean",
+            "default": false,
+            "unit": null,
+            "stricter": false,
+            "label": {
+              "en": "Read the printer",
+              "es": "Leer la impresora",
+              "de": "Drucker auslesen",
+              "fr": "Lire l'imprimante",
+              "it": "Leggere la stampante",
+              "ja": "プリンターの読み取り",
+              "zh": "读取打印机",
+              "pt": "Ler a impressora"
+            },
+            "help": {
+              "en": "Lets the machine read the state of its printer. The server switch for reading must be on too.",
+              "es": "Permite a la máquina leer el estado de su impresora. El interruptor de lectura del servidor también debe estar encendido.",
+              "de": "Erlaubt das Lesen des Druckerstatus. Der Leseschalter des Servers muss auch an sein.",
+              "fr": "Autorise la lecture de l'état de l'imprimante. L'interrupteur de lecture du serveur doit aussi être activé.",
+              "it": "Consente di leggere lo stato della stampante. Anche l'interruttore di lettura del server dev'essere acceso.",
+              "ja": "プリンターの状態の読み取りを許可します。サーバー側の読み取りスイッチもオンが必要です。",
+              "zh": "允许读取打印机状态。服务器的读取开关也须打开。",
+              "pt": "Permite ler o estado da impressora. O interruptor de leitura do servidor também tem de estar ligado."
+            }
+          },
+          {
+            "key": "source",
+            "secret": false,
+            "type": "enum",
+            "values": [
+              "simulated",
+              "capture",
+              "network"
+            ],
+            "default": "simulated",
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Source of the messages",
+              "es": "Origen de los mensajes",
+              "de": "Quelle der Nachrichten",
+              "fr": "Source des messages",
+              "it": "Origine dei messaggi",
+              "ja": "メッセージの取得元",
+              "zh": "消息来源",
+              "pt": "Origem das mensagens"
+            },
+            "help": {
+              "en": "simulated, a capture file, or the real network link, which only reads.",
+              "es": "Simulado, un fichero de captura o la red real, que solo lee.",
+              "de": "Simuliert, Aufzeichnung oder echtes Netz, das nur liest.",
+              "fr": "Simulé, fichier de capture ou réseau réel, en lecture seule.",
+              "it": "Simulato, file di cattura o rete reale, in sola lettura.",
+              "ja": "模擬、キャプチャ、または読み取り専用の実ネットワーク。",
+              "zh": "模拟、抓取记录或只读的真实网络连接。",
+              "pt": "Simulado, ficheiro de captura ou a ligação real, que só lê."
+            }
+          },
+          {
+            "key": "capture",
+            "secret": false,
+            "type": "string",
+            "default": null,
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Capture file",
+              "es": "Fichero de captura",
+              "de": "Aufzeichnungsdatei",
+              "fr": "Fichier de capture",
+              "it": "File di cattura",
+              "ja": "キャプチャファイル",
+              "zh": "抓取记录文件",
+              "pt": "Ficheiro de captura"
+            },
+            "help": {
+              "en": "The file of the capture folder that is replayed when the source is a capture.",
+              "es": "El fichero de la carpeta de capturas que se reproduce cuando el origen es una captura.",
+              "de": "Die Datei im Aufzeichnungsordner, die bei der Quelle Aufzeichnung abgespielt wird.",
+              "fr": "Le fichier du dossier de captures rejoué quand la source est une capture.",
+              "it": "Il file della cartella delle catture riprodotto quando l'origine è una cattura.",
+              "ja": "取得元がキャプチャのときに再生する、キャプチャフォルダー内のファイル。",
+              "zh": "来源为抓取记录时回放的抓取文件夹中的文件。",
+              "pt": "O ficheiro da pasta de capturas reproduzido quando a origem é uma captura."
+            }
+          },
+          {
+            "key": "seed",
+            "secret": false,
+            "type": "integer",
+            "min": 0,
+            "max": 4294967295,
+            "default": 0,
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Seed of the simulated print",
+              "es": "Semilla de la impresión simulada",
+              "de": "Startwert des simulierten Drucks",
+              "fr": "Graine de l'impression simulée",
+              "it": "Seme della stampa simulata",
+              "ja": "模擬印刷の乱数シード",
+              "zh": "模拟打印种子",
+              "pt": "Semente da impressão simulada"
+            },
+            "help": {
+              "en": "The same seed gives the same simulated print.",
+              "es": "La misma semilla da la misma impresión simulada.",
+              "de": "Gleicher Startwert ergibt den gleichen Druck.",
+              "fr": "La même graine donne la même impression.",
+              "it": "Lo stesso seme dà la stessa stampa.",
+              "ja": "同じ値なら同じ模擬印刷になります。",
+              "zh": "相同种子产生相同的模拟打印。",
+              "pt": "A mesma semente dá a mesma impressão simulada."
+            }
+          },
+          {
+            "key": "steps",
+            "secret": false,
+            "type": "integer",
+            "min": 1,
+            "max": 1000,
+            "default": 20,
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Reports of the simulated print",
+              "es": "Informes de la impresión simulada",
+              "de": "Meldungen des simulierten Drucks",
+              "fr": "Rapports de l'impression simulée",
+              "it": "Rapporti della stampa simulata",
+              "ja": "模擬印刷の報告数",
+              "zh": "模拟打印报告数",
+              "pt": "Relatórios da impressão simulada"
+            },
+            "help": {
+              "en": "How many reports follow the first whole one.",
+              "es": "Cuántos informes siguen al primero completo.",
+              "de": "Wie viele Meldungen auf die erste vollständige folgen.",
+              "fr": "Combien de rapports suivent le premier complet.",
+              "it": "Quanti rapporti seguono il primo completo.",
+              "ja": "最初の完全な報告に続く数。",
+              "zh": "首个完整报告之后的报告数。",
+              "pt": "Quantos relatórios seguem o primeiro completo."
+            }
+          },
+          {
+            "key": "min_interval_s",
+            "secret": false,
+            "type": "integer",
+            "min": 1,
+            "max": 3600,
+            "default": 1,
+            "unit": "s",
+            "stricter": "higher",
+            "label": {
+              "en": "Least time between readings",
+              "es": "Tiempo mínimo entre lecturas",
+              "de": "Mindestabstand zwischen Lesungen",
+              "fr": "Intervalle minimal entre lectures",
+              "it": "Intervallo minimo tra letture",
+              "ja": "読み取りの最小間隔",
+              "zh": "读取最小间隔",
+              "pt": "Intervalo mínimo entre leituras"
+            },
+            "help": {
+              "en": "Never less than what the server allows.",
+              "es": "Nunca menos de lo que permite el servidor.",
+              "de": "Nie weniger, als der Server erlaubt.",
+              "fr": "Jamais moins que ce que permet le serveur.",
+              "it": "Mai meno di quanto consente il server.",
+              "ja": "サーバーの許可より短くなりません。",
+              "zh": "不短于服务器允许的值。",
+              "pt": "Nunca menos do que o servidor permite."
+            }
+          },
+          {
+            "key": "max_message_kb",
+            "secret": false,
+            "type": "integer",
+            "min": 1,
+            "max": 1024,
+            "default": 1024,
+            "unit": "KB",
+            "stricter": "lower",
+            "label": {
+              "en": "Largest message read",
+              "es": "Mensaje máximo leído",
+              "de": "Größte gelesene Nachricht",
+              "fr": "Message lu maximal",
+              "it": "Messaggio letto massimo",
+              "ja": "読み取る最大メッセージ",
+              "zh": "读取的最大消息",
+              "pt": "Maior mensagem lida"
+            },
+            "help": {
+              "en": "Never more than what the server allows.",
+              "es": "Nunca más de lo que permite el servidor.",
+              "de": "Nie mehr, als der Server erlaubt.",
+              "fr": "Jamais plus que ce que permet le serveur.",
+              "it": "Mai più di quanto consente il server.",
+              "ja": "サーバーの許可を超えることはありません。",
+              "zh": "不超过服务器允许的值。",
+              "pt": "Nunca mais do que o servidor permite."
+            }
+          },
+          {
+            "key": "write",
+            "secret": false,
+            "type": "boolean",
+            "default": false,
+            "unit": null,
+            "stricter": false,
+            "label": {
+              "en": "Send orders to the printer",
+              "es": "Enviar órdenes a la impresora",
+              "de": "Befehle an den Drucker senden",
+              "fr": "Envoyer des ordres à l'imprimante",
+              "it": "Invia ordini alla stampante",
+              "ja": "プリンターへの命令送信",
+              "zh": "向打印机下达指令",
+              "pt": "Enviar ordens à impressora"
+            },
+            "help": {
+              "en": "Lets the machine send orders. The server switches must be on too.",
+              "es": "Permite enviar órdenes. Los interruptores del servidor también deben estar encendidos.",
+              "de": "Erlaubt Befehle. Die Schalter des Servers müssen auch an sein.",
+              "fr": "Autorise les ordres. Les interrupteurs du serveur doivent aussi être activés.",
+              "it": "Consente gli ordini. Anche gli interruttori del server devono essere accesi.",
+              "ja": "命令送信を許可します。サーバー側のスイッチもオンが必要です。",
+              "zh": "允许下达指令。服务器开关也须打开。",
+              "pt": "Permite enviar ordens. Os interruptores do servidor também têm de estar ligados."
+            }
+          },
+          {
+            "key": "nozzle_max_c",
+            "secret": false,
+            "type": "integer",
+            "min": 1,
+            "max": 300,
+            "default": 300,
+            "unit": "°C",
+            "stricter": "lower",
+            "label": {
+              "en": "Highest nozzle temperature",
+              "es": "Temperatura máxima de la boquilla",
+              "de": "Höchste Düsentemperatur",
+              "fr": "Température maximale de la buse",
+              "it": "Temperatura massima dell'ugello",
+              "ja": "ノズルの最高温度",
+              "zh": "喷嘴最高温度",
+              "pt": "Temperatura máxima do bico"
+            },
+            "help": {
+              "en": "Never more than what the server allows.",
+              "es": "Nunca más de lo que permite el servidor.",
+              "de": "Nie mehr, als der Server erlaubt.",
+              "fr": "Jamais plus que ce que permet le serveur.",
+              "it": "Mai più di quanto consente il server.",
+              "ja": "サーバーの許可を超えることはありません。",
+              "zh": "不超过服务器允许的值。",
+              "pt": "Nunca mais do que o servidor permite."
+            }
+          },
+          {
+            "key": "bed_max_c",
+            "secret": false,
+            "type": "integer",
+            "min": 1,
+            "max": 100,
+            "default": 100,
+            "unit": "°C",
+            "stricter": "lower",
+            "label": {
+              "en": "Highest bed temperature",
+              "es": "Temperatura máxima de la cama",
+              "de": "Höchste Betttemperatur",
+              "fr": "Température maximale du plateau",
+              "it": "Temperatura massima del piatto",
+              "ja": "ベッドの最高温度",
+              "zh": "热床最高温度",
+              "pt": "Temperatura máxima da cama"
+            },
+            "help": {
+              "en": "The hottest the bed may be asked to be.",
+              "es": "Lo más caliente que se puede pedir a la cama.",
+              "de": "Höchste Temperatur, die für das Bett verlangt werden darf.",
+              "fr": "La température la plus haute qu'on peut demander au plateau.",
+              "it": "La temperatura più alta che si può chiedere al piatto.",
+              "ja": "ベッドに指定できる最高温度。",
+              "zh": "热床允许设定的最高温度。",
+              "pt": "O mais quente que se pode pedir à cama."
+            }
+          },
+          {
+            "key": "heat_max_s",
+            "secret": false,
+            "type": "integer",
+            "min": 1,
+            "max": 3600,
+            "default": 3600,
+            "unit": "s",
+            "stricter": "lower",
+            "label": {
+              "en": "Longest time a heater stays on",
+              "es": "Tiempo máximo de un calefactor encendido",
+              "de": "Längste Heizdauer",
+              "fr": "Durée maximale de chauffe",
+              "it": "Durata massima del riscaldamento",
+              "ja": "ヒーターの最長通電時間",
+              "zh": "加热器最长开启时间",
+              "pt": "Tempo máximo de um aquecedor ligado"
+            },
+            "help": {
+              "en": "After this time the heater is turned off.",
+              "es": "Pasado este tiempo se apaga el calefactor.",
+              "de": "Danach wird der Heizer ausgeschaltet.",
+              "fr": "Passé ce délai, le chauffage est coupé.",
+              "it": "Dopo questo tempo il riscaldatore si spegne.",
+              "ja": "この時間が過ぎるとヒーターを切ります。",
+              "zh": "超过此时间后关闭加热器。",
+              "pt": "Passado este tempo o aquecedor é desligado."
+            }
+          }
+        ]
+      },
+      {
+        "plugin": "cad",
+        "title": {
+          "en": "CAD station",
+          "es": "Estación CAD",
+          "de": "CAD-Station",
+          "fr": "Poste CAO",
+          "it": "Stazione CAD",
+          "ja": "CAD ステーション",
+          "zh": "CAD 工作站",
+          "pt": "Estação CAD"
+        },
+        "settings": [
+          {
+            "key": "max_items",
+            "secret": false,
+            "type": "integer",
+            "min": 1,
+            "max": 100000,
+            "default": 5000,
+            "unit": null,
+            "stricter": "lower",
+            "label": {
+              "en": "Most items",
+              "es": "Máximo de elementos",
+              "de": "Höchstzahl der Elemente",
+              "fr": "Nombre maximal d'éléments",
+              "it": "Numero massimo di elementi",
+              "ja": "最大項目数",
+              "zh": "最大项目数",
+              "pt": "Máximo de elementos"
+            },
+            "help": {
+              "en": "The most items a job or a project may have.",
+              "es": "Los elementos que como mucho puede tener un trabajo o un proyecto.",
+              "de": "Höchstzahl der Elemente eines Auftrags oder Projekts.",
+              "fr": "Le nombre maximal d'éléments d'un travail ou projet.",
+              "it": "Il numero massimo di elementi di un lavoro o progetto.",
+              "ja": "ジョブやプロジェクトの最大項目数。",
+              "zh": "任务或项目的最大项目数。",
+              "pt": "O máximo de elementos de um trabalho ou projeto."
+            }
+          },
+          {
+            "key": "sim_rate",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 100000,
+            "default": 1,
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Speed of the simulator",
+              "es": "Velocidad del simulador",
+              "de": "Simulatorgeschwindigkeit",
+              "fr": "Vitesse du simulateur",
+              "it": "Velocità del simulatore",
+              "ja": "シミュレーターの速度",
+              "zh": "模拟器速度",
+              "pt": "Velocidade do simulador"
+            },
+            "help": {
+              "en": "Times faster than real time. 0: no waiting.",
+              "es": "Veces más rápido que el tiempo real. 0: sin esperas.",
+              "de": "Faktor gegenüber Echtzeit. 0: ohne Warten.",
+              "fr": "Multiple du temps réel. 0 : sans attente.",
+              "it": "Multiplo del tempo reale. 0: senza attese.",
+              "ja": "実時間の何倍か。0 は待ちなし。",
+              "zh": "相对实时的倍数。0 表示不等待。",
+              "pt": "Vezes mais rápido que o tempo real. 0: sem esperas."
+            }
+          }
+        ]
+      },
+      {
+        "plugin": "cam",
+        "title": {
+          "en": "CAM worker",
+          "es": "Trabajador CAM",
+          "de": "CAM-Arbeiter",
+          "fr": "Poste FAO",
+          "it": "Elaboratore CAM",
+          "ja": "CAM ワーカー",
+          "zh": "CAM 处理器",
+          "pt": "Executor CAM"
+        },
+        "settings": [
+          {
+            "key": "max_depth_mm",
+            "secret": false,
+            "type": "number",
+            "min": 0.01,
+            "max": 20,
+            "default": 3,
+            "unit": "mm",
+            "stricter": "lower",
+            "label": {
+              "en": "Deepest cut",
+              "es": "Corte más profundo",
+              "de": "Tiefster Schnitt",
+              "fr": "Passe la plus profonde",
+              "it": "Taglio più profondo",
+              "ja": "最大切り込み深さ",
+              "zh": "最大切深",
+              "pt": "Corte mais profundo"
+            },
+            "help": {
+              "en": "The deepest cut a job may ask for.",
+              "es": "El corte más profundo que puede pedir un trabajo.",
+              "de": "Tiefster Schnitt, den ein Auftrag verlangen darf.",
+              "fr": "La profondeur maximale qu'un travail peut demander.",
+              "it": "Il taglio più profondo che un lavoro può chiedere.",
+              "ja": "ジョブが指定できる最大深さ。",
+              "zh": "任务可要求的最大切深。",
+              "pt": "O corte mais profundo que um trabalho pode pedir."
+            }
+          },
+          {
+            "key": "max_feed_mm_min",
+            "secret": false,
+            "type": "number",
+            "min": 1,
+            "max": 30000,
+            "default": 3000,
+            "unit": "mm/min",
+            "stricter": "lower",
+            "label": {
+              "en": "Fastest cutting feed",
+              "es": "Avance de corte máximo",
+              "de": "Höchster Schnittvorschub",
+              "fr": "Avance de coupe maximale",
+              "it": "Avanzamento di taglio massimo",
+              "ja": "切削の最高送り",
+              "zh": "最大切削进给",
+              "pt": "Avanço de corte máximo"
+            },
+            "help": {
+              "en": "The fastest feed a job may ask for.",
+              "es": "El avance máximo que puede pedir un trabajo.",
+              "de": "Höchster Vorschub, den ein Auftrag verlangen darf.",
+              "fr": "L'avance maximale qu'un travail peut demander.",
+              "it": "L'avanzamento massimo che un lavoro può chiedere.",
+              "ja": "ジョブが指定できる最高送り速度。",
+              "zh": "任务可要求的最大进给。",
+              "pt": "O avanço máximo que um trabalho pode pedir."
+            }
+          },
+          {
+            "key": "max_spindle_rpm",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 65535,
+            "default": 30000,
+            "unit": "rpm",
+            "stricter": "lower",
+            "label": {
+              "en": "Most spindle turns",
+              "es": "Revoluciones máximas del husillo",
+              "de": "Höchste Spindeldrehzahl",
+              "fr": "Vitesse de broche maximale",
+              "it": "Giri massimi del mandrino",
+              "ja": "主軸の最高回転数",
+              "zh": "主轴最高转速",
+              "pt": "Rotações máximas da árvore"
+            },
+            "help": {
+              "en": "The most turns a job may ask of the spindle.",
+              "es": "Las revoluciones que como mucho puede pedir un trabajo al husillo.",
+              "de": "Höchste Drehzahl, die ein Auftrag verlangen darf.",
+              "fr": "Le régime maximal qu'un travail peut demander.",
+              "it": "I giri massimi che un lavoro può chiedere.",
+              "ja": "ジョブが主軸に指定できる最高回転数。",
+              "zh": "任务可要求的主轴最高转速。",
+              "pt": "As rotações máximas que um trabalho pode pedir."
+            }
+          },
+          {
+            "key": "max_safe_z_mm",
+            "secret": false,
+            "type": "number",
+            "min": 0.1,
+            "max": 100,
+            "default": 50,
+            "unit": "mm",
+            "stricter": "lower",
+            "label": {
+              "en": "Highest safe height",
+              "es": "Altura segura máxima",
+              "de": "Höchste Sicherheitshöhe",
+              "fr": "Hauteur de sécurité maximale",
+              "it": "Altezza di sicurezza massima",
+              "ja": "退避高さの上限",
+              "zh": "最大安全高度",
+              "pt": "Altura segura máxima"
+            },
+            "help": {
+              "en": "The highest safe height a job may ask for.",
+              "es": "La altura segura más alta que puede pedir un trabajo.",
+              "de": "Höchste Sicherheitshöhe, die ein Auftrag verlangen darf.",
+              "fr": "La hauteur de sécurité maximale demandable.",
+              "it": "La massima altezza di sicurezza chiedibile.",
+              "ja": "ジョブが指定できる最大の退避高さ。",
+              "zh": "任务可要求的最大安全高度。",
+              "pt": "A maior altura segura que um trabalho pode pedir."
+            }
+          },
+          {
+            "key": "travel_x_mm",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 5000,
+            "default": null,
+            "unit": "mm",
+            "stricter": "lower",
+            "label": {
+              "en": "Travel of X",
+              "es": "Recorrido de X",
+              "de": "Verfahrweg X",
+              "fr": "Course en X",
+              "it": "Corsa X",
+              "ja": "X の可動範囲",
+              "zh": "X 行程",
+              "pt": "Curso de X"
+            },
+            "help": {
+              "en": "A move outside 0 to this is refused. Not set: not checked.",
+              "es": "Se rechaza un movimiento fuera de 0 a este valor. Sin poner: no se comprueba.",
+              "de": "Bewegungen außerhalb 0 bis zu diesem Wert werden abgelehnt. Leer: keine Prüfung.",
+              "fr": "Un mouvement hors de 0 à cette valeur est refusé. Absent : non vérifié.",
+              "it": "Un movimento fuori da 0 a questo valore è rifiutato. Assente: non controllato.",
+              "ja": "0 からこの値の外への移動は拒否。未設定は確認なし。",
+              "zh": "超出 0 到此值的移动会被拒绝。未设置则不检查。",
+              "pt": "Um movimento fora de 0 a este valor é recusado. Sem valor: não se verifica."
+            }
+          },
+          {
+            "key": "travel_y_mm",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 5000,
+            "default": null,
+            "unit": "mm",
+            "stricter": "lower",
+            "label": {
+              "en": "Travel of Y",
+              "es": "Recorrido de Y",
+              "de": "Verfahrweg Y",
+              "fr": "Course en Y",
+              "it": "Corsa Y",
+              "ja": "Y の可動範囲",
+              "zh": "Y 行程",
+              "pt": "Curso de Y"
+            },
+            "help": {
+              "en": "A move outside 0 to this is refused. Not set: not checked.",
+              "es": "Se rechaza un movimiento fuera de 0 a este valor. Sin poner: no se comprueba.",
+              "de": "Bewegungen außerhalb 0 bis zu diesem Wert werden abgelehnt. Leer: keine Prüfung.",
+              "fr": "Un mouvement hors de 0 à cette valeur est refusé. Absent : non vérifié.",
+              "it": "Un movimento fuori da 0 a questo valore è rifiutato. Assente: non controllato.",
+              "ja": "0 からこの値の外への移動は拒否。未設定は確認なし。",
+              "zh": "超出 0 到此值的移动会被拒绝。未设置则不检查。",
+              "pt": "Um movimento fora de 0 a este valor é recusado. Sem valor: não se verifica."
+            }
+          },
+          {
+            "key": "max_gcode_lines",
+            "secret": false,
+            "type": "integer",
+            "min": 100,
+            "max": 1000000,
+            "default": 200000,
+            "unit": null,
+            "stricter": "lower",
+            "label": {
+              "en": "Most lines of G-code",
+              "es": "Máximo de líneas de G-code",
+              "de": "Höchstzahl G-Code-Zeilen",
+              "fr": "Nombre maximal de lignes G-code",
+              "it": "Numero massimo di righe G-code",
+              "ja": "G コードの最大行数",
+              "zh": "G 代码最大行数",
+              "pt": "Máximo de linhas de G-code"
+            },
+            "help": {
+              "en": "The most lines a job may make or check.",
+              "es": "Las líneas que como mucho puede generar o comprobar un trabajo.",
+              "de": "Höchstzahl der Zeilen, die ein Auftrag erzeugen oder prüfen darf.",
+              "fr": "Le nombre maximal de lignes qu'un travail peut produire ou vérifier.",
+              "it": "Le righe che un lavoro può al massimo produrre o controllare.",
+              "ja": "ジョブが生成・検査できる最大行数。",
+              "zh": "任务可生成或检查的最大行数。",
+              "pt": "O máximo de linhas que um trabalho pode gerar ou verificar."
+            }
+          },
+          {
+            "key": "max_grid_cells",
+            "secret": false,
+            "type": "integer",
+            "min": 10000,
+            "max": 20000000,
+            "default": 4000000,
+            "unit": null,
+            "stricter": "lower",
+            "label": {
+              "en": "Most cells of the isolation grid",
+              "es": "Máximo de celdas de la rejilla",
+              "de": "Höchstzahl Rasterzellen",
+              "fr": "Nombre maximal de cellules de la grille",
+              "it": "Numero massimo di celle della griglia",
+              "ja": "絶縁グリッドの最大セル数",
+              "zh": "隔离网格最大单元数",
+              "pt": "Máximo de células da grelha"
+            },
+            "help": {
+              "en": "The most cells of the grid used to compute an isolation.",
+              "es": "Las celdas que como mucho usa la rejilla al calcular un aislamiento.",
+              "de": "Höchstzahl der Rasterzellen für die Isolationsberechnung.",
+              "fr": "Cellules maximales de la grille de calcul d'une isolation.",
+              "it": "Celle massime della griglia per calcolare un isolamento.",
+              "ja": "絶縁経路の計算に使う最大セル数。",
+              "zh": "计算隔离路径所用网格的最大单元数。",
+              "pt": "As células máximas da grelha no cálculo de um isolamento."
+            }
+          },
+          {
+            "key": "max_input_mib",
+            "secret": false,
+            "type": "number",
+            "min": 1,
+            "max": 64,
+            "default": 64,
+            "unit": "MiB",
+            "stricter": "lower",
+            "label": {
+              "en": "Most input of a job",
+              "es": "Entrada máxima de un trabajo",
+              "de": "Größte Auftragseingabe",
+              "fr": "Entrée maximale d'un travail",
+              "it": "Ingresso massimo di un lavoro",
+              "ja": "ジョブ入力の上限",
+              "zh": "任务输入上限",
+              "pt": "Entrada máxima de um trabalho"
+            },
+            "help": {
+              "en": "The most text a job may bring.",
+              "es": "El texto que como mucho puede traer un trabajo.",
+              "de": "Höchste Textmenge, die ein Auftrag mitbringen darf.",
+              "fr": "La quantité maximale de texte d'un travail.",
+              "it": "La quantità massima di testo di un lavoro.",
+              "ja": "ジョブが持ち込めるテキストの上限。",
+              "zh": "任务可携带的最大文本量。",
+              "pt": "O máximo de texto que um trabalho pode trazer."
+            }
+          },
+          {
+            "key": "item_ms",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 3600000,
+            "default": 0,
+            "unit": "ms",
+            "stricter": null,
+            "label": {
+              "en": "Simulated time per step",
+              "es": "Tiempo simulado por paso",
+              "de": "Simulierte Zeit je Schritt",
+              "fr": "Temps simulé par étape",
+              "it": "Tempo simulato per passo",
+              "ja": "1ステップの模擬時間",
+              "zh": "每步模拟时间",
+              "pt": "Tempo simulado por passo"
+            },
+            "help": {
+              "en": "Time of one step in the simulator. 0 ends the job as soon as it runs.",
+              "es": "Tiempo de un paso en el simulador. 0 termina el trabajo en cuanto corre.",
+              "de": "Zeit je Schritt im Simulator. 0 beendet den Auftrag sofort.",
+              "fr": "Durée d'une étape dans le simulateur. 0 termine aussitôt.",
+              "it": "Durata di un passo nel simulatore. 0 termina subito.",
+              "ja": "シミュレーターの1ステップ時間。0 は即時終了。",
+              "zh": "模拟器中每步时间。0 表示立即结束。",
+              "pt": "Tempo de um passo no simulador. 0 termina logo."
+            }
+          }
+        ]
+      },
+      {
+        "plugin": "cnc",
+        "title": {
+          "en": "CNC machine",
+          "es": "Máquina CNC",
+          "de": "CNC-Maschine",
+          "fr": "Machine CNC",
+          "it": "Macchina CNC",
+          "ja": "CNC 機械",
+          "zh": "CNC 机床",
+          "pt": "Máquina CNC"
+        },
+        "settings": [
+          {
+            "key": "connection",
+            "secret": false,
+            "type": "object",
+            "default": {
+              "kind": "demo"
+            },
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Connection",
+              "es": "Conexión",
+              "de": "Verbindung",
+              "fr": "Connexion",
+              "it": "Connessione",
+              "ja": "接続",
+              "zh": "连接",
+              "pt": "Ligação"
+            },
+            "help": {
+              "en": "How the machine is reached. A key it holds is never shown again.",
+              "es": "Cómo se llega a la máquina. La clave que contenga no se vuelve a mostrar.",
+              "de": "Wie die Maschine erreicht wird. Ein enthaltener Schlüssel wird nie wieder angezeigt.",
+              "fr": "Comment joindre la machine. Une clé qu'elle contient n'est jamais réaffichée.",
+              "it": "Come si raggiunge la macchina. Una chiave contenuta non viene più mostrata.",
+              "ja": "機械への接続方法。含まれるキーは二度と表示されません。",
+              "zh": "与机器的连接方式。其中的密钥不再显示。",
+              "pt": "Como se chega à máquina. Uma chave nela contida nunca mais é mostrada."
+            }
+          },
+          {
+            "key": "travel_x_mm",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 5000,
+            "default": null,
+            "unit": "mm",
+            "stricter": "lower",
+            "label": {
+              "en": "Travel of X",
+              "es": "Recorrido de X",
+              "de": "Verfahrweg X",
+              "fr": "Course en X",
+              "it": "Corsa X",
+              "ja": "X の可動範囲",
+              "zh": "X 行程",
+              "pt": "Curso de X"
+            },
+            "help": {
+              "en": "A move outside 0 to this is refused. Not set: not checked.",
+              "es": "Se rechaza un movimiento fuera de 0 a este valor. Sin poner: no se comprueba.",
+              "de": "Bewegungen außerhalb 0 bis zu diesem Wert werden abgelehnt. Leer: keine Prüfung.",
+              "fr": "Un mouvement hors de 0 à cette valeur est refusé. Absent : non vérifié.",
+              "it": "Un movimento fuori da 0 a questo valore è rifiutato. Assente: non controllato.",
+              "ja": "0 からこの値の外への移動は拒否。未設定は確認なし。",
+              "zh": "超出 0 到此值的移动会被拒绝。未设置则不检查。",
+              "pt": "Um movimento fora de 0 a este valor é recusado. Sem valor: não se verifica."
+            }
+          },
+          {
+            "key": "travel_y_mm",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 5000,
+            "default": null,
+            "unit": "mm",
+            "stricter": "lower",
+            "label": {
+              "en": "Travel of Y",
+              "es": "Recorrido de Y",
+              "de": "Verfahrweg Y",
+              "fr": "Course en Y",
+              "it": "Corsa Y",
+              "ja": "Y の可動範囲",
+              "zh": "Y 行程",
+              "pt": "Curso de Y"
+            },
+            "help": {
+              "en": "A move outside 0 to this is refused. Not set: not checked.",
+              "es": "Se rechaza un movimiento fuera de 0 a este valor. Sin poner: no se comprueba.",
+              "de": "Bewegungen außerhalb 0 bis zu diesem Wert werden abgelehnt. Leer: keine Prüfung.",
+              "fr": "Un mouvement hors de 0 à cette valeur est refusé. Absent : non vérifié.",
+              "it": "Un movimento fuori da 0 a questo valore è rifiutato. Assente: non controllato.",
+              "ja": "0 からこの値の外への移動は拒否。未設定は確認なし。",
+              "zh": "超出 0 到此值的移动会被拒绝。未设置则不检查。",
+              "pt": "Um movimento fora de 0 a este valor é recusado. Sem valor: não se verifica."
+            }
+          },
+          {
+            "key": "travel_z_mm",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 5000,
+            "default": null,
+            "unit": "mm",
+            "stricter": "lower",
+            "label": {
+              "en": "Travel of Z",
+              "es": "Recorrido de Z",
+              "de": "Verfahrweg Z",
+              "fr": "Course en Z",
+              "it": "Corsa Z",
+              "ja": "Z の可動範囲",
+              "zh": "Z 行程",
+              "pt": "Curso de Z"
+            },
+            "help": {
+              "en": "A move outside minus to plus this value is refused. Not set: not checked.",
+              "es": "Se rechaza un movimiento fuera de menos a más este valor. Sin poner: no se comprueba.",
+              "de": "Bewegungen außerhalb minus bis plus dieses Werts werden abgelehnt. Leer: keine Prüfung.",
+              "fr": "Un mouvement hors de moins à plus cette valeur est refusé. Absent : non vérifié.",
+              "it": "Un movimento fuori da meno a più questo valore è rifiutato. Assente: non controllato.",
+              "ja": "この値の±を超える移動は拒否。未設定は確認なし。",
+              "zh": "超出正负此值的移动会被拒绝。未设置则不检查。",
+              "pt": "Um movimento fora de menos a mais este valor é recusado. Sem valor: não se verifica."
+            }
+          },
+          {
+            "key": "reject_out_of_travel",
+            "secret": false,
+            "type": "boolean",
+            "default": true,
+            "unit": null,
+            "stricter": true,
+            "label": {
+              "en": "Refuse programs out of travel",
+              "es": "Rechazar programas fuera de recorrido",
+              "de": "Programme außerhalb des Wegs ablehnen",
+              "fr": "Refuser hors course",
+              "it": "Rifiuta fuori corsa",
+              "ja": "可動範囲外を拒否",
+              "zh": "拒绝超行程程序",
+              "pt": "Recusar programas fora do curso"
+            },
+            "help": {
+              "en": "A program that leaves the travel of the machine is refused.",
+              "es": "Se rechaza un programa que se salga del recorrido.",
+              "de": "Ein Programm, das den Verfahrweg verlässt, wird abgelehnt.",
+              "fr": "Un programme qui sort de la course est refusé.",
+              "it": "Un programma che esce dalla corsa è rifiutato.",
+              "ja": "可動範囲を出るプログラムは拒否されます。",
+              "zh": "超出行程的程序会被拒绝。",
+              "pt": "Um programa que saia do curso é recusado."
+            }
+          },
+          {
+            "key": "jog_max_mm",
+            "secret": false,
+            "type": "number",
+            "min": 0.01,
+            "max": 500,
+            "default": 50,
+            "unit": "mm",
+            "stricter": "lower",
+            "label": {
+              "en": "Longest jog",
+              "es": "Desplazamiento manual máximo",
+              "de": "Längster Jog-Schritt",
+              "fr": "Déplacement manuel maximal",
+              "it": "Spostamento jog massimo",
+              "ja": "ジョグの最大距離",
+              "zh": "点动最大距离",
+              "pt": "Deslocamento manual máximo"
+            },
+            "help": {
+              "en": "The longest manual move of one order.",
+              "es": "El movimiento manual más largo de una orden.",
+              "de": "Längste manuelle Bewegung je Befehl.",
+              "fr": "Le plus long déplacement manuel par ordre.",
+              "it": "Lo spostamento manuale più lungo per comando.",
+              "ja": "1回の指令で動かせる最大距離。",
+              "zh": "单条指令的最大手动移动距离。",
+              "pt": "O movimento manual mais longo de uma ordem."
+            }
+          },
+          {
+            "key": "jog_max_feed",
+            "secret": false,
+            "type": "number",
+            "min": 1,
+            "max": 30000,
+            "default": 1000,
+            "unit": "mm/min",
+            "stricter": "lower",
+            "label": {
+              "en": "Fastest jog feed",
+              "es": "Avance máximo en manual",
+              "de": "Höchster Jog-Vorschub",
+              "fr": "Avance maximale en manuel",
+              "it": "Avanzamento jog massimo",
+              "ja": "ジョグの最高送り",
+              "zh": "点动最大进给",
+              "pt": "Avanço máximo em manual"
+            },
+            "help": {
+              "en": "The fastest speed of a manual move.",
+              "es": "La velocidad máxima de un movimiento manual.",
+              "de": "Höchstgeschwindigkeit einer manuellen Bewegung.",
+              "fr": "La vitesse maximale d'un déplacement manuel.",
+              "it": "La velocità massima di uno spostamento manuale.",
+              "ja": "手動移動の最高速度。",
+              "zh": "手动移动的最高速度。",
+              "pt": "A velocidade máxima de um movimento manual."
+            }
+          },
+          {
+            "key": "spindle_max_rpm",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 65535,
+            "default": 12000,
+            "unit": "rpm",
+            "stricter": "lower",
+            "label": {
+              "en": "Most spindle turns",
+              "es": "Revoluciones máximas del husillo",
+              "de": "Höchste Spindeldrehzahl",
+              "fr": "Vitesse de broche maximale",
+              "it": "Giri massimi del mandrino",
+              "ja": "主軸の最高回転数",
+              "zh": "主轴最高转速",
+              "pt": "Rotações máximas da árvore"
+            },
+            "help": {
+              "en": "The most turns a program may ask of the spindle.",
+              "es": "Las revoluciones que como mucho puede pedir un programa.",
+              "de": "Höchste Drehzahl, die ein Programm verlangen darf.",
+              "fr": "Le régime maximal qu'un programme peut demander.",
+              "it": "I giri massimi che un programma può chiedere.",
+              "ja": "プログラムが指定できる最高回転数。",
+              "zh": "程序可要求的主轴最高转速。",
+              "pt": "As rotações máximas que um programa pode pedir."
+            }
+          },
+          {
+            "key": "rapid_mm_min",
+            "secret": false,
+            "type": "number",
+            "min": 1,
+            "max": 100000,
+            "default": 3000,
+            "unit": "mm/min",
+            "stricter": null,
+            "label": {
+              "en": "Speed of a rapid move",
+              "es": "Velocidad de movimiento rápido",
+              "de": "Eilganggeschwindigkeit",
+              "fr": "Vitesse des déplacements rapides",
+              "it": "Velocità dei rapidi",
+              "ja": "早送り速度",
+              "zh": "快速移动速度",
+              "pt": "Velocidade de movimento rápido"
+            },
+            "help": {
+              "en": "Used to estimate the time of a job.",
+              "es": "Se usa para estimar la duración de un trabajo.",
+              "de": "Dient zur Zeitschätzung eines Auftrags.",
+              "fr": "Sert à estimer la durée d'un travail.",
+              "it": "Serve a stimare la durata di un lavoro.",
+              "ja": "ジョブ時間の見積もりに使います。",
+              "zh": "用于估算任务时间。",
+              "pt": "Usada para estimar a duração de um trabalho."
+            }
+          },
+          {
+            "key": "latch_on_stop",
+            "secret": false,
+            "type": "boolean",
+            "default": true,
+            "unit": null,
+            "stricter": true,
+            "label": {
+              "en": "Latch on emergency stop",
+              "es": "Bloquear tras paro de emergencia",
+              "de": "Sperren nach Not-Halt",
+              "fr": "Verrouiller après arrêt d'urgence",
+              "it": "Blocca dopo l'arresto di emergenza",
+              "ja": "非常停止後にロック",
+              "zh": "急停后锁定",
+              "pt": "Bloquear após paragem de emergência"
+            },
+            "help": {
+              "en": "An emergency stop latches the machine until an administrator releases it.",
+              "es": "Un paro de emergencia bloquea la máquina hasta que un administrador la libere.",
+              "de": "Ein Not-Halt sperrt die Maschine, bis ein Administrator sie freigibt.",
+              "fr": "Un arrêt d'urgence verrouille la machine jusqu'à libération par un administrateur.",
+              "it": "Un arresto di emergenza blocca la macchina finché un amministratore la sblocca.",
+              "ja": "非常停止すると管理者が解除するまでロックします。",
+              "zh": "急停后机器锁定，直到管理员解除。",
+              "pt": "Uma paragem de emergência bloqueia a máquina até um administrador a libertar."
+            }
+          },
+          {
+            "key": "step_ms",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 3600000,
+            "default": 20,
+            "unit": "ms",
+            "stricter": null,
+            "label": {
+              "en": "Simulated time per line",
+              "es": "Tiempo simulado por línea",
+              "de": "Simulierte Zeit je Zeile",
+              "fr": "Temps simulé par ligne",
+              "it": "Tempo simulato per riga",
+              "ja": "1行の模擬時間",
+              "zh": "每行模拟时间",
+              "pt": "Tempo simulado por linha"
+            },
+            "help": {
+              "en": "Time of one line or step in the simulator. 0 ends the job as soon as it runs.",
+              "es": "Tiempo de una línea o paso en el simulador. 0 termina el trabajo en cuanto corre.",
+              "de": "Zeit je Zeile oder Schritt im Simulator. 0 beendet sofort.",
+              "fr": "Durée d'une ligne ou étape simulée. 0 termine aussitôt.",
+              "it": "Durata di una riga o passo simulato. 0 termina subito.",
+              "ja": "シミュレーターの1行の時間。0 は即時終了。",
+              "zh": "模拟器中每行或每步时间。0 表示立即结束。",
+              "pt": "Tempo de uma linha ou passo no simulador. 0 termina logo."
+            }
+          },
+          {
+            "key": "work_offsets",
+            "secret": false,
+            "type": "object",
+            "default": {},
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Work systems G55 to G59",
+              "es": "Sistemas de trabajo G55 a G59",
+              "de": "Werkstücksysteme G55 bis G59",
+              "fr": "Systèmes de travail G55 à G59",
+              "it": "Sistemi di lavoro G55-G59",
+              "ja": "ワーク座標系 G55～G59",
+              "zh": "工件坐标系 G55～G59",
+              "pt": "Sistemas de trabalho G55 a G59"
+            },
+            "help": {
+              "en": "The origin of each system in machine coordinates. A system not set refuses the program.",
+              "es": "El origen de cada sistema en coordenadas de máquina. Un sistema sin poner rechaza el programa.",
+              "de": "Nullpunkt jedes Systems in Maschinenkoordinaten. Fehlt er, wird abgelehnt.",
+              "fr": "L'origine de chaque système en coordonnées machine. Système absent : programme refusé.",
+              "it": "L'origine di ogni sistema in coordinate macchina. Sistema assente: programma rifiutato.",
+              "ja": "各座標系の原点（機械座標）。未設定の系は拒否。",
+              "zh": "各坐标系原点（机床坐标）。未设置的系会拒绝程序。",
+              "pt": "A origem de cada sistema em coordenadas da máquina. Um sistema sem valor recusa o programa."
+            }
+          },
+          {
+            "key": "reference_g28",
+            "secret": false,
+            "type": "object",
+            "default": null,
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Place of G28",
+              "es": "Posición de G28",
+              "de": "Position von G28",
+              "fr": "Position de G28",
+              "it": "Posizione di G28",
+              "ja": "G28 の位置",
+              "zh": "G28 位置",
+              "pt": "Posição de G28"
+            },
+            "help": {
+              "en": "Where G28 goes, in machine coordinates. Not set: G28 is refused.",
+              "es": "A dónde va G28, en coordenadas de máquina. Sin poner: se rechaza G28.",
+              "de": "Ziel von G28 in Maschinenkoordinaten. Leer: G28 wird abgelehnt.",
+              "fr": "Destination de G28 en coordonnées machine. Absent : G28 est refusé.",
+              "it": "Dove va G28 in coordinate macchina. Assente: G28 è rifiutato.",
+              "ja": "G28 の移動先（機械座標）。未設定なら G28 は拒否。",
+              "zh": "G28 的目标位置（机床坐标）。未设置则拒绝 G28。",
+              "pt": "Para onde vai G28, em coordenadas da máquina. Sem valor: G28 é recusado."
+            }
+          },
+          {
+            "key": "reference_g30",
+            "secret": false,
+            "type": "object",
+            "default": null,
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Place of G30",
+              "es": "Posición de G30",
+              "de": "Position von G30",
+              "fr": "Position de G30",
+              "it": "Posizione di G30",
+              "ja": "G30 の位置",
+              "zh": "G30 位置",
+              "pt": "Posição de G30"
+            },
+            "help": {
+              "en": "Where G30 goes, in machine coordinates. Not set: G30 is refused.",
+              "es": "A dónde va G30, en coordenadas de máquina. Sin poner: se rechaza G30.",
+              "de": "Ziel von G30 in Maschinenkoordinaten. Leer: G30 wird abgelehnt.",
+              "fr": "Destination de G30 en coordonnées machine. Absent : G30 est refusé.",
+              "it": "Dove va G30 in coordinate macchina. Assente: G30 è rifiutato.",
+              "ja": "G30 の移動先（機械座標）。未設定なら G30 は拒否。",
+              "zh": "G30 的目标位置（机床坐标）。未设置则拒绝 G30。",
+              "pt": "Para onde vai G30, em coordenadas da máquina. Sem valor: G30 é recusado."
+            }
+          },
+          {
+            "key": "tool_table",
+            "secret": false,
+            "type": "object",
+            "default": {},
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Tool table",
+              "es": "Tabla de herramientas",
+              "de": "Werkzeugtabelle",
+              "fr": "Table des outils",
+              "it": "Tabella utensili",
+              "ja": "工具テーブル",
+              "zh": "刀具表",
+              "pt": "Tabela de ferramentas"
+            },
+            "help": {
+              "en": "Radius and length by tool number, used by G41, G42 and G43. A tool not listed refuses the program.",
+              "es": "Radio y longitud por número de herramienta, para G41, G42 y G43. Si falta la herramienta se rechaza el programa.",
+              "de": "Radius und Länge je Werkzeugnummer für G41, G42 und G43. Fehlt das Werkzeug, wird abgelehnt.",
+              "fr": "Rayon et longueur par numéro d'outil, pour G41, G42 et G43. Outil absent : programme refusé.",
+              "it": "Raggio e lunghezza per numero utensile, per G41, G42 e G43. Utensile assente: programma rifiutato.",
+              "ja": "G41・G42・G43 で使う工具番号ごとの半径と長さ。未登録なら拒否。",
+              "zh": "按刀号给出半径和长度，用于 G41、G42、G43。缺少刀具则拒绝程序。",
+              "pt": "Raio e comprimento por número de ferramenta, para G41, G42 e G43. Ferramenta em falta: programa recusado."
+            }
+          }
+        ]
+      },
+      {
+        "plugin": "demo",
+        "title": {
+          "en": "Demonstration machine",
+          "es": "Máquina de demostración",
+          "de": "Demomaschine",
+          "fr": "Machine de démonstration",
+          "it": "Macchina dimostrativa",
+          "ja": "デモ用マシン",
+          "zh": "演示机器",
+          "pt": "Máquina de demonstração"
+        },
+        "settings": [
+          {
+            "key": "step_ms",
+            "secret": false,
+            "type": "integer",
+            "min": 0,
+            "max": 3600000,
+            "default": 20,
+            "unit": "ms",
+            "stricter": null,
+            "label": {
+              "en": "Simulated time per line",
+              "es": "Tiempo simulado por línea",
+              "de": "Simulierte Zeit je Zeile",
+              "fr": "Temps simulé par ligne",
+              "it": "Tempo simulato per riga",
+              "ja": "1行の模擬時間",
+              "zh": "每行模拟时间",
+              "pt": "Tempo simulado por linha"
+            },
+            "help": {
+              "en": "Time of one line or step in the simulator. 0 ends the job as soon as it runs.",
+              "es": "Tiempo de una línea o paso en el simulador. 0 termina el trabajo en cuanto corre.",
+              "de": "Zeit je Zeile oder Schritt im Simulator. 0 beendet sofort.",
+              "fr": "Durée d'une ligne ou étape simulée. 0 termine aussitôt.",
+              "it": "Durata di una riga o passo simulato. 0 termina subito.",
+              "ja": "シミュレーターの1行の時間。0 は即時終了。",
+              "zh": "模拟器中每行或每步时间。0 表示立即结束。",
+              "pt": "Tempo de uma linha ou passo no simulador. 0 termina logo."
+            }
+          }
+        ]
+      },
+      {
+        "plugin": "gerber",
+        "title": {
+          "en": "Gerber checker",
+          "es": "Comprobador Gerber",
+          "de": "Gerber-Prüfer",
+          "fr": "Contrôleur Gerber",
+          "it": "Verificatore Gerber",
+          "ja": "Gerber チェッカー",
+          "zh": "Gerber 检查器",
+          "pt": "Verificador Gerber"
+        },
+        "settings": [
+          {
+            "key": "min_track_mm",
+            "secret": false,
+            "type": "number",
+            "min": 0.01,
+            "max": 5,
+            "default": 0.15,
+            "unit": "mm",
+            "stricter": "higher",
+            "label": {
+              "en": "Narrowest track",
+              "es": "Pista mínima",
+              "de": "Schmalste Leiterbahn",
+              "fr": "Piste la plus étroite",
+              "it": "Pista più stretta",
+              "ja": "最小パターン幅",
+              "zh": "最小线宽",
+              "pt": "Pista mais estreita"
+            },
+            "help": {
+              "en": "A track narrower than this is reported.",
+              "es": "Se avisa de una pista más estrecha que esto.",
+              "de": "Schmalere Leiterbahnen werden gemeldet.",
+              "fr": "Une piste plus étroite est signalée.",
+              "it": "Una pista più stretta viene segnalata.",
+              "ja": "これより細いパターンは指摘されます。",
+              "zh": "窄于此值的走线会被报告。",
+              "pt": "Uma pista mais estreita é assinalada."
+            }
+          },
+          {
+            "key": "min_clearance_mm",
+            "secret": false,
+            "type": "number",
+            "min": 0.01,
+            "max": 5,
+            "default": 0.15,
+            "unit": "mm",
+            "stricter": "higher",
+            "label": {
+              "en": "Least gap between pads",
+              "es": "Separación mínima entre pads",
+              "de": "Kleinster Abstand zwischen Pads",
+              "fr": "Isolement minimal entre pastilles",
+              "it": "Distanza minima tra piazzole",
+              "ja": "パッド間の最小間隔",
+              "zh": "焊盘最小间距",
+              "pt": "Folga mínima entre pads"
+            },
+            "help": {
+              "en": "The least gap between two pads of one layer.",
+              "es": "La mínima separación entre dos pads de una capa.",
+              "de": "Kleinster Abstand zweier Pads einer Lage.",
+              "fr": "Le plus petit écart entre deux pastilles d'une couche.",
+              "it": "La minima distanza tra due piazzole di uno strato.",
+              "ja": "同じ層の2つのパッドの最小間隔。",
+              "zh": "同层两个焊盘之间的最小间距。",
+              "pt": "A menor folga entre dois pads de uma camada."
+            }
+          },
+          {
+            "key": "min_hole_mm",
+            "secret": false,
+            "type": "number",
+            "min": 0.1,
+            "max": 10,
+            "default": 0.3,
+            "unit": "mm",
+            "stricter": "higher",
+            "label": {
+              "en": "Smallest hole",
+              "es": "Agujero mínimo",
+              "de": "Kleinste Bohrung",
+              "fr": "Plus petit trou",
+              "it": "Foro minimo",
+              "ja": "最小穴径",
+              "zh": "最小孔径",
+              "pt": "Furo mínimo"
+            },
+            "help": {
+              "en": "A hole under this is reported.",
+              "es": "Se avisa de un agujero menor que esto.",
+              "de": "Kleinere Bohrungen werden gemeldet.",
+              "fr": "Un trou plus petit est signalé.",
+              "it": "Un foro più piccolo viene segnalato.",
+              "ja": "これより小さい穴は指摘されます。",
+              "zh": "小于此值的孔会被报告。",
+              "pt": "Um furo menor que isto é assinalado."
+            }
+          },
+          {
+            "key": "min_annular_ring_mm",
+            "secret": false,
+            "type": "number",
+            "min": 0.01,
+            "max": 2,
+            "default": 0.15,
+            "unit": "mm",
+            "stricter": "higher",
+            "label": {
+              "en": "Least copper ring",
+              "es": "Corona de cobre mínima",
+              "de": "Kleinster Restring",
+              "fr": "Collerette minimale",
+              "it": "Corona di rame minima",
+              "ja": "最小アニュラーリング",
+              "zh": "最小焊环",
+              "pt": "Coroa de cobre mínima"
+            },
+            "help": {
+              "en": "The least ring of copper around a hole.",
+              "es": "El mínimo anillo de cobre alrededor de un agujero.",
+              "de": "Kleinster Kupferring um eine Bohrung.",
+              "fr": "La plus petite collerette de cuivre autour d'un trou.",
+              "it": "Il minimo anello di rame attorno a un foro.",
+              "ja": "穴の周りの銅箔リングの最小幅。",
+              "zh": "孔周围铜环的最小宽度。",
+              "pt": "O menor anel de cobre à volta de um furo."
+            }
+          },
+          {
+            "key": "edge_distance_mm",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 10,
+            "default": 0.3,
+            "unit": "mm",
+            "stricter": "higher",
+            "label": {
+              "en": "Least distance to the edge",
+              "es": "Distancia mínima al borde",
+              "de": "Kleinster Randabstand",
+              "fr": "Distance minimale au bord",
+              "it": "Distanza minima dal bordo",
+              "ja": "基板端までの最小距離",
+              "zh": "到板边的最小距离",
+              "pt": "Distância mínima à borda"
+            },
+            "help": {
+              "en": "From a hole or copper to the edge of the board.",
+              "es": "De un agujero o cobre al borde de la placa.",
+              "de": "Von Bohrung oder Kupfer zum Platinenrand.",
+              "fr": "D'un trou ou du cuivre au bord de la carte.",
+              "it": "Da un foro o dal rame al bordo della scheda.",
+              "ja": "穴や銅箔から基板端まで。",
+              "zh": "孔或铜箔到板边的距离。",
+              "pt": "De um furo ou cobre à borda da placa."
+            }
+          },
+          {
+            "key": "max_findings",
+            "secret": false,
+            "type": "integer",
+            "min": 1,
+            "max": 10000,
+            "default": 500,
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Most findings listed",
+              "es": "Máximo de hallazgos",
+              "de": "Höchstzahl der Befunde",
+              "fr": "Nombre maximal de constats",
+              "it": "Numero massimo di rilievi",
+              "ja": "表示する指摘の上限",
+              "zh": "最多列出问题数",
+              "pt": "Máximo de ocorrências"
+            },
+            "help": {
+              "en": "The most findings a report lists.",
+              "es": "Los hallazgos que como mucho lista un informe.",
+              "de": "Höchstzahl der Befunde in einem Bericht.",
+              "fr": "Le nombre maximal de constats d'un rapport.",
+              "it": "Il numero massimo di rilievi in un rapporto.",
+              "ja": "報告に載せる指摘の最大数。",
+              "zh": "报告最多列出的问题数。",
+              "pt": "O máximo de ocorrências num relatório."
+            }
+          },
+          {
+            "key": "max_input_mib",
+            "secret": false,
+            "type": "number",
+            "min": 1,
+            "max": 64,
+            "default": 64,
+            "unit": "MiB",
+            "stricter": "lower",
+            "label": {
+              "en": "Most input of a job",
+              "es": "Entrada máxima de un trabajo",
+              "de": "Größte Auftragseingabe",
+              "fr": "Entrée maximale d'un travail",
+              "it": "Ingresso massimo di un lavoro",
+              "ja": "ジョブ入力の上限",
+              "zh": "任务输入上限",
+              "pt": "Entrada máxima de um trabalho"
+            },
+            "help": {
+              "en": "The most text a job may bring.",
+              "es": "El texto que como mucho puede traer un trabajo.",
+              "de": "Höchste Textmenge, die ein Auftrag mitbringen darf.",
+              "fr": "La quantité maximale de texte d'un travail.",
+              "it": "La quantità massima di testo di un lavoro.",
+              "ja": "ジョブが持ち込めるテキストの上限。",
+              "zh": "任务可携带的最大文本量。",
+              "pt": "O máximo de texto que um trabalho pode trazer."
+            }
+          },
+          {
+            "key": "item_ms",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 3600000,
+            "default": 0,
+            "unit": "ms",
+            "stricter": null,
+            "label": {
+              "en": "Simulated time per step",
+              "es": "Tiempo simulado por paso",
+              "de": "Simulierte Zeit je Schritt",
+              "fr": "Temps simulé par étape",
+              "it": "Tempo simulato per passo",
+              "ja": "1ステップの模擬時間",
+              "zh": "每步模拟时间",
+              "pt": "Tempo simulado por passo"
+            },
+            "help": {
+              "en": "Time of one step in the simulator. 0 ends the job as soon as it runs.",
+              "es": "Tiempo de un paso en el simulador. 0 termina el trabajo en cuanto corre.",
+              "de": "Zeit je Schritt im Simulator. 0 beendet den Auftrag sofort.",
+              "fr": "Durée d'une étape dans le simulateur. 0 termine aussitôt.",
+              "it": "Durata di un passo nel simulatore. 0 termina subito.",
+              "ja": "シミュレーターの1ステップ時間。0 は即時終了。",
+              "zh": "模拟器中每步时间。0 表示立即结束。",
+              "pt": "Tempo de um passo no simulador. 0 termina logo."
+            }
+          }
+        ]
+      },
+      {
+        "plugin": "laser",
+        "title": {
+          "en": "Laser machine",
+          "es": "Máquina láser",
+          "de": "Lasermaschine",
+          "fr": "Machine laser",
+          "it": "Macchina laser",
+          "ja": "レーザー加工機",
+          "zh": "激光机",
+          "pt": "Máquina laser"
+        },
+        "settings": [
+          {
+            "key": "bed_x_mm",
+            "secret": false,
+            "type": "number",
+            "min": 10,
+            "max": 5000,
+            "default": 400,
+            "unit": "mm",
+            "stricter": "lower",
+            "label": {
+              "en": "Bed width (X)",
+              "es": "Ancho de la cama (X)",
+              "de": "Bettbreite (X)",
+              "fr": "Largeur du plateau (X)",
+              "it": "Larghezza del piano (X)",
+              "ja": "ベッドの幅 (X)",
+              "zh": "工作台宽度 (X)",
+              "pt": "Largura da cama (X)"
+            },
+            "help": {
+              "en": "The size of the bed along X. A job that goes past it is refused.",
+              "es": "El tamaño de la cama en X. Se rechaza un trabajo que se salga.",
+              "de": "Größe des Betts in X. Ein Auftrag darüber hinaus wird abgelehnt.",
+              "fr": "La taille du plateau en X. Un travail qui la dépasse est refusé.",
+              "it": "La dimensione del piano in X. Un lavoro che la supera è rifiutato.",
+              "ja": "X 方向のベッド寸法。はみ出すジョブは拒否されます。",
+              "zh": "工作台在 X 方向的尺寸，超出的任务会被拒绝。",
+              "pt": "O tamanho da cama em X. Um trabalho que a ultrapasse é recusado."
+            }
+          },
+          {
+            "key": "bed_y_mm",
+            "secret": false,
+            "type": "number",
+            "min": 10,
+            "max": 5000,
+            "default": 400,
+            "unit": "mm",
+            "stricter": "lower",
+            "label": {
+              "en": "Bed depth (Y)",
+              "es": "Fondo de la cama (Y)",
+              "de": "Betttiefe (Y)",
+              "fr": "Profondeur du plateau (Y)",
+              "it": "Profondità del piano (Y)",
+              "ja": "ベッドの奥行き (Y)",
+              "zh": "工作台深度 (Y)",
+              "pt": "Profundidade da cama (Y)"
+            },
+            "help": {
+              "en": "The size of the bed along Y. A job that goes past it is refused.",
+              "es": "El tamaño de la cama en Y. Se rechaza un trabajo que se salga.",
+              "de": "Größe des Betts in Y. Ein Auftrag darüber hinaus wird abgelehnt.",
+              "fr": "La taille du plateau en Y. Un travail qui la dépasse est refusé.",
+              "it": "La dimensione del piano in Y. Un lavoro che la supera è rifiutato.",
+              "ja": "Y 方向のベッド寸法。はみ出すジョブは拒否されます。",
+              "zh": "工作台在 Y 方向的尺寸，超出的任务会被拒绝。",
+              "pt": "O tamanho da cama em Y. Um trabalho que a ultrapasse é recusado."
+            }
+          },
+          {
+            "key": "max_s",
+            "secret": false,
+            "type": "number",
+            "min": 1,
+            "max": 65535,
+            "default": 1000,
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "S value of full power",
+              "es": "Valor S de potencia máxima",
+              "de": "S-Wert der vollen Leistung",
+              "fr": "Valeur S de pleine puissance",
+              "it": "Valore S a piena potenza",
+              "ja": "最大出力の S 値",
+              "zh": "满功率的 S 值",
+              "pt": "Valor S de potência máxima"
+            },
+            "help": {
+              "en": "The value of S that the controller takes as full power.",
+              "es": "El valor de S que el controlador toma como potencia máxima.",
+              "de": "S-Wert, den die Steuerung als volle Leistung nimmt.",
+              "fr": "La valeur de S que le contrôleur prend pour la pleine puissance.",
+              "it": "Il valore di S che il controller prende come piena potenza.",
+              "ja": "コントローラーが最大出力とする S の値。",
+              "zh": "控制器视为满功率的 S 值。",
+              "pt": "O valor de S que o controlador toma como potência máxima."
+            }
+          },
+          {
+            "key": "power_limit_pct",
+            "secret": false,
+            "type": "number",
+            "min": 1,
+            "max": 100,
+            "default": 40,
+            "unit": "%",
+            "stricter": "lower",
+            "label": {
+              "en": "Most power of a job",
+              "es": "Potencia máxima de un trabajo",
+              "de": "Höchstleistung eines Auftrags",
+              "fr": "Puissance maximale d'un travail",
+              "it": "Potenza massima di un lavoro",
+              "ja": "ジョブの出力上限",
+              "zh": "任务功率上限",
+              "pt": "Potência máxima de um trabalho"
+            },
+            "help": {
+              "en": "The most power a job may ask for, in percent of full power.",
+              "es": "La potencia máxima que puede pedir un trabajo, en porcentaje de la plena.",
+              "de": "Höchste Leistung eines Auftrags in Prozent der vollen Leistung.",
+              "fr": "La puissance maximale d'un travail, en pourcentage de la pleine.",
+              "it": "La potenza massima di un lavoro, in percentuale della piena.",
+              "ja": "ジョブが指定できる最大出力（最大出力比）。",
+              "zh": "任务可要求的最大功率（满功率百分比）。",
+              "pt": "A potência máxima que um trabalho pode pedir, em percentagem da total."
+            }
+          },
+          {
+            "key": "over_limit",
+            "secret": false,
+            "type": "enum",
+            "values": [
+              "reject",
+              "clamp"
+            ],
+            "default": "reject",
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Over the power limit",
+              "es": "Por encima del límite de potencia",
+              "de": "Über der Leistungsgrenze",
+              "fr": "Au-delà de la puissance limite",
+              "it": "Oltre il limite di potenza",
+              "ja": "出力上限を超えた場合",
+              "zh": "超出功率上限时",
+              "pt": "Acima do limite de potência"
+            },
+            "help": {
+              "en": "reject refuses the job; clamp cuts the power to the limit.",
+              "es": "reject rechaza el trabajo; clamp recorta la potencia al límite.",
+              "de": "reject lehnt ab; clamp kürzt auf die Grenze.",
+              "fr": "reject refuse le travail ; clamp ramène à la limite.",
+              "it": "reject rifiuta il lavoro; clamp riduce al limite.",
+              "ja": "reject は拒否、clamp は上限に切り詰めます。",
+              "zh": "reject 拒绝任务；clamp 将功率限制到上限。",
+              "pt": "reject recusa o trabalho; clamp corta a potência ao limite."
+            }
+          },
+          {
+            "key": "max_feed_mm_min",
+            "secret": false,
+            "type": "number",
+            "min": 1,
+            "max": 100000,
+            "default": 6000,
+            "unit": "mm/min",
+            "stricter": "lower",
+            "label": {
+              "en": "Fastest cutting feed",
+              "es": "Avance de corte máximo",
+              "de": "Höchster Schnittvorschub",
+              "fr": "Avance de coupe maximale",
+              "it": "Avanzamento di taglio massimo",
+              "ja": "切削の最高送り",
+              "zh": "最大切削进给",
+              "pt": "Avanço de corte máximo"
+            },
+            "help": {
+              "en": "The fastest feed a job may ask for.",
+              "es": "El avance máximo que puede pedir un trabajo.",
+              "de": "Höchster Vorschub, den ein Auftrag verlangen darf.",
+              "fr": "L'avance maximale qu'un travail peut demander.",
+              "it": "L'avanzamento massimo che un lavoro può chiedere.",
+              "ja": "ジョブが指定できる最高送り速度。",
+              "zh": "任务可要求的最大进给。",
+              "pt": "O avanço máximo que um trabalho pode pedir."
+            }
+          },
+          {
+            "key": "rapid_mm_min",
+            "secret": false,
+            "type": "number",
+            "min": 1,
+            "max": 100000,
+            "default": 12000,
+            "unit": "mm/min",
+            "stricter": null,
+            "label": {
+              "en": "Speed of a rapid move",
+              "es": "Velocidad de movimiento rápido",
+              "de": "Eilganggeschwindigkeit",
+              "fr": "Vitesse des déplacements rapides",
+              "it": "Velocità dei rapidi",
+              "ja": "早送り速度",
+              "zh": "快速移动速度",
+              "pt": "Velocidade de movimento rápido"
+            },
+            "help": {
+              "en": "Used to estimate the time of a job.",
+              "es": "Se usa para estimar la duración de un trabajo.",
+              "de": "Dient zur Zeitschätzung eines Auftrags.",
+              "fr": "Sert à estimer la durée d'un travail.",
+              "it": "Serve a stimare la durata di un lavoro.",
+              "ja": "ジョブ時間の見積もりに使います。",
+              "zh": "用于估算任务时间。",
+              "pt": "Usada para estimar a duração de um trabalho."
+            }
+          },
+          {
+            "key": "latch_on_stop",
+            "secret": false,
+            "type": "boolean",
+            "default": true,
+            "unit": null,
+            "stricter": true,
+            "label": {
+              "en": "Latch on emergency stop",
+              "es": "Bloquear tras paro de emergencia",
+              "de": "Sperren nach Not-Halt",
+              "fr": "Verrouiller après arrêt d'urgence",
+              "it": "Blocca dopo l'arresto di emergenza",
+              "ja": "非常停止後にロック",
+              "zh": "急停后锁定",
+              "pt": "Bloquear após paragem de emergência"
+            },
+            "help": {
+              "en": "An emergency stop latches the machine until an administrator releases it.",
+              "es": "Un paro de emergencia bloquea la máquina hasta que un administrador la libere.",
+              "de": "Ein Not-Halt sperrt die Maschine, bis ein Administrator sie freigibt.",
+              "fr": "Un arrêt d'urgence verrouille la machine jusqu'à libération par un administrateur.",
+              "it": "Un arresto di emergenza blocca la macchina finché un amministratore la sblocca.",
+              "ja": "非常停止すると管理者が解除するまでロックします。",
+              "zh": "急停后机器锁定，直到管理员解除。",
+              "pt": "Uma paragem de emergência bloqueia a máquina até um administrador a libertar."
+            }
+          },
+          {
+            "key": "test_fire_max_s",
+            "secret": false,
+            "type": "number",
+            "min": 0.01,
+            "max": 10,
+            "default": 1,
+            "unit": "s",
+            "stricter": "lower",
+            "label": {
+              "en": "Longest test fire",
+              "es": "Disparo de prueba más largo",
+              "de": "Längster Testschuss",
+              "fr": "Tir d'essai le plus long",
+              "it": "Colpo di prova più lungo",
+              "ja": "テスト照射の最長時間",
+              "zh": "最长试射时间",
+              "pt": "Disparo de teste mais longo"
+            },
+            "help": {
+              "en": "How long a test fire may last.",
+              "es": "Cuánto puede durar un disparo de prueba.",
+              "de": "Wie lange ein Testschuss dauern darf.",
+              "fr": "Durée maximale d'un tir d'essai.",
+              "it": "Quanto può durare un colpo di prova.",
+              "ja": "テスト照射の最長時間。",
+              "zh": "试射可持续的最长时间。",
+              "pt": "Quanto pode durar um disparo de teste."
+            }
+          },
+          {
+            "key": "test_fire_max_pct",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 10,
+            "default": 1,
+            "unit": "%",
+            "stricter": "lower",
+            "label": {
+              "en": "Most power of a test fire",
+              "es": "Potencia máxima del disparo de prueba",
+              "de": "Höchstleistung des Testschusses",
+              "fr": "Puissance maximale du tir d'essai",
+              "it": "Potenza massima del colpo di prova",
+              "ja": "テスト照射の出力上限",
+              "zh": "试射功率上限",
+              "pt": "Potência máxima do disparo de teste"
+            },
+            "help": {
+              "en": "In percent of full power.",
+              "es": "En porcentaje de la potencia plena.",
+              "de": "In Prozent der vollen Leistung.",
+              "fr": "En pourcentage de la pleine puissance.",
+              "it": "In percentuale della piena potenza.",
+              "ja": "最大出力に対する割合。",
+              "zh": "以满功率的百分比表示。",
+              "pt": "Em percentagem da potência total."
+            }
+          },
+          {
+            "key": "require_enclosure_closed",
+            "secret": false,
+            "type": "boolean",
+            "default": true,
+            "unit": null,
+            "stricter": true,
+            "label": {
+              "en": "Require the enclosure closed",
+              "es": "Exigir la caja cerrada",
+              "de": "Geschlossenes Gehäuse verlangen",
+              "fr": "Exiger le capot fermé",
+              "it": "Richiedi involucro chiuso",
+              "ja": "筐体を閉じること必須",
+              "zh": "要求外罩关闭",
+              "pt": "Exigir a caixa fechada"
+            },
+            "help": {
+              "en": "No job and no test fire while the enclosure is open.",
+              "es": "Ningún trabajo ni disparo de prueba con la caja abierta.",
+              "de": "Weder Auftrag noch Testschuss bei offenem Gehäuse.",
+              "fr": "Ni travail ni tir d'essai capot ouvert.",
+              "it": "Nessun lavoro né colpo di prova con l'involucro aperto.",
+              "ja": "筐体が開いている間はジョブもテスト照射もしません。",
+              "zh": "外罩打开时不执行任务和试射。",
+              "pt": "Nenhum trabalho nem disparo de teste com a caixa aberta."
+            }
+          },
+          {
+            "key": "interlock_source",
+            "secret": false,
+            "type": "enum",
+            "values": [
+              "live",
+              "simulator"
+            ],
+            "default": "live",
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Source of the safety inputs",
+              "es": "Origen de las entradas de seguridad",
+              "de": "Quelle der Sicherheitseingänge",
+              "fr": "Source des entrées de sécurité",
+              "it": "Origine degli ingressi di sicurezza",
+              "ja": "安全入力の取得元",
+              "zh": "安全输入来源",
+              "pt": "Origem das entradas de segurança"
+            },
+            "help": {
+              "en": "live: the readings the machine sends. simulator: the values set here.",
+              "es": "live: las lecturas que envía la máquina. simulator: los valores puestos aquí.",
+              "de": "live: Werte der Maschine. simulator: hier eingestellte Werte.",
+              "fr": "live : les lectures de la machine. simulator : les valeurs réglées ici.",
+              "it": "live: le letture della macchina. simulator: i valori impostati qui.",
+              "ja": "live は機械が送る値、simulator はここで設定した値。",
+              "zh": "live 为机器发送的读数，simulator 为此处设定的值。",
+              "pt": "live: as leituras da máquina. simulator: os valores definidos aqui."
+            }
+          },
+          {
+            "key": "interlock_max_age_s",
+            "secret": false,
+            "type": "number",
+            "min": 0.2,
+            "max": 60,
+            "default": 2,
+            "unit": "s",
+            "stricter": "lower",
+            "label": {
+              "en": "Oldest reading of the inputs",
+              "es": "Antigüedad máxima de las lecturas",
+              "de": "Höchstalter der Eingangswerte",
+              "fr": "Âge maximal des lectures",
+              "it": "Età massima delle letture",
+              "ja": "入力値の有効時間",
+              "zh": "输入读数最长有效期",
+              "pt": "Idade máxima das leituras"
+            },
+            "help": {
+              "en": "A reading older than this counts as missing.",
+              "es": "Una lectura más vieja que esto cuenta como ausente.",
+              "de": "Ein älterer Wert gilt als fehlend.",
+              "fr": "Une lecture plus ancienne compte comme absente.",
+              "it": "Una lettura più vecchia conta come mancante.",
+              "ja": "これより古い読み取り値は無いものと扱います。",
+              "zh": "超过此时间的读数视为缺失。",
+              "pt": "Uma leitura mais antiga conta como ausente."
+            }
+          },
+          {
+            "key": "enclosure_closed",
+            "secret": false,
+            "type": "boolean",
+            "default": true,
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Simulated enclosure input",
+              "es": "Entrada simulada de la caja",
+              "de": "Simulierter Gehäuseeingang",
+              "fr": "Entrée de capot simulée",
+              "it": "Ingresso involucro simulato",
+              "ja": "筐体入力（模擬）",
+              "zh": "模拟外罩输入",
+              "pt": "Entrada simulada da caixa"
+            },
+            "help": {
+              "en": "Only with the simulated inputs: true when the enclosure is closed.",
+              "es": "Solo con las entradas simuladas: verdadero cuando la caja está cerrada.",
+              "de": "Nur mit simulierten Eingängen: wahr, wenn das Gehäuse zu ist.",
+              "fr": "Avec les entrées simulées seulement : vrai quand le capot est fermé.",
+              "it": "Solo con ingressi simulati: vero quando l'involucro è chiuso.",
+              "ja": "模擬入力のときだけ有効：筐体が閉じていれば真。",
+              "zh": "仅用于模拟输入：外罩关闭时为真。",
+              "pt": "Só com as entradas simuladas: verdadeiro quando a caixa está fechada."
+            }
+          },
+          {
+            "key": "require_air_assist",
+            "secret": false,
+            "type": "boolean",
+            "default": true,
+            "unit": null,
+            "stricter": true,
+            "label": {
+              "en": "Require the air assist",
+              "es": "Exigir el aire",
+              "de": "Luftunterstützung verlangen",
+              "fr": "Exiger l'assistance d'air",
+              "it": "Richiedi l'aria",
+              "ja": "エアアシスト必須",
+              "zh": "要求吹气",
+              "pt": "Exigir o ar"
+            },
+            "help": {
+              "en": "No job and no test fire while the air assist is off.",
+              "es": "Ningún trabajo ni disparo de prueba con el aire apagado.",
+              "de": "Weder Auftrag noch Testschuss ohne Luft.",
+              "fr": "Ni travail ni tir d'essai sans air.",
+              "it": "Nessun lavoro né colpo di prova senza aria.",
+              "ja": "エアがオフの間はジョブもテスト照射もしません。",
+              "zh": "吹气关闭时不执行任务和试射。",
+              "pt": "Nenhum trabalho nem disparo de teste com o ar desligado."
+            }
+          },
+          {
+            "key": "air_assist_on",
+            "secret": false,
+            "type": "boolean",
+            "default": true,
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Simulated air assist input",
+              "es": "Entrada simulada del aire",
+              "de": "Simulierter Lufteingang",
+              "fr": "Entrée d'air simulée",
+              "it": "Ingresso aria simulato",
+              "ja": "エアアシスト入力（模擬）",
+              "zh": "模拟吹气输入",
+              "pt": "Entrada simulada do ar"
+            },
+            "help": {
+              "en": "Only with the simulated inputs: true when the air assist blows.",
+              "es": "Solo con las entradas simuladas: verdadero cuando el aire sopla.",
+              "de": "Nur mit simulierten Eingängen: wahr, wenn die Luft bläst.",
+              "fr": "Avec les entrées simulées seulement : vrai quand l'air souffle.",
+              "it": "Solo con ingressi simulati: vero quando l'aria soffia.",
+              "ja": "模擬入力のときだけ有効：エアが出ていれば真。",
+              "zh": "仅用于模拟输入：吹气时为真。",
+              "pt": "Só com as entradas simuladas: verdadeiro quando o ar sopra."
+            }
+          },
+          {
+            "key": "focus_check",
+            "secret": false,
+            "type": "boolean",
+            "default": true,
+            "unit": null,
+            "stricter": true,
+            "label": {
+              "en": "Require focus",
+              "es": "Exigir enfoque",
+              "de": "Fokus verlangen",
+              "fr": "Exiger la mise au point",
+              "it": "Richiedi la messa a fuoco",
+              "ja": "焦点の確認",
+              "zh": "要求对焦",
+              "pt": "Exigir focagem"
+            },
+            "help": {
+              "en": "No job while the focus input says the head is not focused.",
+              "es": "Ningún trabajo mientras la entrada de enfoque diga que el cabezal no está enfocado.",
+              "de": "Kein Auftrag, solange der Fokuseingang unscharf meldet.",
+              "fr": "Aucun travail tant que l'entrée dit que la tête n'est pas au point.",
+              "it": "Nessun lavoro finché l'ingresso dice che la testa non è a fuoco.",
+              "ja": "焦点が合っていないと入力が示す間はジョブを実行しません。",
+              "zh": "对焦输入表示未对焦时不执行任务。",
+              "pt": "Nenhum trabalho enquanto a entrada disser que a cabeça não está focada."
+            }
+          },
+          {
+            "key": "focused",
+            "secret": false,
+            "type": "boolean",
+            "default": true,
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Simulated focus input",
+              "es": "Entrada simulada de enfoque",
+              "de": "Simulierter Fokuseingang",
+              "fr": "Entrée de mise au point simulée",
+              "it": "Ingresso fuoco simulato",
+              "ja": "焦点入力（模擬）",
+              "zh": "模拟对焦输入",
+              "pt": "Entrada simulada de focagem"
+            },
+            "help": {
+              "en": "Only with the simulated inputs: true when the head is focused.",
+              "es": "Solo con las entradas simuladas: verdadero cuando el cabezal está enfocado.",
+              "de": "Nur mit simulierten Eingängen: wahr, wenn der Kopf fokussiert ist.",
+              "fr": "Avec les entrées simulées seulement : vrai quand la tête est au point.",
+              "it": "Solo con ingressi simulati: vero quando la testa è a fuoco.",
+              "ja": "模擬入力のときだけ有効：焦点が合っていれば真。",
+              "zh": "仅用于模拟输入：已对焦时为真。",
+              "pt": "Só com as entradas simuladas: verdadeiro quando a cabeça está focada."
+            }
+          },
+          {
+            "key": "latch_on_door_open",
+            "secret": false,
+            "type": "boolean",
+            "default": true,
+            "unit": null,
+            "stricter": true,
+            "label": {
+              "en": "Latch when the enclosure opens",
+              "es": "Bloquear al abrir la caja",
+              "de": "Sperren beim Öffnen",
+              "fr": "Verrouiller à l'ouverture",
+              "it": "Blocca all'apertura",
+              "ja": "開けたらロック",
+              "zh": "开盖即锁定",
+              "pt": "Bloquear ao abrir a caixa"
+            },
+            "help": {
+              "en": "Opening the enclosure during a job ends it and latches the machine.",
+              "es": "Abrir la caja durante un trabajo lo termina y bloquea la máquina.",
+              "de": "Öffnen während eines Auftrags beendet ihn und sperrt die Maschine.",
+              "fr": "Ouvrir pendant un travail l'arrête et verrouille la machine.",
+              "it": "Aprire durante un lavoro lo termina e blocca la macchina.",
+              "ja": "ジョブ中に筐体を開けると停止してロックします。",
+              "zh": "任务中打开外罩会结束任务并锁定机器。",
+              "pt": "Abrir a caixa durante um trabalho termina-o e bloqueia a máquina."
+            }
+          },
+          {
+            "key": "pin_enclosure_closed",
+            "secret": false,
+            "type": "string",
+            "default": "",
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Pin of the enclosure",
+              "es": "Pin de la caja",
+              "de": "Pin des Gehäuses",
+              "fr": "Broche du capot",
+              "it": "Pin dell'involucro",
+              "ja": "筐体のピン",
+              "zh": "外罩引脚",
+              "pt": "Pino da caixa"
+            },
+            "help": {
+              "en": "Letter of the Pn: field that tells the enclosure. Empty: it counts as open.",
+              "es": "Letra del campo Pn: que indica la caja. Vacío: cuenta como abierta.",
+              "de": "Buchstabe im Pn:-Feld für das Gehäuse. Leer: gilt als offen.",
+              "fr": "Lettre du champ Pn: pour le capot. Vide : compté comme ouvert.",
+              "it": "Lettera del campo Pn: per l'involucro. Vuoto: conta come aperto.",
+              "ja": "筐体を示す Pn: 欄の文字。空なら開扱い。",
+              "zh": "表示外罩的 Pn: 字段字母。留空视为打开。",
+              "pt": "Letra do campo Pn: que indica a caixa. Vazio: conta como aberta."
+            }
+          },
+          {
+            "key": "pin_air_assist_on",
+            "secret": false,
+            "type": "string",
+            "default": "",
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Pin of the air assist",
+              "es": "Pin del aire",
+              "de": "Pin der Luftunterstützung",
+              "fr": "Broche de l'air",
+              "it": "Pin dell'aria",
+              "ja": "エアアシストのピン",
+              "zh": "吹气引脚",
+              "pt": "Pino do ar"
+            },
+            "help": {
+              "en": "Letter of the Pn: field that tells the air assist. Empty: it counts as off.",
+              "es": "Letra del campo Pn: que indica el aire. Vacío: cuenta como apagado.",
+              "de": "Buchstabe im Pn:-Feld für die Luft. Leer: gilt als aus.",
+              "fr": "Lettre du champ Pn: pour l'air. Vide : compté comme coupé.",
+              "it": "Lettera del campo Pn: per l'aria. Vuoto: conta come spenta.",
+              "ja": "エアを示す Pn: 欄の文字。空ならオフ扱い。",
+              "zh": "表示吹气的 Pn: 字段字母。留空视为关闭。",
+              "pt": "Letra do campo Pn: que indica o ar. Vazio: conta como desligado."
+            }
+          },
+          {
+            "key": "pin_focused",
+            "secret": false,
+            "type": "string",
+            "default": "",
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Pin of the focus",
+              "es": "Pin del enfoque",
+              "de": "Pin des Fokus",
+              "fr": "Broche de mise au point",
+              "it": "Pin del fuoco",
+              "ja": "焦点のピン",
+              "zh": "对焦引脚",
+              "pt": "Pino da focagem"
+            },
+            "help": {
+              "en": "Letter of the Pn: field that tells the focus. Empty: it counts as not focused.",
+              "es": "Letra del campo Pn: que indica el enfoque. Vacío: cuenta como sin enfocar.",
+              "de": "Buchstabe im Pn:-Feld für den Fokus. Leer: gilt als unscharf.",
+              "fr": "Lettre du champ Pn: pour la mise au point. Vide : compté comme flou.",
+              "it": "Lettera del campo Pn: per il fuoco. Vuoto: conta come non a fuoco.",
+              "ja": "焦点を示す Pn: 欄の文字。空なら未調整扱い。",
+              "zh": "表示对焦的 Pn: 字段字母。留空视为未对焦。",
+              "pt": "Letra do campo Pn: que indica a focagem. Vazio: conta como não focada."
+            }
+          },
+          {
+            "key": "grbl_link",
+            "secret": false,
+            "type": "enum",
+            "values": [
+              "off",
+              "tcp"
+            ],
+            "default": "off",
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Link to the GRBL controller",
+              "es": "Enlace con el controlador GRBL",
+              "de": "Verbindung zur GRBL-Steuerung",
+              "fr": "Liaison au contrôleur GRBL",
+              "it": "Collegamento al controller GRBL",
+              "ja": "GRBL コントローラーとの接続",
+              "zh": "与 GRBL 控制器的连接",
+              "pt": "Ligação ao controlador GRBL"
+            },
+            "help": {
+              "en": "off, or tcp to read the status of the controller over the network.",
+              "es": "off, o tcp para leer el estado del controlador por la red.",
+              "de": "off oder tcp, um den Status der Steuerung über das Netz zu lesen.",
+              "fr": "off, ou tcp pour lire l'état du contrôleur par le réseau.",
+              "it": "off, oppure tcp per leggere lo stato del controller via rete.",
+              "ja": "off、または tcp でネットワーク経由で状態を読み取ります。",
+              "zh": "off，或用 tcp 通过网络读取控制器状态。",
+              "pt": "off, ou tcp para ler o estado do controlador pela rede."
+            }
+          },
+          {
+            "key": "grbl_address",
+            "secret": false,
+            "type": "string",
+            "default": "",
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Controller address",
+              "es": "Dirección del controlador",
+              "de": "Adresse der Steuerung",
+              "fr": "Adresse du contrôleur",
+              "it": "Indirizzo del controller",
+              "ja": "コントローラーのアドレス",
+              "zh": "控制器地址",
+              "pt": "Endereço do controlador"
+            },
+            "help": {
+              "en": "host:port of the GRBL controller, used with the TCP link.",
+              "es": "host:puerto del controlador GRBL, con el enlace TCP.",
+              "de": "Host:Port der GRBL-Steuerung bei TCP-Verbindung.",
+              "fr": "hôte:port du contrôleur GRBL, avec la liaison TCP.",
+              "it": "host:porta del controller GRBL, con il collegamento TCP.",
+              "ja": "TCP 接続で使う GRBL コントローラーの host:port。",
+              "zh": "TCP 连接所用 GRBL 控制器的 host:port。",
+              "pt": "host:porta do controlador GRBL, com a ligação TCP."
+            }
+          },
+          {
+            "key": "grbl_poll_ms",
+            "secret": false,
+            "type": "number",
+            "min": 100,
+            "max": 5000,
+            "default": 250,
+            "unit": "ms",
+            "stricter": null,
+            "label": {
+              "en": "Status request interval",
+              "es": "Intervalo de consulta de estado",
+              "de": "Abfrageintervall",
+              "fr": "Intervalle d'interrogation",
+              "it": "Intervallo di interrogazione",
+              "ja": "状態問い合わせの間隔",
+              "zh": "状态查询间隔",
+              "pt": "Intervalo de consulta do estado"
+            },
+            "help": {
+              "en": "How often the status of the controller is asked for.",
+              "es": "Cada cuánto se pide el estado al controlador.",
+              "de": "Wie oft der Status der Steuerung abgefragt wird.",
+              "fr": "Fréquence de demande de l'état du contrôleur.",
+              "it": "Ogni quanto si chiede lo stato al controller.",
+              "ja": "コントローラーの状態を問い合わせる頻度。",
+              "zh": "向控制器查询状态的频率。",
+              "pt": "De quanto em quanto tempo se pede o estado ao controlador."
+            }
+          },
+          {
+            "key": "grbl_timeout_ms",
+            "secret": false,
+            "type": "number",
+            "min": 100,
+            "max": 10000,
+            "default": 1000,
+            "unit": "ms",
+            "stricter": null,
+            "label": {
+              "en": "Controller timeout",
+              "es": "Tiempo de espera del controlador",
+              "de": "Zeitlimit der Steuerung",
+              "fr": "Délai maximal du contrôleur",
+              "it": "Tempo massimo del controller",
+              "ja": "コントローラーの応答待ち時間",
+              "zh": "控制器超时",
+              "pt": "Tempo limite do controlador"
+            },
+            "help": {
+              "en": "How long the controller may take to connect or to answer.",
+              "es": "Cuánto puede tardar el controlador en conectar o responder.",
+              "de": "Wie lange Verbinden oder Antworten dauern darf.",
+              "fr": "Durée maximale pour se connecter ou répondre.",
+              "it": "Quanto può impiegare il controller a connettersi o rispondere.",
+              "ja": "接続や応答にかけてよい時間。",
+              "zh": "控制器连接或应答的最长时间。",
+              "pt": "Quanto pode demorar o controlador a ligar ou a responder."
+            }
+          },
+          {
+            "key": "grbl_rx_buffer_bytes",
+            "secret": false,
+            "type": "number",
+            "min": 32,
+            "max": 4096,
+            "default": 128,
+            "unit": "B",
+            "stricter": null,
+            "label": {
+              "en": "Controller receive buffer",
+              "es": "Búfer de recepción del controlador",
+              "de": "Empfangspuffer der Steuerung",
+              "fr": "Tampon de réception du contrôleur",
+              "it": "Buffer di ricezione del controller",
+              "ja": "コントローラーの受信バッファ",
+              "zh": "控制器接收缓冲区",
+              "pt": "Memória de receção do controlador"
+            },
+            "help": {
+              "en": "The bytes that lines sent and not yet answered may fill.",
+              "es": "Los bytes que pueden ocupar las líneas enviadas y aún sin responder.",
+              "de": "Bytes, die unbeantwortete Zeilen belegen dürfen.",
+              "fr": "Octets que peuvent occuper les lignes envoyées sans réponse.",
+              "it": "I byte occupabili dalle righe inviate e non ancora confermate.",
+              "ja": "未応答の送信行が使えるバイト数。",
+              "zh": "已发送但未应答的行可占用的字节数。",
+              "pt": "Os bytes que as linhas enviadas e sem resposta podem ocupar."
+            }
+          },
+          {
+            "key": "m3_run_up_mm",
+            "secret": false,
+            "type": "number",
+            "min": 0.1,
+            "max": 50,
+            "default": 2,
+            "unit": "mm",
+            "stricter": null,
+            "label": {
+              "en": "Run-up with the laser off",
+              "es": "Carrerilla con el láser apagado",
+              "de": "Anlauf bei ausgeschaltetem Laser",
+              "fr": "Élan laser éteint",
+              "it": "Rincorsa a laser spento",
+              "ja": "レーザーオフの助走距離",
+              "zh": "关激光助跑距离",
+              "pt": "Balanço com o laser desligado"
+            },
+            "help": {
+              "en": "Run-up and run-out of a vector job in M3 mode.",
+              "es": "Carrerilla de entrada y salida de un trabajo vectorial en modo M3.",
+              "de": "An- und Auslauf eines Vektorauftrags im M3-Modus.",
+              "fr": "Élan d'entrée et de sortie d'un travail vectoriel en mode M3.",
+              "it": "Rincorsa in entrata e uscita di un lavoro vettoriale in M3.",
+              "ja": "M3 モードのベクタージョブの助走と減速距離。",
+              "zh": "M3 模式矢量任务的起步和收尾距离。",
+              "pt": "Balanço de entrada e saída de um trabalho vetorial em modo M3."
+            }
+          },
+          {
+            "key": "sim_rate",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 100000,
+            "default": 1,
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Speed of the simulator",
+              "es": "Velocidad del simulador",
+              "de": "Simulatorgeschwindigkeit",
+              "fr": "Vitesse du simulateur",
+              "it": "Velocità del simulatore",
+              "ja": "シミュレーターの速度",
+              "zh": "模拟器速度",
+              "pt": "Velocidade do simulador"
+            },
+            "help": {
+              "en": "Times faster than real time. 0: no waiting.",
+              "es": "Veces más rápido que el tiempo real. 0: sin esperas.",
+              "de": "Faktor gegenüber Echtzeit. 0: ohne Warten.",
+              "fr": "Multiple du temps réel. 0 : sans attente.",
+              "it": "Multiplo del tempo reale. 0: senza attese.",
+              "ja": "実時間の何倍か。0 は待ちなし。",
+              "zh": "相对实时的倍数。0 表示不等待。",
+              "pt": "Vezes mais rápido que o tempo real. 0: sem esperas."
+            }
+          }
+        ]
+      },
+      {
+        "plugin": "pcb",
+        "title": {
+          "en": "Board station",
+          "es": "Estación de placas",
+          "de": "Leiterplattenstation",
+          "fr": "Poste de circuits imprimés",
+          "it": "Stazione schede",
+          "ja": "基板ステーション",
+          "zh": "电路板工作站",
+          "pt": "Estação de placas"
+        },
+        "settings": [
+          {
+            "key": "min_track_mm",
+            "secret": false,
+            "type": "number",
+            "min": 0.01,
+            "max": 5,
+            "default": 0.15,
+            "unit": "mm",
+            "stricter": "higher",
+            "label": {
+              "en": "Narrowest track",
+              "es": "Pista mínima",
+              "de": "Schmalste Leiterbahn",
+              "fr": "Piste la plus étroite",
+              "it": "Pista più stretta",
+              "ja": "最小パターン幅",
+              "zh": "最小线宽",
+              "pt": "Pista mais estreita"
+            },
+            "help": {
+              "en": "A track narrower than this is reported.",
+              "es": "Se avisa de una pista más estrecha que esto.",
+              "de": "Schmalere Leiterbahnen werden gemeldet.",
+              "fr": "Une piste plus étroite est signalée.",
+              "it": "Una pista più stretta viene segnalata.",
+              "ja": "これより細いパターンは指摘されます。",
+              "zh": "窄于此值的走线会被报告。",
+              "pt": "Uma pista mais estreita é assinalada."
+            }
+          },
+          {
+            "key": "min_gap_mm",
+            "secret": false,
+            "type": "number",
+            "min": 0.01,
+            "max": 5,
+            "default": 0.15,
+            "unit": "mm",
+            "stricter": "higher",
+            "label": {
+              "en": "Least gap between copper",
+              "es": "Separación mínima de cobre",
+              "de": "Kleinster Kupferabstand",
+              "fr": "Isolement cuivre minimal",
+              "it": "Distanza minima del rame",
+              "ja": "銅箔間の最小間隔",
+              "zh": "铜箔最小间距",
+              "pt": "Folga mínima de cobre"
+            },
+            "help": {
+              "en": "The smallest gap between copper.",
+              "es": "La mínima separación entre zonas de cobre.",
+              "de": "Kleinster Abstand zwischen Kupferflächen.",
+              "fr": "Le plus petit écart entre cuivres.",
+              "it": "La minima distanza tra parti in rame.",
+              "ja": "銅箔同士の最小間隔。",
+              "zh": "铜箔之间的最小间距。",
+              "pt": "A menor folga entre cobre."
+            }
+          },
+          {
+            "key": "min_drill_mm",
+            "secret": false,
+            "type": "number",
+            "min": 0.05,
+            "max": 10,
+            "default": 0.3,
+            "unit": "mm",
+            "stricter": "higher",
+            "label": {
+              "en": "Smallest hole",
+              "es": "Agujero mínimo",
+              "de": "Kleinste Bohrung",
+              "fr": "Plus petit trou",
+              "it": "Foro minimo",
+              "ja": "最小穴径",
+              "zh": "最小孔径",
+              "pt": "Furo mínimo"
+            },
+            "help": {
+              "en": "The smallest hole the maker takes.",
+              "es": "El agujero más pequeño que admite el fabricante.",
+              "de": "Kleinste Bohrung, die der Hersteller annimmt.",
+              "fr": "Le plus petit trou accepté par le fabricant.",
+              "it": "Il foro più piccolo accettato dal produttore.",
+              "ja": "製造元が受け付ける最小の穴。",
+              "zh": "厂家接受的最小孔。",
+              "pt": "O menor furo que o fabricante aceita."
+            }
+          },
+          {
+            "key": "max_drill_mm",
+            "secret": false,
+            "type": "number",
+            "min": 0.1,
+            "max": 50,
+            "default": 6.5,
+            "unit": "mm",
+            "stricter": "lower",
+            "label": {
+              "en": "Biggest drilled hole",
+              "es": "Mayor agujero taladrado",
+              "de": "Größte Bohrung",
+              "fr": "Plus grand trou percé",
+              "it": "Foro forato più grande",
+              "ja": "ドリル穴の最大径",
+              "zh": "最大钻孔直径",
+              "pt": "Maior furo brocado"
+            },
+            "help": {
+              "en": "The biggest hole that is drilled and not routed.",
+              "es": "El agujero más grande que se taladra y no se fresa.",
+              "de": "Größte Bohrung, die gebohrt und nicht gefräst wird.",
+              "fr": "Le plus grand trou percé et non détouré.",
+              "it": "Il foro più grande forato e non fresato.",
+              "ja": "ルーティングせずドリルで開ける最大径。",
+              "zh": "用钻而非铣的最大孔径。",
+              "pt": "O maior furo que se broca e não se fresa."
+            }
+          },
+          {
+            "key": "min_edge_mm",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 10,
+            "default": 0.3,
+            "unit": "mm",
+            "stricter": "higher",
+            "label": {
+              "en": "Least hole to edge distance",
+              "es": "Distancia mínima de agujero al borde",
+              "de": "Kleinster Bohrung-Rand-Abstand",
+              "fr": "Distance minimale trou-bord",
+              "it": "Distanza minima foro-bordo",
+              "ja": "穴と基板端の最小距離",
+              "zh": "孔到板边最小距离",
+              "pt": "Distância mínima do furo à borda"
+            },
+            "help": {
+              "en": "From the wall of a hole to the edge of the board.",
+              "es": "De la pared de un agujero al borde de la placa.",
+              "de": "Von der Bohrungswand zum Platinenrand.",
+              "fr": "De la paroi d'un trou au bord de la carte.",
+              "it": "Dalla parete del foro al bordo della scheda.",
+              "ja": "穴の壁から基板端まで。",
+              "zh": "孔壁到板边。",
+              "pt": "Da parede de um furo à borda da placa."
+            }
+          },
+          {
+            "key": "drill_hit_s",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 60,
+            "default": 0.5,
+            "unit": "s",
+            "stricter": null,
+            "label": {
+              "en": "Seconds per hole",
+              "es": "Segundos por agujero",
+              "de": "Sekunden je Bohrung",
+              "fr": "Secondes par trou",
+              "it": "Secondi per foro",
+              "ja": "穴1個あたりの秒数",
+              "zh": "每孔秒数",
+              "pt": "Segundos por furo"
+            },
+            "help": {
+              "en": "The time of one hole, used for the estimate.",
+              "es": "El tiempo de un agujero, para la estimación.",
+              "de": "Zeit je Bohrung für die Schätzung.",
+              "fr": "Le temps d'un trou, pour l'estimation.",
+              "it": "Il tempo di un foro, per la stima.",
+              "ja": "見積もりに使う穴1個の時間。",
+              "zh": "用于估算的单孔时间。",
+              "pt": "O tempo de um furo, para a estimativa."
+            }
+          },
+          {
+            "key": "max_items",
+            "secret": false,
+            "type": "integer",
+            "min": 1,
+            "max": 200000,
+            "default": 50000,
+            "unit": null,
+            "stricter": "lower",
+            "label": {
+              "en": "Most items",
+              "es": "Máximo de elementos",
+              "de": "Höchstzahl der Elemente",
+              "fr": "Nombre maximal d'éléments",
+              "it": "Numero massimo di elementi",
+              "ja": "最大項目数",
+              "zh": "最大项目数",
+              "pt": "Máximo de elementos"
+            },
+            "help": {
+              "en": "The most items a job or a project may have.",
+              "es": "Los elementos que como mucho puede tener un trabajo o un proyecto.",
+              "de": "Höchstzahl der Elemente eines Auftrags oder Projekts.",
+              "fr": "Le nombre maximal d'éléments d'un travail ou projet.",
+              "it": "Il numero massimo di elementi di un lavoro o progetto.",
+              "ja": "ジョブやプロジェクトの最大項目数。",
+              "zh": "任务或项目的最大项目数。",
+              "pt": "O máximo de elementos de um trabalho ou projeto."
+            }
+          },
+          {
+            "key": "fail_on_violation",
+            "secret": false,
+            "type": "boolean",
+            "default": false,
+            "unit": null,
+            "stricter": true,
+            "label": {
+              "en": "Fail a job with errors",
+              "es": "Fallar el trabajo con errores",
+              "de": "Auftrag mit Fehlern scheitern lassen",
+              "fr": "Échec si erreurs",
+              "it": "Fallisce se ci sono errori",
+              "ja": "エラーがあれば失敗にする",
+              "zh": "有错误则任务失败",
+              "pt": "Falhar o trabalho com erros"
+            },
+            "help": {
+              "en": "A job whose report has errors ends failed instead of done.",
+              "es": "Un trabajo cuyo informe tiene errores termina como fallido y no como hecho.",
+              "de": "Ein Auftrag mit Fehlern im Bericht endet als fehlgeschlagen.",
+              "fr": "Un travail dont le rapport contient des erreurs se termine en échec.",
+              "it": "Un lavoro con errori nel rapporto termina come fallito.",
+              "ja": "報告にエラーがあるジョブは完了ではなく失敗になります。",
+              "zh": "报告含错误的任务以失败结束。",
+              "pt": "Um trabalho cujo relatório tem erros termina como falhado e não como feito."
+            }
+          },
+          {
+            "key": "item_ms",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 1000,
+            "default": 2,
+            "unit": "ms",
+            "stricter": null,
+            "label": {
+              "en": "Simulated time per step",
+              "es": "Tiempo simulado por paso",
+              "de": "Simulierte Zeit je Schritt",
+              "fr": "Temps simulé par étape",
+              "it": "Tempo simulato per passo",
+              "ja": "1ステップの模擬時間",
+              "zh": "每步模拟时间",
+              "pt": "Tempo simulado por passo"
+            },
+            "help": {
+              "en": "Time of one step in the simulator. 0 ends the job as soon as it runs.",
+              "es": "Tiempo de un paso en el simulador. 0 termina el trabajo en cuanto corre.",
+              "de": "Zeit je Schritt im Simulator. 0 beendet den Auftrag sofort.",
+              "fr": "Durée d'une étape dans le simulateur. 0 termine aussitôt.",
+              "it": "Durata di un passo nel simulatore. 0 termina subito.",
+              "ja": "シミュレーターの1ステップ時間。0 は即時終了。",
+              "zh": "模拟器中每步时间。0 表示立即结束。",
+              "pt": "Tempo de um passo no simulador. 0 termina logo."
+            }
+          },
+          {
+            "key": "sim_rate",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 100000,
+            "default": 1,
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Speed of the simulator",
+              "es": "Velocidad del simulador",
+              "de": "Simulatorgeschwindigkeit",
+              "fr": "Vitesse du simulateur",
+              "it": "Velocità del simulatore",
+              "ja": "シミュレーターの速度",
+              "zh": "模拟器速度",
+              "pt": "Velocidade do simulador"
+            },
+            "help": {
+              "en": "Times faster than real time. 0: no waiting.",
+              "es": "Veces más rápido que el tiempo real. 0: sin esperas.",
+              "de": "Faktor gegenüber Echtzeit. 0: ohne Warten.",
+              "fr": "Multiple du temps réel. 0 : sans attente.",
+              "it": "Multiplo del tempo reale. 0: senza attese.",
+              "ja": "実時間の何倍か。0 は待ちなし。",
+              "zh": "相对实时的倍数。0 表示不等待。",
+              "pt": "Vezes mais rápido que o tempo real. 0: sem esperas."
+            }
+          }
+        ]
+      },
+      {
+        "plugin": "pnp",
+        "title": {
+          "en": "Pick-and-place machine",
+          "es": "Máquina pick-and-place",
+          "de": "Bestückungsmaschine",
+          "fr": "Machine de placement",
+          "it": "Macchina pick-and-place",
+          "ja": "ピックアンドプレース機",
+          "zh": "贴片机",
+          "pt": "Máquina pick-and-place"
+        },
+        "settings": [
+          {
+            "key": "feeders",
+            "secret": false,
+            "type": "integer",
+            "min": 1,
+            "max": 200,
+            "default": 40,
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Number of feeder slots",
+              "es": "Número de ranuras",
+              "de": "Anzahl der Feeder-Plätze",
+              "fr": "Nombre de chargeurs",
+              "it": "Numero di alimentatori",
+              "ja": "フィーダー数",
+              "zh": "供料器槽数",
+              "pt": "Número de ranhuras"
+            },
+            "help": {
+              "en": "How many feeder slots the machine has.",
+              "es": "Cuántas ranuras de alimentador tiene la máquina.",
+              "de": "Wie viele Feeder-Plätze die Maschine hat.",
+              "fr": "Combien d'emplacements de chargeurs a la machine.",
+              "it": "Quanti posti alimentatore ha la macchina.",
+              "ja": "機械のフィーダースロット数。",
+              "zh": "机器的供料器槽数量。",
+              "pt": "Quantas ranhuras de alimentador tem a máquina."
+            }
+          },
+          {
+            "key": "bed_x_mm",
+            "secret": false,
+            "type": "number",
+            "min": 10,
+            "max": 5000,
+            "default": 300,
+            "unit": "mm",
+            "stricter": "lower",
+            "label": {
+              "en": "Bed width (X)",
+              "es": "Ancho de la cama (X)",
+              "de": "Bettbreite (X)",
+              "fr": "Largeur du plateau (X)",
+              "it": "Larghezza del piano (X)",
+              "ja": "ベッドの幅 (X)",
+              "zh": "工作台宽度 (X)",
+              "pt": "Largura da cama (X)"
+            },
+            "help": {
+              "en": "The size of the bed along X. A job that goes past it is refused.",
+              "es": "El tamaño de la cama en X. Se rechaza un trabajo que se salga.",
+              "de": "Größe des Betts in X. Ein Auftrag darüber hinaus wird abgelehnt.",
+              "fr": "La taille du plateau en X. Un travail qui la dépasse est refusé.",
+              "it": "La dimensione del piano in X. Un lavoro che la supera è rifiutato.",
+              "ja": "X 方向のベッド寸法。はみ出すジョブは拒否されます。",
+              "zh": "工作台在 X 方向的尺寸，超出的任务会被拒绝。",
+              "pt": "O tamanho da cama em X. Um trabalho que a ultrapasse é recusado."
+            }
+          },
+          {
+            "key": "bed_y_mm",
+            "secret": false,
+            "type": "number",
+            "min": 10,
+            "max": 5000,
+            "default": 300,
+            "unit": "mm",
+            "stricter": "lower",
+            "label": {
+              "en": "Bed depth (Y)",
+              "es": "Fondo de la cama (Y)",
+              "de": "Betttiefe (Y)",
+              "fr": "Profondeur du plateau (Y)",
+              "it": "Profondità del piano (Y)",
+              "ja": "ベッドの奥行き (Y)",
+              "zh": "工作台深度 (Y)",
+              "pt": "Profundidade da cama (Y)"
+            },
+            "help": {
+              "en": "The size of the bed along Y. A job that goes past it is refused.",
+              "es": "El tamaño de la cama en Y. Se rechaza un trabajo que se salga.",
+              "de": "Größe des Betts in Y. Ein Auftrag darüber hinaus wird abgelehnt.",
+              "fr": "La taille du plateau en Y. Un travail qui la dépasse est refusé.",
+              "it": "La dimensione del piano in Y. Un lavoro che la supera è rifiutato.",
+              "ja": "Y 方向のベッド寸法。はみ出すジョブは拒否されます。",
+              "zh": "工作台在 Y 方向的尺寸，超出的任务会被拒绝。",
+              "pt": "O tamanho da cama em Y. Um trabalho que a ultrapasse é recusado."
+            }
+          },
+          {
+            "key": "feeder_x0_mm",
+            "secret": false,
+            "type": "number",
+            "min": -5000,
+            "max": 5000,
+            "default": 10,
+            "unit": "mm",
+            "stricter": null,
+            "label": {
+              "en": "First feeder slot (X)",
+              "es": "Primera ranura (X)",
+              "de": "Erster Feeder-Platz (X)",
+              "fr": "Premier chargeur (X)",
+              "it": "Primo alimentatore (X)",
+              "ja": "最初のスロット (X)",
+              "zh": "首个槽位 (X)",
+              "pt": "Primeira ranhura (X)"
+            },
+            "help": {
+              "en": "Where the first slot is picked from, in X.",
+              "es": "Dónde se recoge de la primera ranura, en X.",
+              "de": "Abholposition des ersten Platzes in X.",
+              "fr": "Position de prise du premier emplacement, en X.",
+              "it": "Punto di prelievo del primo posto, in X.",
+              "ja": "最初のスロットの吸着位置 (X)。",
+              "zh": "首个槽位的取料位置 (X)。",
+              "pt": "Onde se recolhe da primeira ranhura, em X."
+            }
+          },
+          {
+            "key": "feeder_pitch_mm",
+            "secret": false,
+            "type": "number",
+            "min": 1,
+            "max": 100,
+            "default": 8,
+            "unit": "mm",
+            "stricter": null,
+            "label": {
+              "en": "Distance between feeder slots",
+              "es": "Distancia entre ranuras de alimentador",
+              "de": "Abstand der Feeder-Plätze",
+              "fr": "Pas entre chargeurs",
+              "it": "Passo tra alimentatori",
+              "ja": "フィーダー間隔",
+              "zh": "供料器槽间距",
+              "pt": "Distância entre ranhuras"
+            },
+            "help": {
+              "en": "The distance between two slots.",
+              "es": "La distancia entre dos ranuras.",
+              "de": "Abstand zwischen zwei Plätzen.",
+              "fr": "La distance entre deux emplacements.",
+              "it": "La distanza tra due posti.",
+              "ja": "隣り合うスロットの距離。",
+              "zh": "两个槽位之间的距离。",
+              "pt": "A distância entre duas ranhuras."
+            }
+          },
+          {
+            "key": "feeder_y_mm",
+            "secret": false,
+            "type": "number",
+            "min": -5000,
+            "max": 5000,
+            "default": -20,
+            "unit": "mm",
+            "stricter": null,
+            "label": {
+              "en": "Feeder row (Y)",
+              "es": "Fila de alimentadores (Y)",
+              "de": "Feeder-Reihe (Y)",
+              "fr": "Rangée des chargeurs (Y)",
+              "it": "Fila alimentatori (Y)",
+              "ja": "フィーダー列 (Y)",
+              "zh": "供料器行 (Y)",
+              "pt": "Linha dos alimentadores (Y)"
+            },
+            "help": {
+              "en": "Where the slots are picked from, in Y.",
+              "es": "Dónde se recoge de las ranuras, en Y.",
+              "de": "Abholposition der Plätze in Y.",
+              "fr": "Position de prise des emplacements, en Y.",
+              "it": "Punto di prelievo dei posti, in Y.",
+              "ja": "スロットの吸着位置 (Y)。",
+              "zh": "各槽位的取料位置 (Y)。",
+              "pt": "Onde se recolhe das ranhuras, em Y."
+            }
+          },
+          {
+            "key": "travel_mm_s",
+            "secret": false,
+            "type": "number",
+            "min": 1,
+            "max": 5000,
+            "default": 300,
+            "unit": "mm/s",
+            "stricter": "lower",
+            "label": {
+              "en": "Speed of the head",
+              "es": "Velocidad del cabezal",
+              "de": "Kopfgeschwindigkeit",
+              "fr": "Vitesse de la tête",
+              "it": "Velocità della testa",
+              "ja": "ヘッドの速度",
+              "zh": "贴装头速度",
+              "pt": "Velocidade da cabeça"
+            },
+            "help": {
+              "en": "How fast the head moves.",
+              "es": "A qué velocidad se mueve el cabezal.",
+              "de": "Wie schnell sich der Kopf bewegt.",
+              "fr": "La vitesse de déplacement de la tête.",
+              "it": "Quanto veloce si muove la testa.",
+              "ja": "ヘッドの移動速度。",
+              "zh": "贴装头的移动速度。",
+              "pt": "A que velocidade se move a cabeça."
+            }
+          },
+          {
+            "key": "pick_ms",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 10000,
+            "default": 250,
+            "unit": "ms",
+            "stricter": null,
+            "label": {
+              "en": "Time of a pick",
+              "es": "Tiempo de recogida",
+              "de": "Aufnahmezeit",
+              "fr": "Durée d'une prise",
+              "it": "Tempo di prelievo",
+              "ja": "吸着時間",
+              "zh": "取料时间",
+              "pt": "Tempo de recolha"
+            },
+            "help": {
+              "en": "How long picking a part takes.",
+              "es": "Cuánto tarda en recoger una pieza.",
+              "de": "Wie lange das Aufnehmen dauert.",
+              "fr": "Durée de la prise d'une pièce.",
+              "it": "Quanto dura il prelievo di un pezzo.",
+              "ja": "部品を吸着する時間。",
+              "zh": "吸取一个元件所需时间。",
+              "pt": "Quanto demora a recolher uma peça."
+            }
+          },
+          {
+            "key": "place_ms",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 10000,
+            "default": 300,
+            "unit": "ms",
+            "stricter": null,
+            "label": {
+              "en": "Time of a placement",
+              "es": "Tiempo de colocación",
+              "de": "Bestückzeit",
+              "fr": "Durée d'une pose",
+              "it": "Tempo di posa",
+              "ja": "実装時間",
+              "zh": "贴装时间",
+              "pt": "Tempo de colocação"
+            },
+            "help": {
+              "en": "How long placing a part takes.",
+              "es": "Cuánto tarda en colocar una pieza.",
+              "de": "Wie lange das Setzen dauert.",
+              "fr": "Durée de la pose d'une pièce.",
+              "it": "Quanto dura la posa di un pezzo.",
+              "ja": "部品を実装する時間。",
+              "zh": "放置一个元件所需时间。",
+              "pt": "Quanto demora a colocar uma peça."
+            }
+          },
+          {
+            "key": "max_placements",
+            "secret": false,
+            "type": "integer",
+            "min": 1,
+            "max": 200000,
+            "default": 20000,
+            "unit": null,
+            "stricter": "lower",
+            "label": {
+              "en": "Most placements of a job",
+              "es": "Máximo de colocaciones",
+              "de": "Höchstzahl Bestückungen",
+              "fr": "Nombre maximal de placements",
+              "it": "Numero massimo di posizionamenti",
+              "ja": "1ジョブの最大実装数",
+              "zh": "单任务最大贴装数",
+              "pt": "Máximo de colocações"
+            },
+            "help": {
+              "en": "The most placements one job may have.",
+              "es": "Las colocaciones que como mucho tiene un trabajo.",
+              "de": "Höchstzahl der Bestückungen je Auftrag.",
+              "fr": "Le nombre maximal de placements par travail.",
+              "it": "Il massimo di posizionamenti per lavoro.",
+              "ja": "1ジョブの最大実装点数。",
+              "zh": "单个任务的最大贴装点数。",
+              "pt": "As colocações máximas de um trabalho."
+            }
+          },
+          {
+            "key": "require_stock",
+            "secret": false,
+            "type": "boolean",
+            "default": true,
+            "unit": null,
+            "stricter": true,
+            "label": {
+              "en": "Require parts in the feeders",
+              "es": "Exigir piezas en los alimentadores",
+              "de": "Bauteile in den Feedern verlangen",
+              "fr": "Exiger le stock des chargeurs",
+              "it": "Richiedi pezzi negli alimentatori",
+              "ja": "部品在庫を必須",
+              "zh": "要求供料器有料",
+              "pt": "Exigir peças nos alimentadores"
+            },
+            "help": {
+              "en": "A job is refused when a feeder does not hold enough parts.",
+              "es": "Se rechaza un trabajo si un alimentador no tiene bastantes piezas.",
+              "de": "Ein Auftrag wird abgelehnt, wenn ein Feeder zu wenig Teile hat.",
+              "fr": "Un travail est refusé si un chargeur manque de pièces.",
+              "it": "Un lavoro è rifiutato se un alimentatore non ha abbastanza pezzi.",
+              "ja": "部品が足りないフィーダーがあるジョブは拒否します。",
+              "zh": "供料器元件不足时拒绝任务。",
+              "pt": "Um trabalho é recusado se um alimentador não tiver peças suficientes."
+            }
+          },
+          {
+            "key": "sim_fail_pick_every",
+            "secret": false,
+            "type": "integer",
+            "min": 0,
+            "max": 1000000,
+            "default": 0,
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Simulated pick failure",
+              "es": "Fallo de recogida simulado",
+              "de": "Simulierter Aufnahmefehler",
+              "fr": "Échec de prise simulé",
+              "it": "Errore di prelievo simulato",
+              "ja": "吸着失敗の模擬",
+              "zh": "模拟取料失败",
+              "pt": "Falha de recolha simulada"
+            },
+            "help": {
+              "en": "The simulator loses the vacuum at every Nth placement. 0: never.",
+              "es": "El simulador pierde el vacío cada N colocaciones. 0: nunca.",
+              "de": "Der Simulator verliert bei jeder N-ten Bestückung das Vakuum. 0: nie.",
+              "fr": "Le simulateur perd le vide tous les N placements. 0 : jamais.",
+              "it": "Il simulatore perde il vuoto ogni N posizionamenti. 0: mai.",
+              "ja": "N 回ごとに真空が失われます。0 はなし。",
+              "zh": "模拟器每 N 次贴装丢失一次真空。0 表示从不。",
+              "pt": "O simulador perde o vácuo a cada N colocações. 0: nunca."
+            }
+          },
+          {
+            "key": "sim_rate",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 100000,
+            "default": 1,
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Speed of the simulator",
+              "es": "Velocidad del simulador",
+              "de": "Simulatorgeschwindigkeit",
+              "fr": "Vitesse du simulateur",
+              "it": "Velocità del simulatore",
+              "ja": "シミュレーターの速度",
+              "zh": "模拟器速度",
+              "pt": "Velocidade do simulador"
+            },
+            "help": {
+              "en": "Times faster than real time. 0: no waiting.",
+              "es": "Veces más rápido que el tiempo real. 0: sin esperas.",
+              "de": "Faktor gegenüber Echtzeit. 0: ohne Warten.",
+              "fr": "Multiple du temps réel. 0 : sans attente.",
+              "it": "Multiplo del tempo reale. 0: senza attese.",
+              "ja": "実時間の何倍か。0 は待ちなし。",
+              "zh": "相对实时的倍数。0 表示不等待。",
+              "pt": "Vezes mais rápido que o tempo real. 0: sem esperas."
+            }
+          }
+        ]
+      },
+      {
+        "plugin": "printer3d",
+        "title": {
+          "en": "3D printer",
+          "es": "Impresora 3D",
+          "de": "3D-Drucker",
+          "fr": "Imprimante 3D",
+          "it": "Stampante 3D",
+          "ja": "3D プリンター",
+          "zh": "3D 打印机",
+          "pt": "Impressora 3D"
+        },
+        "settings": [
+          {
+            "key": "model",
+            "secret": false,
+            "type": "enum",
+            "values": [
+              "generic",
+              "bambu_a1",
+              "bambu_a1_mini",
+              "bambu_p1s"
+            ],
+            "default": "generic",
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Printer model",
+              "es": "Modelo de impresora",
+              "de": "Druckermodell",
+              "fr": "Modèle d'imprimante",
+              "it": "Modello di stampante",
+              "ja": "プリンターの機種",
+              "zh": "打印机型号",
+              "pt": "Modelo da impressora"
+            },
+            "help": {
+              "en": "The profile of the model gives the temperature limits.",
+              "es": "El perfil del modelo da los límites de temperatura.",
+              "de": "Das Modellprofil liefert die Temperaturgrenzen.",
+              "fr": "Le profil du modèle donne les limites de température.",
+              "it": "Il profilo del modello fornisce i limiti di temperatura.",
+              "ja": "機種プロファイルが温度の上限を決めます。",
+              "zh": "型号配置给出温度上限。",
+              "pt": "O perfil do modelo dá os limites de temperatura."
+            }
+          },
+          {
+            "key": "connection",
+            "secret": true,
+            "type": "object",
+            "default": {
+              "kind": "demo"
+            },
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Connection",
+              "es": "Conexión",
+              "de": "Verbindung",
+              "fr": "Connexion",
+              "it": "Connessione",
+              "ja": "接続",
+              "zh": "连接",
+              "pt": "Ligação"
+            },
+            "help": {
+              "en": "How the machine is reached. A key it holds is never shown again.",
+              "es": "Cómo se llega a la máquina. La clave que contenga no se vuelve a mostrar.",
+              "de": "Wie die Maschine erreicht wird. Ein enthaltener Schlüssel wird nie wieder angezeigt.",
+              "fr": "Comment joindre la machine. Une clé qu'elle contient n'est jamais réaffichée.",
+              "it": "Come si raggiunge la macchina. Una chiave contenuta non viene più mostrata.",
+              "ja": "機械への接続方法。含まれるキーは二度と表示されません。",
+              "zh": "与机器的连接方式。其中的密钥不再显示。",
+              "pt": "Como se chega à máquina. Uma chave nela contida nunca mais é mostrada."
+            }
+          },
+          {
+            "key": "hotend_max_c",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 450,
+            "default": null,
+            "unit": "°C",
+            "stricter": "lower",
+            "label": {
+              "en": "Highest hotend temperature",
+              "es": "Temperatura máxima del fusor",
+              "de": "Höchste Düsentemperatur",
+              "fr": "Température maximale de la tête chauffante",
+              "it": "Temperatura massima dell'ugello",
+              "ja": "ホットエンドの最高温度",
+              "zh": "喷头最高温度",
+              "pt": "Temperatura máxima do hotend"
+            },
+            "help": {
+              "en": "The hottest the hotend may be asked to be.",
+              "es": "Lo más caliente que se puede pedir al fusor.",
+              "de": "Höchste Temperatur, die für die Düse verlangt werden darf.",
+              "fr": "La température la plus haute qu'on peut demander à la tête.",
+              "it": "La temperatura più alta chiedibile all'hotend.",
+              "ja": "ホットエンドに指定できる最高温度。",
+              "zh": "喷头允许设定的最高温度。",
+              "pt": "O mais quente que se pode pedir ao hotend."
+            }
+          },
+          {
+            "key": "bed_max_c",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 150,
+            "default": null,
+            "unit": "°C",
+            "stricter": "lower",
+            "label": {
+              "en": "Highest bed temperature",
+              "es": "Temperatura máxima de la cama",
+              "de": "Höchste Betttemperatur",
+              "fr": "Température maximale du plateau",
+              "it": "Temperatura massima del piatto",
+              "ja": "ベッドの最高温度",
+              "zh": "热床最高温度",
+              "pt": "Temperatura máxima da cama"
+            },
+            "help": {
+              "en": "The hottest the bed may be asked to be.",
+              "es": "Lo más caliente que se puede pedir a la cama.",
+              "de": "Höchste Temperatur, die für das Bett verlangt werden darf.",
+              "fr": "La température la plus haute qu'on peut demander au plateau.",
+              "it": "La temperatura più alta che si può chiedere al piatto.",
+              "ja": "ベッドに指定できる最高温度。",
+              "zh": "热床允许设定的最高温度。",
+              "pt": "O mais quente que se pode pedir à cama."
+            }
+          },
+          {
+            "key": "chamber_max_c",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 100,
+            "default": null,
+            "unit": "°C",
+            "stricter": "lower",
+            "label": {
+              "en": "Highest chamber temperature",
+              "es": "Temperatura máxima de la cámara",
+              "de": "Höchste Kammertemperatur",
+              "fr": "Température maximale du caisson",
+              "it": "Temperatura massima della camera",
+              "ja": "チャンバーの最高温度",
+              "zh": "腔体最高温度",
+              "pt": "Temperatura máxima da câmara"
+            },
+            "help": {
+              "en": "The hottest the chamber may be asked to be. 0 is a printer with no chamber heater.",
+              "es": "Lo más caliente que se puede pedir a la cámara. 0 es una impresora sin calefactor de cámara.",
+              "de": "Höchste Kammertemperatur, die verlangt werden darf. 0 heißt: keine Kammerheizung.",
+              "fr": "La température la plus haute du caisson. 0 : pas de chauffage de caisson.",
+              "it": "La temperatura più alta chiedibile alla camera. 0 è una stampante senza riscaldatore di camera.",
+              "ja": "チャンバーに指定できる最高温度。0 はチャンバーヒーターなし。",
+              "zh": "腔体允许设定的最高温度。0 表示没有腔体加热器。",
+              "pt": "O mais quente que se pode pedir à câmara. 0 é uma impressora sem aquecedor de câmara."
+            }
+          },
+          {
+            "key": "heat_timeout_s",
+            "secret": false,
+            "type": "number",
+            "min": 30,
+            "max": 3600,
+            "default": 900,
+            "unit": "s",
+            "stricter": "lower",
+            "label": {
+              "en": "Time to reach the temperature",
+              "es": "Tiempo para alcanzar la temperatura",
+              "de": "Zeit bis zur Temperatur",
+              "fr": "Délai pour atteindre la température",
+              "it": "Tempo per raggiungere la temperatura",
+              "ja": "目標温度までの時間",
+              "zh": "达到温度的时限",
+              "pt": "Tempo para atingir a temperatura"
+            },
+            "help": {
+              "en": "A heater that does not reach its target in this time stops the job.",
+              "es": "Un calefactor que no llega a su objetivo en este tiempo para el trabajo.",
+              "de": "Erreicht ein Heizer sein Ziel nicht in dieser Zeit, stoppt der Auftrag.",
+              "fr": "Un chauffage qui n'atteint pas sa consigne à temps arrête le travail.",
+              "it": "Un riscaldatore che non raggiunge il valore in tempo ferma il lavoro.",
+              "ja": "この時間内に目標に達しないとジョブを停止します。",
+              "zh": "在此时间内未达到目标则停止任务。",
+              "pt": "Um aquecedor que não atinja o alvo neste tempo para o trabalho."
+            }
+          },
+          {
+            "key": "temp_deviation_c",
+            "secret": false,
+            "type": "number",
+            "min": 1,
+            "max": 50,
+            "default": 15,
+            "unit": "°C",
+            "stricter": "lower",
+            "label": {
+              "en": "Allowed temperature deviation",
+              "es": "Desviación de temperatura admitida",
+              "de": "Erlaubte Temperaturabweichung",
+              "fr": "Écart de température toléré",
+              "it": "Scostamento di temperatura ammesso",
+              "ja": "許容する温度偏差",
+              "zh": "允许的温度偏差",
+              "pt": "Desvio de temperatura admitido"
+            },
+            "help": {
+              "en": "A heater this far from its target latches the machine.",
+              "es": "Un calefactor así de lejos de su objetivo bloquea la máquina.",
+              "de": "Ein Heizer so weit vom Ziel sperrt die Maschine.",
+              "fr": "Un tel écart à la consigne verrouille la machine.",
+              "it": "Un riscaldatore così lontano dal valore blocca la macchina.",
+              "ja": "目標からこれだけ外れると機械をロックします。",
+              "zh": "偏离目标达此值时机器锁定。",
+              "pt": "Um aquecedor tão longe do alvo bloqueia a máquina."
+            }
+          },
+          {
+            "key": "deviation_s",
+            "secret": false,
+            "type": "number",
+            "min": 1,
+            "max": 120,
+            "default": 10,
+            "unit": "s",
+            "stricter": "lower",
+            "label": {
+              "en": "Time of a temperature deviation",
+              "es": "Tiempo de desviación de temperatura",
+              "de": "Dauer einer Temperaturabweichung",
+              "fr": "Durée d'un écart de température",
+              "it": "Durata dello scostamento di temperatura",
+              "ja": "温度偏差の許容時間",
+              "zh": "温度偏差持续时间",
+              "pt": "Duração do desvio de temperatura"
+            },
+            "help": {
+              "en": "How long a heater may be away from its target before the machine latches.",
+              "es": "Cuánto puede estar un calefactor lejos de su objetivo antes de bloquear la máquina.",
+              "de": "Wie lange ein Heizer vom Sollwert abweichen darf, bevor die Maschine sperrt.",
+              "fr": "Durée tolérée d'un écart à la consigne avant le verrouillage de la machine.",
+              "it": "Quanto un riscaldatore può restare lontano dal valore prima del blocco.",
+              "ja": "目標温度から外れた状態がこの時間続くと機械をロックします。",
+              "zh": "加热器偏离目标超过此时间后机器锁定。",
+              "pt": "Quanto tempo um aquecedor pode estar fora do alvo antes de bloquear a máquina."
+            }
+          },
+          {
+            "key": "min_temp_c",
+            "secret": false,
+            "type": "number",
+            "min": -50,
+            "max": 50,
+            "default": 5,
+            "unit": "°C",
+            "stricter": "higher",
+            "label": {
+              "en": "Broken sensor threshold",
+              "es": "Umbral de sensor roto",
+              "de": "Schwelle für defekten Sensor",
+              "fr": "Seuil de capteur en panne",
+              "it": "Soglia di sensore guasto",
+              "ja": "センサー故障の判定値",
+              "zh": "传感器故障阈值",
+              "pt": "Limiar de sensor avariado"
+            },
+            "help": {
+              "en": "A reading below this is taken as a broken sensor.",
+              "es": "Una lectura por debajo de esto se toma como sensor roto.",
+              "de": "Ein Wert darunter gilt als defekter Sensor.",
+              "fr": "Une lecture en dessous est prise pour un capteur en panne.",
+              "it": "Una lettura inferiore indica un sensore guasto.",
+              "ja": "これを下回る値はセンサー故障とみなします。",
+              "zh": "低于此值视为传感器故障。",
+              "pt": "Uma leitura abaixo disto é tida como sensor avariado."
+            }
+          },
+          {
+            "key": "max_feed_mm_s",
+            "secret": false,
+            "type": "number",
+            "min": 1,
+            "max": 500,
+            "default": 200,
+            "unit": "mm/s",
+            "stricter": "lower",
+            "label": {
+              "en": "Fastest program feed",
+              "es": "Velocidad máxima del programa",
+              "de": "Höchstes Programmtempo",
+              "fr": "Vitesse maximale du programme",
+              "it": "Velocità massima del programma",
+              "ja": "プログラムの最高速度",
+              "zh": "程序最大速度",
+              "pt": "Velocidade máxima do programa"
+            },
+            "help": {
+              "en": "The fastest feed a print program may ask for.",
+              "es": "La velocidad máxima que puede pedir un programa de impresión.",
+              "de": "Höchstes Tempo, das ein Druckprogramm verlangen darf.",
+              "fr": "La vitesse maximale qu'un programme d'impression peut demander.",
+              "it": "La velocità massima che un programma di stampa può chiedere.",
+              "ja": "印刷プログラムが指定できる最高速度。",
+              "zh": "打印程序可要求的最大速度。",
+              "pt": "A velocidade máxima que um programa de impressão pode pedir."
+            }
+          },
+          {
+            "key": "bed_x_mm",
+            "secret": false,
+            "type": "number",
+            "min": 10,
+            "max": 2000,
+            "default": null,
+            "unit": "mm",
+            "stricter": "lower",
+            "label": {
+              "en": "Bed width (X)",
+              "es": "Ancho de la cama (X)",
+              "de": "Bettbreite (X)",
+              "fr": "Largeur du plateau (X)",
+              "it": "Larghezza del piano (X)",
+              "ja": "ベッドの幅 (X)",
+              "zh": "工作台宽度 (X)",
+              "pt": "Largura da cama (X)"
+            },
+            "help": {
+              "en": "The size of the bed along X. A job that goes past it is refused.",
+              "es": "El tamaño de la cama en X. Se rechaza un trabajo que se salga.",
+              "de": "Größe des Betts in X. Ein Auftrag darüber hinaus wird abgelehnt.",
+              "fr": "La taille du plateau en X. Un travail qui la dépasse est refusé.",
+              "it": "La dimensione del piano in X. Un lavoro che la supera è rifiutato.",
+              "ja": "X 方向のベッド寸法。はみ出すジョブは拒否されます。",
+              "zh": "工作台在 X 方向的尺寸，超出的任务会被拒绝。",
+              "pt": "O tamanho da cama em X. Um trabalho que a ultrapasse é recusado."
+            }
+          },
+          {
+            "key": "bed_y_mm",
+            "secret": false,
+            "type": "number",
+            "min": 10,
+            "max": 2000,
+            "default": null,
+            "unit": "mm",
+            "stricter": "lower",
+            "label": {
+              "en": "Bed depth (Y)",
+              "es": "Fondo de la cama (Y)",
+              "de": "Betttiefe (Y)",
+              "fr": "Profondeur du plateau (Y)",
+              "it": "Profondità del piano (Y)",
+              "ja": "ベッドの奥行き (Y)",
+              "zh": "工作台深度 (Y)",
+              "pt": "Profundidade da cama (Y)"
+            },
+            "help": {
+              "en": "The size of the bed along Y. A job that goes past it is refused.",
+              "es": "El tamaño de la cama en Y. Se rechaza un trabajo que se salga.",
+              "de": "Größe des Betts in Y. Ein Auftrag darüber hinaus wird abgelehnt.",
+              "fr": "La taille du plateau en Y. Un travail qui la dépasse est refusé.",
+              "it": "La dimensione del piano in Y. Un lavoro che la supera è rifiutato.",
+              "ja": "Y 方向のベッド寸法。はみ出すジョブは拒否されます。",
+              "zh": "工作台在 Y 方向的尺寸，超出的任务会被拒绝。",
+              "pt": "O tamanho da cama em Y. Um trabalho que a ultrapasse é recusado."
+            }
+          },
+          {
+            "key": "bed_z_mm",
+            "secret": false,
+            "type": "number",
+            "min": 10,
+            "max": 2000,
+            "default": null,
+            "unit": "mm",
+            "stricter": "lower",
+            "label": {
+              "en": "Printer height (Z)",
+              "es": "Altura de la impresora (Z)",
+              "de": "Druckerhöhe (Z)",
+              "fr": "Hauteur de l'imprimante (Z)",
+              "it": "Altezza della stampante (Z)",
+              "ja": "造形高さ (Z)",
+              "zh": "打印高度 (Z)",
+              "pt": "Altura da impressora (Z)"
+            },
+            "help": {
+              "en": "The height of the printer. A program that goes past it is refused.",
+              "es": "La altura de la impresora. Se rechaza un programa que se salga.",
+              "de": "Höhe des Druckers. Ein Programm darüber hinaus wird abgelehnt.",
+              "fr": "La hauteur de l'imprimante. Un programme qui la dépasse est refusé.",
+              "it": "L'altezza della stampante. Un programma che la supera è rifiutato.",
+              "ja": "プリンターの高さ。超えるプログラムは拒否されます。",
+              "zh": "打印机的高度，超出的程序会被拒绝。",
+              "pt": "A altura da impressora. Um programa que a ultrapasse é recusado."
+            }
+          },
+          {
+            "key": "preheat_default_hotend_c",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 450,
+            "default": 200,
+            "unit": "°C",
+            "stricter": null,
+            "label": {
+              "en": "Default hotend preheat",
+              "es": "Precalentado de fusor por defecto",
+              "de": "Standard-Vorheizen Düse",
+              "fr": "Préchauffage de la tête par défaut",
+              "it": "Preriscaldo hotend predefinito",
+              "ja": "ホットエンド予熱の既定値",
+              "zh": "默认喷头预热",
+              "pt": "Pré-aquecimento do hotend por omissão"
+            },
+            "help": {
+              "en": "The hotend target of a preheat that names none.",
+              "es": "El objetivo del fusor cuando el precalentado no dice ninguno.",
+              "de": "Düsen-Zielwert, wenn das Vorheizen keinen nennt.",
+              "fr": "La consigne de la tête si le préchauffage n'en donne pas.",
+              "it": "Il valore dell'hotend se il preriscaldo non lo indica.",
+              "ja": "指定のない予熱で使うホットエンド温度。",
+              "zh": "预热未指定时的喷头目标。",
+              "pt": "O alvo do hotend quando o pré-aquecimento não indica nenhum."
+            }
+          },
+          {
+            "key": "preheat_default_bed_c",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 150,
+            "default": 60,
+            "unit": "°C",
+            "stricter": null,
+            "label": {
+              "en": "Default bed preheat",
+              "es": "Precalentado de cama por defecto",
+              "de": "Standard-Vorheizen Bett",
+              "fr": "Préchauffage du plateau par défaut",
+              "it": "Preriscaldo piatto predefinito",
+              "ja": "ベッド予熱の既定値",
+              "zh": "默认热床预热",
+              "pt": "Pré-aquecimento da cama por omissão"
+            },
+            "help": {
+              "en": "The bed target of a preheat that names none.",
+              "es": "El objetivo de la cama cuando el precalentado no dice ninguno.",
+              "de": "Bett-Zielwert, wenn das Vorheizen keinen nennt.",
+              "fr": "La consigne du plateau si le préchauffage n'en donne pas.",
+              "it": "Il valore del piatto se il preriscaldo non lo indica.",
+              "ja": "指定のない予熱で使うベッド温度。",
+              "zh": "预热未指定时的热床目标。",
+              "pt": "O alvo da cama quando o pré-aquecimento não indica nenhum."
+            }
+          },
+          {
+            "key": "poll_ms",
+            "secret": false,
+            "type": "number",
+            "min": 200,
+            "max": 10000,
+            "default": 1000,
+            "unit": "ms",
+            "stricter": null,
+            "label": {
+              "en": "How often the printer is asked",
+              "es": "Frecuencia de consulta a la impresora",
+              "de": "Abfrageintervall des Druckers",
+              "fr": "Fréquence d'interrogation",
+              "it": "Frequenza di interrogazione",
+              "ja": "プリンターへの問い合わせ間隔",
+              "zh": "打印机查询间隔",
+              "pt": "Frequência de consulta à impressora"
+            },
+            "help": {
+              "en": "The time between two questions to the printer.",
+              "es": "El tiempo entre dos consultas a la impresora.",
+              "de": "Zeit zwischen zwei Abfragen.",
+              "fr": "Le temps entre deux interrogations.",
+              "it": "Il tempo tra due interrogazioni.",
+              "ja": "問い合わせの間隔。",
+              "zh": "两次查询之间的时间。",
+              "pt": "O tempo entre duas consultas à impressora."
+            }
+          },
+          {
+            "key": "auto_start_queue",
+            "secret": false,
+            "type": "boolean",
+            "default": false,
+            "unit": null,
+            "stricter": false,
+            "label": {
+              "en": "Start the queue by itself",
+              "es": "La cola arranca sola",
+              "de": "Warteschlange startet selbst",
+              "fr": "La file démarre seule",
+              "it": "La coda parte da sola",
+              "ja": "キューを自動で開始",
+              "zh": "队列自动开始",
+              "pt": "A fila arranca sozinha"
+            },
+            "help": {
+              "en": "The next queued print starts when the printer is free. Off: a person starts every print.",
+              "es": "La siguiente impresión en cola arranca cuando la impresora queda libre. Apagado: una persona arranca cada impresión.",
+              "de": "Der nächste Druck startet, sobald der Drucker frei ist. Aus: eine Person startet jeden Druck.",
+              "fr": "L'impression suivante démarre quand l'imprimante est libre. Désactivé : une personne lance chaque impression.",
+              "it": "La stampa successiva parte quando la stampante è libera. Spento: una persona avvia ogni stampa.",
+              "ja": "プリンターが空くと次の印刷を開始します。オフでは毎回人が開始します。",
+              "zh": "打印机空闲时自动开始下一个任务。关闭时每次由人启动。",
+              "pt": "A impressão seguinte arranca quando a impressora fica livre. Desligado: uma pessoa inicia cada impressão."
+            }
+          },
+          {
+            "key": "compat",
+            "secret": false,
+            "type": "enum",
+            "values": [
+              "off",
+              "moonraker",
+              "octoprint",
+              "both"
+            ],
+            "default": "off",
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Answers like another program",
+              "es": "Respuestas como otro programa",
+              "de": "Antworten wie ein anderes Programm",
+              "fr": "Réponses comme un autre programme",
+              "it": "Risposte come un altro programma",
+              "ja": "他のプログラム互換の応答",
+              "zh": "兼容其他程序的应答",
+              "pt": "Respostas como outro programa"
+            },
+            "help": {
+              "en": "The answers shaped like those of Moonraker or OctoPrint: off, moonraker, octoprint or both.",
+              "es": "Respuestas con la forma de Moonraker u OctoPrint: off, moonraker, octoprint o both.",
+              "de": "Antworten in der Form von Moonraker oder OctoPrint: off, moonraker, octoprint oder both.",
+              "fr": "Réponses à la forme de Moonraker ou OctoPrint : off, moonraker, octoprint ou both.",
+              "it": "Risposte nella forma di Moonraker od OctoPrint: off, moonraker, octoprint o both.",
+              "ja": "Moonraker や OctoPrint 形式の応答：off、moonraker、octoprint、both。",
+              "zh": "以 Moonraker 或 OctoPrint 的格式应答：off、moonraker、octoprint 或 both。",
+              "pt": "Respostas no formato do Moonraker ou OctoPrint: off, moonraker, octoprint ou both."
+            }
+          },
+          {
+            "key": "compat_start",
+            "secret": false,
+            "type": "boolean",
+            "default": false,
+            "unit": null,
+            "stricter": false,
+            "label": {
+              "en": "Other programs may start prints",
+              "es": "Otros programas pueden arrancar impresiones",
+              "de": "Andere Programme dürfen Drucke starten",
+              "fr": "D'autres programmes peuvent lancer une impression",
+              "it": "Altri programmi possono avviare stampe",
+              "ja": "他のプログラムから印刷開始を許可",
+              "zh": "允许其他程序启动打印",
+              "pt": "Outros programas podem iniciar impressões"
+            },
+            "help": {
+              "en": "A program using the Moonraker or OctoPrint write routes may start a print that waits in the queue. Off: a person starts it.",
+              "es": "Un programa que use las rutas de escritura de Moonraker u OctoPrint puede arrancar una impresión en cola. Apagado: la arranca una persona.",
+              "de": "Ein Programm über die Schreibrouten von Moonraker oder OctoPrint darf einen wartenden Druck starten. Aus: eine Person startet ihn.",
+              "fr": "Un programme utilisant les routes d'écriture Moonraker ou OctoPrint peut lancer une impression en attente. Désactivé : une personne la lance.",
+              "it": "Un programma che usa le rotte di scrittura Moonraker od OctoPrint può avviare una stampa in coda. Spento: la avvia una persona.",
+              "ja": "Moonraker や OctoPrint の書き込みルートを使うプログラムが待機中の印刷を開始できます。オフでは人が開始します。",
+              "zh": "使用 Moonraker 或 OctoPrint 写入接口的程序可以启动队列中的打印。关闭时由人启动。",
+              "pt": "Um programa que use as rotas de escrita do Moonraker ou OctoPrint pode iniciar uma impressão em fila. Desligado: é uma pessoa que a inicia."
+            }
+          },
+          {
+            "key": "step_ms",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 3600000,
+            "default": 20,
+            "unit": "ms",
+            "stricter": null,
+            "label": {
+              "en": "Simulated time per line",
+              "es": "Tiempo simulado por línea",
+              "de": "Simulierte Zeit je Zeile",
+              "fr": "Temps simulé par ligne",
+              "it": "Tempo simulato per riga",
+              "ja": "1行の模擬時間",
+              "zh": "每行模拟时间",
+              "pt": "Tempo simulado por linha"
+            },
+            "help": {
+              "en": "Time of one line or step in the simulator. 0 ends the job as soon as it runs.",
+              "es": "Tiempo de una línea o paso en el simulador. 0 termina el trabajo en cuanto corre.",
+              "de": "Zeit je Zeile oder Schritt im Simulator. 0 beendet sofort.",
+              "fr": "Durée d'une ligne ou étape simulée. 0 termine aussitôt.",
+              "it": "Durata di una riga o passo simulato. 0 termina subito.",
+              "ja": "シミュレーターの1行の時間。0 は即時終了。",
+              "zh": "模拟器中每行或每步时间。0 表示立即结束。",
+              "pt": "Tempo de uma linha ou passo no simulador. 0 termina logo."
+            }
+          },
+          {
+            "key": "sim_rate",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 100000,
+            "default": 1,
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Speed of the simulator",
+              "es": "Velocidad del simulador",
+              "de": "Simulatorgeschwindigkeit",
+              "fr": "Vitesse du simulateur",
+              "it": "Velocità del simulatore",
+              "ja": "シミュレーターの速度",
+              "zh": "模拟器速度",
+              "pt": "Velocidade do simulador"
+            },
+            "help": {
+              "en": "Times faster than real time. 0: no waiting.",
+              "es": "Veces más rápido que el tiempo real. 0: sin esperas.",
+              "de": "Faktor gegenüber Echtzeit. 0: ohne Warten.",
+              "fr": "Multiple du temps réel. 0 : sans attente.",
+              "it": "Multiplo del tempo reale. 0: senza attese.",
+              "ja": "実時間の何倍か。0 は待ちなし。",
+              "zh": "相对实时的倍数。0 表示不等待。",
+              "pt": "Vezes mais rápido que o tempo real. 0: sem esperas."
+            }
+          },
+          {
+            "key": "sim_fault",
+            "secret": false,
+            "type": "enum",
+            "values": [
+              "none",
+              "thermal_runaway",
+              "sensor_lost",
+              "disconnect"
+            ],
+            "default": "none",
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Simulated fault",
+              "es": "Fallo simulado",
+              "de": "Simulierter Fehler",
+              "fr": "Panne simulée",
+              "it": "Guasto simulato",
+              "ja": "模擬する故障",
+              "zh": "模拟故障",
+              "pt": "Falha simulada"
+            },
+            "help": {
+              "en": "Makes the simulator fail, to test what the machine does.",
+              "es": "Hace fallar el simulador para probar qué hace la máquina.",
+              "de": "Lässt den Simulator versagen, um die Reaktion zu testen.",
+              "fr": "Fait échouer le simulateur pour tester la réaction.",
+              "it": "Fa fallire il simulatore per provare la reazione.",
+              "ja": "動作確認のためシミュレーターに故障を起こさせます。",
+              "zh": "使模拟器出错以测试机器反应。",
+              "pt": "Faz o simulador falhar, para testar o que a máquina faz."
+            }
+          }
+        ]
+      },
+      {
+        "plugin": "vision",
+        "title": {
+          "en": "Vision station",
+          "es": "Estación de visión",
+          "de": "Bildverarbeitungsstation",
+          "fr": "Poste de vision",
+          "it": "Stazione di visione",
+          "ja": "画像検査ステーション",
+          "zh": "视觉工作站",
+          "pt": "Estação de visão"
+        },
+        "settings": [
+          {
+            "key": "max_findings",
+            "secret": false,
+            "type": "integer",
+            "min": 1,
+            "max": 1000,
+            "default": 50,
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Most findings listed",
+              "es": "Máximo de hallazgos",
+              "de": "Höchstzahl der Befunde",
+              "fr": "Nombre maximal de constats",
+              "it": "Numero massimo di rilievi",
+              "ja": "表示する指摘の上限",
+              "zh": "最多列出问题数",
+              "pt": "Máximo de ocorrências"
+            },
+            "help": {
+              "en": "The most findings a report lists.",
+              "es": "Los hallazgos que como mucho lista un informe.",
+              "de": "Höchstzahl der Befunde in einem Bericht.",
+              "fr": "Le nombre maximal de constats d'un rapport.",
+              "it": "Il numero massimo di rilievi in un rapporto.",
+              "ja": "報告に載せる指摘の最大数。",
+              "zh": "报告最多列出的问题数。",
+              "pt": "O máximo de ocorrências num relatório."
+            }
+          },
+          {
+            "key": "sim_rate",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 100000,
+            "default": 1,
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Speed of the simulator",
+              "es": "Velocidad del simulador",
+              "de": "Simulatorgeschwindigkeit",
+              "fr": "Vitesse du simulateur",
+              "it": "Velocità del simulatore",
+              "ja": "シミュレーターの速度",
+              "zh": "模拟器速度",
+              "pt": "Velocidade do simulador"
+            },
+            "help": {
+              "en": "Times faster than real time. 0: no waiting.",
+              "es": "Veces más rápido que el tiempo real. 0: sin esperas.",
+              "de": "Faktor gegenüber Echtzeit. 0: ohne Warten.",
+              "fr": "Multiple du temps réel. 0 : sans attente.",
+              "it": "Multiplo del tempo reale. 0: senza attese.",
+              "ja": "実時間の何倍か。0 は待ちなし。",
+              "zh": "相对实时的倍数。0 表示不等待。",
+              "pt": "Vezes mais rápido que o tempo real. 0: sem esperas."
+            }
+          }
+        ]
+      }
+    ]
   }
 }

@@ -36,7 +36,7 @@ A client that edits machines offers the member `tool_head` (`laser`, `spindle` o
 
 ## The contract of the settings
 
-`docs/settings-contract.json` lists every key of `server.cfg` (114 today): its group, type (`boolean`, `integer`, `string`, `list`), range, default and unit, whether a change is in
+`docs/settings-contract.json` lists every key of `server.cfg` (140 today): its group, type (`boolean`, `integer`, `string`, `list`), range, default and unit, whether a change is in
 force at once (`apply: "now"`) or read when the server starts (`apply: "restart"`), the route that writes it, the role and scope it needs, whether it is a secret, the kind of
 risk (`none`, `security`, `exposure`, `capacity`, `machine`, `data`) and three texts in each of the eight languages (en, es, de, fr, it, ja, zh and pt of Portugal): the `label`,
 a short `help` and the `warning` (how a change is applied and what it risks). The same document, with the value in force of every key that is not a secret in `values` and the
@@ -59,6 +59,16 @@ How a key is written is in its `write`:
   a client that has its own catalog of sentences adds `setting_not_stricter` to it. Raising a limit is done in `server.cfg`; the client says so.
 * `write.via = "file"`: the key is set in `server.cfg` and read when the server starts; there is no route. The contract lists it so that a client shows its value and says where it
   is set. A `PUT /auth/policy` that names it is refused with `bad_policy` and says so.
+
+### The settings of the machines
+
+The section `machine_settings` (`eh3d.machines.settings/1`) lists, for each plugin, every setting a machine of it may have: `key`, `type` (`number`, `integer`, `boolean`, `enum`,
+`string`, `object`), `min` and `max` or `values`, `default` (`null`: not set, and what is not set is not checked or is taken from the profile of the model), `unit`, `secret`,
+`stricter` (`lower`, `higher`, or the value of a switch that is stricter; `null` when neither is) and the `label` and `help` in the eight languages. Each plugin has its `title`.
+
+The values of a machine are in the `settings` of `GET /api/v1/work/machines` (a secret one is masked). They are written with `PUT /api/v1/work/machines/{id}` by an administrator with
+`machines:manage`, which takes the whole object. A client **shows** these settings and does not loosen a limit: today Studio and the phone apps list them read only. The server does
+not itself refuse a looser value of a machine setting.
 
 ### The light view for the screens of the machines
 

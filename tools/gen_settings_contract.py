@@ -26,6 +26,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import machine_settings_texts as M  # noqa: E402
 import settings_contract_texts as T  # noqa: E402
 
 SCHEMA = "eh3d.settings.contract/1"
@@ -212,6 +213,49 @@ def build_bambu_write(problems: list[str], langs: list[str]) -> dict:
     }
 
 
+def plugin_keys(name: str) -> set[str]:
+    """The keys of the settings of a plugin, read from its `SETTINGS_HELP` (the demonstration plugin names its only one in `capabilities`)."""
+    source = read(f"src/{name}")
+    if name == "plugins.rs":
+        return set(re.findall(r'"settings": \{ "(\w+)":', source))
+    block = re.search(r"const SETTINGS_HELP[^=]*=\s*&\[(.*?)\n\];", source, re.S)
+    return set(re.findall(r'\(\s*"(\w+)"\s*,', block.group(1))) if block else set()
+
+
+def build_machine_settings(problems: list[str], langs: list[str]) -> dict:
+    """The section `machine_settings`: every setting a machine of a plugin has, with its type, range, default and texts. A client SHOWS them; it does not write them."""
+    sources = {path.name for path in (ROOT / "src").glob("*.rs") if "const SETTINGS_HELP" in path.read_text(encoding="utf-8")}
+    for name in sorted(sources - {file for file, _ in M.PLUGINS.values()}):
+        problems.append(f"machine_settings: src/{name} has settings the contract does not list")
+    used: set[str] = set()
+    plugins = []
+    for plugin, (file, keys) in sorted(M.PLUGINS.items()):
+        real = plugin_keys(file)
+        for key in sorted(real - set(keys)):
+            problems.append(f"machine_settings.{plugin}.{key}: a setting of the code that the contract does not list")
+        for key in sorted(set(keys) - real):
+            problems.append(f"machine_settings.{plugin}.{key}: not a setting of the code")
+        entries = []
+        for key, spec in keys.items():
+            used.add(key)
+            label, help_ = M.TEXTS.get(key, ([], []))
+            for what, value in (("label", label), ("help", help_)):
+                if len(value) != len(langs) or not all(v.strip() for v in value):
+                    problems.append(f"machine_settings.{key}: {what} needs eight texts ({', '.join(langs)})")
+            entries.append({"key": key, "secret": False, **spec, "label": dict(zip(langs, label)), "help": dict(zip(langs, help_))})
+        plugins.append({"plugin": plugin, "title": dict(zip(langs, M.PLUGIN_TITLES[plugin])), "settings": entries})
+    for key in sorted(set(M.TEXTS) - used):
+        problems.append(f"machine_settings.{key}: texts of a setting no plugin has")
+    return {
+        "schema": "eh3d.machines.settings/1",
+        "read": {"method": "GET", "path": "/api/v1/work/machines", "role": "viewer", "scope": "machines:view",
+                 "values": "The settings of each machine are in its `settings`; a secret one is masked."},
+        "write": {"method": "PUT", "path": "/api/v1/work/machines/{id}", "role": "admin", "scope": "machines:manage",
+                  "client_rule": "A client shows these settings and does not loosen them: `stricter` says which way is stricter (`lower`, `higher`, or the value of a switch that is stricter)."},
+        "plugins": plugins,
+    }
+
+
 def build() -> tuple[dict, list[str]]:
     problems: list[str] = []
     config, policy = read("src/config.rs"), read("src/policy.rs")
@@ -343,6 +387,7 @@ def build() -> tuple[dict, list[str]]:
         "settings": settings,
         "objects": build_objects(problems, langs),
         "bambu_write": build_bambu_write(problems, langs),
+        "machine_settings": build_machine_settings(problems, langs),
     }
     return doc, problems
 
