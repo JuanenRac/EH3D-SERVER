@@ -334,6 +334,13 @@ async fn a_ready_job_whose_tools_would_cut_another_way_does_not_start_until_aske
     let token = admin(&s).await;
     // a spindle whose top turns cut those of the tools (the switch is on warn): the job shows the speed it was given, then the top is lowered
     machine(&s, &token, "m", "dry_run = warn\n").await;
+    // the API only makes the switch stricter: `warn` is written where the file of the machines would have it
+    s.state
+        .machines
+        .lock()
+        .unwrap()
+        .edit("m", |m| m.spindle_guard = "warn".into())
+        .unwrap();
     let spindle = |top: u32| json!({"spindle": "vfd", "guard": "warn", "vfd": {"max_rpm": top}});
     let (status, body) = call(
         &s,

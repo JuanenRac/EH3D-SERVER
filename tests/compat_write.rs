@@ -29,7 +29,7 @@ async fn set(s: &Server, boss: &str, key: &str, on: bool) {
 }
 
 async fn make_printer(s: &Server, boss: &str, id: &str, settings: Value) {
-    let (status, body) = call(
+    let (status, body) = common::call_as_the_file(
         s,
         Method::POST,
         "/api/v1/work/machines",
@@ -468,7 +468,7 @@ async fn a_program_starts_a_waiting_print_only_when_the_machine_lets_it() {
     );
     assert_eq!(state_of_first(&s, &boss, "p1").await, "queued");
     // the machine allows it
-    let (status, body) = call(
+    let (status, body) = common::call_as_the_file(
         &s,
         Method::PUT,
         "/api/v1/work/machines/p1",

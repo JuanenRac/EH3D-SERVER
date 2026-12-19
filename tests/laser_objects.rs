@@ -19,7 +19,7 @@ async fn laser(s: &Server, boss: &str, id: &str, mut settings: Value) {
     if let Some(map) = settings.as_object_mut() {
         map.entry("interlock_source").or_insert(json!("simulator"));
     }
-    let (status, body) = call(
+    let (status, body) = common::call_as_the_file(
         s,
         Method::POST,
         "/api/v1/work/machines",
@@ -194,7 +194,7 @@ async fn the_objects_of_a_job_are_listed_with_their_identity_layer_and_length() 
         (status, r["error"].as_str()),
         (StatusCode::NOT_FOUND, Some("unknown_machine"))
     );
-    let (status, _) = call(
+    let (status, _) = common::call_as_the_file(
         &s,
         Method::POST,
         "/api/v1/work/machines",

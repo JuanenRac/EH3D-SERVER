@@ -8512,6 +8512,378 @@
         ]
       },
       {
+        "plugin": "bungard",
+        "title": {
+          "en": "Bungard drilling and routing machine",
+          "es": "Máquina Bungard de taladrado y fresado",
+          "de": "Bungard Bohr- und Fräsmaschine",
+          "fr": "Machine Bungard de perçage et fraisage",
+          "it": "Macchina Bungard di foratura e fresatura",
+          "ja": "Bungard 穴あけ・切削機",
+          "zh": "Bungard 钻铣机",
+          "pt": "Máquina Bungard de furação e fresagem"
+        },
+        "read_only": true,
+        "read": {
+          "method": "GET",
+          "path": "/api/v1/machines",
+          "role": "viewer",
+          "scope": "machines:view"
+        },
+        "settings": [
+          {
+            "key": "model",
+            "secret": false,
+            "type": "string",
+            "default": "",
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Machine model",
+              "es": "Modelo de máquina",
+              "de": "Maschinenmodell",
+              "fr": "Modèle de machine",
+              "it": "Modello della macchina",
+              "ja": "機械の機種",
+              "zh": "机器型号",
+              "pt": "Modelo da máquina"
+            },
+            "help": {
+              "en": "What the machine is, in free words.",
+              "es": "Qué máquina es, con texto libre.",
+              "de": "Was die Maschine ist, in freien Worten.",
+              "fr": "Ce qu'est la machine, en texte libre.",
+              "it": "Che macchina è, in testo libero.",
+              "ja": "機械の種類を自由に記述します。",
+              "zh": "用自由文字说明是什么机器。",
+              "pt": "Que máquina é, em texto livre."
+            }
+          },
+          {
+            "key": "station",
+            "secret": false,
+            "type": "string",
+            "default": "",
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Station",
+              "es": "Puesto",
+              "de": "Station",
+              "fr": "Poste",
+              "it": "Postazione",
+              "ja": "ステーション",
+              "zh": "工位",
+              "pt": "Posto"
+            },
+            "help": {
+              "en": "The workshop, room or bench the machine belongs to.",
+              "es": "El taller, sala o banco al que pertenece la máquina.",
+              "de": "Werkstatt, Raum oder Bank, zu der die Maschine gehört.",
+              "fr": "L'atelier, la salle ou l'établi de la machine.",
+              "it": "Il laboratorio, la stanza o il banco della macchina.",
+              "ja": "機械が属する工房・部屋・作業台。",
+              "zh": "机器所在的车间、房间或工作台。",
+              "pt": "A oficina, sala ou bancada a que a máquina pertence."
+            }
+          },
+          {
+            "key": "connection",
+            "secret": true,
+            "type": "object",
+            "default": {
+              "kind": "demo"
+            },
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Connection",
+              "es": "Conexión",
+              "de": "Verbindung",
+              "fr": "Connexion",
+              "it": "Connessione",
+              "ja": "接続",
+              "zh": "连接",
+              "pt": "Ligação"
+            },
+            "help": {
+              "en": "The demo simulator or a node on the network. Its token is never shown again.",
+              "es": "El simulador de demostración o un nodo de la red. Su clave no se vuelve a mostrar.",
+              "de": "Der Demosimulator oder ein Knoten im Netz. Sein Schlüssel wird nie wieder angezeigt.",
+              "fr": "Le simulateur de démonstration ou un nœud du réseau. Sa clé n'est jamais réaffichée.",
+              "it": "Il simulatore dimostrativo o un nodo in rete. La sua chiave non viene più mostrata.",
+              "ja": "デモシミュレーターまたはネットワーク上のノード。トークンは二度と表示されません。",
+              "zh": "演示模拟器或网络上的节点。其密钥不再显示。",
+              "pt": "O simulador de demonstração ou um nó da rede. A sua chave nunca mais é mostrada."
+            }
+          },
+          {
+            "key": "dcf",
+            "secret": false,
+            "type": "string",
+            "default": "",
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Drilling constants",
+              "es": "Constantes de taladrado",
+              "de": "Bohrkonstanten",
+              "fr": "Constantes de perçage",
+              "it": "Costanti di foratura",
+              "ja": "穴あけ定数",
+              "zh": "钻孔常数",
+              "pt": "Constantes de furação"
+            },
+            "help": {
+              "en": "The text of DRILLPRO.DCF of the machine.",
+              "es": "El texto del DRILLPRO.DCF de la máquina.",
+              "de": "Der Text der DRILLPRO.DCF der Maschine.",
+              "fr": "Le texte du DRILLPRO.DCF de la machine.",
+              "it": "Il testo del DRILLPRO.DCF della macchina.",
+              "ja": "この機械の DRILLPRO.DCF の本文。",
+              "zh": "该机器的 DRILLPRO.DCF 内容。",
+              "pt": "O texto do DRILLPRO.DCF da máquina."
+            }
+          },
+          {
+            "key": "rcf",
+            "secret": false,
+            "type": "string",
+            "default": "",
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Routing constants",
+              "es": "Constantes de fresado",
+              "de": "Fräskonstanten",
+              "fr": "Constantes de fraisage",
+              "it": "Costanti di fresatura",
+              "ja": "切削定数",
+              "zh": "铣削常数",
+              "pt": "Constantes de fresagem"
+            },
+            "help": {
+              "en": "The text of ROUTEPRO.RCF of the machine.",
+              "es": "El texto del ROUTEPRO.RCF de la máquina.",
+              "de": "Der Text der ROUTEPRO.RCF der Maschine.",
+              "fr": "Le texte du ROUTEPRO.RCF de la machine.",
+              "it": "Il testo del ROUTEPRO.RCF della macchina.",
+              "ja": "この機械の ROUTEPRO.RCF の本文。",
+              "zh": "该机器的 ROUTEPRO.RCF 内容。",
+              "pt": "O texto do ROUTEPRO.RCF da máquina."
+            }
+          },
+          {
+            "key": "cfg",
+            "secret": false,
+            "type": "string",
+            "default": "",
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Tuned values",
+              "es": "Valores ajustados",
+              "de": "Abgestimmte Werte",
+              "fr": "Valeurs réglées",
+              "it": "Valori tarati",
+              "ja": "調整値",
+              "zh": "调校值",
+              "pt": "Valores afinados"
+            },
+            "help": {
+              "en": "The values tuned on the real machine, one `key = value` per line.",
+              "es": "Los valores ajustados en la máquina real, un `clave = valor` por línea.",
+              "de": "Die an der echten Maschine abgestimmten Werte, je Zeile `Schlüssel = Wert`.",
+              "fr": "Les valeurs réglées sur la machine réelle, une `clé = valeur` par ligne.",
+              "it": "I valori tarati sulla macchina reale, una `chiave = valore` per riga.",
+              "ja": "実機で調整した値。1 行に `キー = 値`。",
+              "zh": "在实机上调校的值，每行一个 `键 = 值`。",
+              "pt": "Os valores afinados na máquina real, um `chave = valor` por linha."
+            }
+          },
+          {
+            "key": "spindle",
+            "secret": false,
+            "type": "enum",
+            "values": [
+              "original",
+              "vfd"
+            ],
+            "default": null,
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Spindle fitted",
+              "es": "Husillo montado",
+              "de": "Montierte Spindel",
+              "fr": "Broche montée",
+              "it": "Mandrino montato",
+              "ja": "搭載スピンドル",
+              "zh": "所装主轴",
+              "pt": "Fuso montado"
+            },
+            "help": {
+              "en": "original or vfd. Not said: no job is judged against a spindle. Through the API a said spindle cannot be taken away.",
+              "es": "original o vfd. Sin decir: ningún trabajo se compara con un husillo. Por la API no se puede quitar un husillo ya dicho.",
+              "de": "original oder vfd. Ohne Angabe wird kein Auftrag geprüft. Über die API lässt sich eine angegebene Spindel nicht entfernen.",
+              "fr": "original ou vfd. Non indiquée : aucun travail n'est vérifié. L'API ne peut pas retirer une broche indiquée.",
+              "it": "original o vfd. Non indicato: nessun lavoro viene verificato. L'API non può togliere un mandrino indicato.",
+              "ja": "original か vfd。未指定ではジョブを検査しません。API では指定済みのスピンドルを外せません。",
+              "zh": "original 或 vfd。未指定时不检查任务。API 不能取消已指定的主轴。",
+              "pt": "original ou vfd. Sem indicar, nenhum trabalho é verificado. Pela API não se pode retirar um fuso já indicado."
+            }
+          },
+          {
+            "key": "spindle_guard",
+            "secret": false,
+            "type": "enum",
+            "values": [
+              "reject",
+              "warn"
+            ],
+            "default": "reject",
+            "unit": null,
+            "stricter": "reject",
+            "label": {
+              "en": "Spindle protection",
+              "es": "Protección del husillo",
+              "de": "Spindelschutz",
+              "fr": "Protection de la broche",
+              "it": "Protezione del mandrino",
+              "ja": "スピンドル保護",
+              "zh": "主轴保护",
+              "pt": "Proteção do fuso"
+            },
+            "help": {
+              "en": "reject refuses a job that asks for more than the spindle gives; warn accepts it and cuts the turns.",
+              "es": "reject rechaza un trabajo que pide más de lo que da el husillo; warn lo acepta y recorta las vueltas.",
+              "de": "reject lehnt Aufträge ab, die mehr verlangen als die Spindel leistet; warn nimmt sie an und kürzt die Drehzahl.",
+              "fr": "reject refuse un travail qui demande plus que la broche ; warn l'accepte et réduit la vitesse.",
+              "it": "reject rifiuta un lavoro che chiede più del mandrino; warn lo accetta e riduce i giri.",
+              "ja": "reject はスピンドルの能力を超えるジョブを拒否し、warn は受け付けて回転数を下げます。",
+              "zh": "reject 拒绝超出主轴能力的任务；warn 接受并降低转速。",
+              "pt": "reject recusa um trabalho que pede mais do que o fuso dá; warn aceita-o e corta as rotações."
+            }
+          },
+          {
+            "key": "spindle_original",
+            "secret": false,
+            "type": "object",
+            "default": null,
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Limits of the original spindle",
+              "es": "Límites del husillo original",
+              "de": "Grenzen der Originalspindel",
+              "fr": "Limites de la broche d'origine",
+              "it": "Limiti del mandrino originale",
+              "ja": "標準スピンドルの上限",
+              "zh": "原装主轴限值",
+              "pt": "Limites do fuso original"
+            },
+            "help": {
+              "en": "Only what differs from the starting limits. Through the API they can only be made stricter.",
+              "es": "Solo lo que difiere de los límites de partida. Por la API solo se pueden endurecer.",
+              "de": "Nur die Abweichungen von den Ausgangsgrenzen. Über die API nur strenger möglich.",
+              "fr": "Seulement les écarts aux limites de départ. Par l'API, uniquement plus strictes.",
+              "it": "Solo ciò che differisce dai limiti iniziali. Dall'API si possono solo restringere.",
+              "ja": "初期値と異なる項目のみ。API では厳しくすることしかできません。",
+              "zh": "仅列出与初始限值不同的项。API 只能收紧。",
+              "pt": "Só o que difere dos limites iniciais. Pela API só se podem apertar."
+            }
+          },
+          {
+            "key": "spindle_vfd",
+            "secret": false,
+            "type": "object",
+            "default": null,
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Limits of the VFD spindle",
+              "es": "Límites del husillo con variador",
+              "de": "Grenzen der VFD-Spindel",
+              "fr": "Limites de la broche à variateur",
+              "it": "Limiti del mandrino con inverter",
+              "ja": "インバータースピンドルの上限",
+              "zh": "变频主轴限值",
+              "pt": "Limites do fuso com variador"
+            },
+            "help": {
+              "en": "Only what differs from the starting limits. Through the API they can only be made stricter.",
+              "es": "Solo lo que difiere de los límites de partida. Por la API solo se pueden endurecer.",
+              "de": "Nur die Abweichungen von den Ausgangsgrenzen. Über die API nur strenger möglich.",
+              "fr": "Seulement les écarts aux limites de départ. Par l'API, uniquement plus strictes.",
+              "it": "Solo ciò che differisce dai limiti iniziali. Dall'API si possono solo restringere.",
+              "ja": "初期値と異なる項目のみ。API では厳しくすることしかできません。",
+              "zh": "仅列出与初始限值不同的项。API 只能收紧。",
+              "pt": "Só o que difere dos limites iniciais. Pela API só se podem apertar."
+            }
+          },
+          {
+            "key": "allow_dollar",
+            "secret": false,
+            "type": "boolean",
+            "default": false,
+            "unit": null,
+            "stricter": false,
+            "label": {
+              "en": "Allow GRBL $ lines",
+              "es": "Permitir líneas $ de GRBL",
+              "de": "GRBL-$-Zeilen erlauben",
+              "fr": "Autoriser les lignes $ de GRBL",
+              "it": "Consentire le righe $ di GRBL",
+              "ja": "GRBL の $ 行を許可",
+              "zh": "允许 GRBL 的 $ 行",
+              "pt": "Permitir linhas $ do GRBL"
+            },
+            "help": {
+              "en": "Whether free G-code jobs may carry $ lines such as $H. Off unless the file of the machines says so.",
+              "es": "Si los trabajos de G-code libre pueden llevar líneas $ como $H. Apagado salvo que lo diga el fichero de máquinas.",
+              "de": "Ob freie G-Code-Aufträge $-Zeilen wie $H enthalten dürfen. Aus, außer die Maschinendatei sagt es.",
+              "fr": "Si les travaux G-code libres peuvent contenir des lignes $ comme $H. Désactivé sauf si le fichier des machines le dit.",
+              "it": "Se i lavori G-code liberi possono avere righe $ come $H. Spento se il file delle macchine non lo dice.",
+              "ja": "自由 G コードジョブに $H などの $ 行を含められるか。機械ファイルで指定しない限り無効。",
+              "zh": "自由 G 代码任务是否可含 $H 等 $ 行。除非机器文件指定，否则关闭。",
+              "pt": "Se os trabalhos de G-code livre podem ter linhas $ como $H. Desligado salvo se o ficheiro das máquinas o disser."
+            }
+          },
+          {
+            "key": "tool_head",
+            "secret": false,
+            "type": "enum",
+            "values": [
+              "laser",
+              "spindle"
+            ],
+            "default": null,
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Tool on the head",
+              "es": "Herramienta del cabezal",
+              "de": "Werkzeug am Kopf",
+              "fr": "Outil de la tête",
+              "it": "Utensile sulla testa",
+              "ja": "ヘッドの工具",
+              "zh": "机头工具",
+              "pt": "Ferramenta da cabeça"
+            },
+            "help": {
+              "en": "laser or spindle. It decides what a job asks a person to confirm before switching it on again.",
+              "es": "laser o spindle. Decide qué pide confirmar un trabajo antes de volver a encenderlo.",
+              "de": "laser oder spindle. Bestimmt, was ein Auftrag vor dem Wiedereinschalten bestätigen lässt.",
+              "fr": "laser ou spindle. Détermine ce qu'un travail fait confirmer avant de rallumer.",
+              "it": "laser o spindle. Decide cosa un lavoro fa confermare prima di riaccendere.",
+              "ja": "laser か spindle。再びオンにする前にジョブが確認を求める内容を決めます。",
+              "zh": "laser 或 spindle。决定任务在重新开启前要求确认什么。",
+              "pt": "laser ou spindle. Decide o que um trabalho pede para confirmar antes de voltar a ligar."
+            }
+          }
+        ]
+      },
+      {
         "plugin": "cad",
         "title": {
           "en": "CAD station",
@@ -9797,7 +10169,7 @@
             ],
             "default": "reject",
             "unit": null,
-            "stricter": null,
+            "stricter": "reject",
             "label": {
               "en": "Over the power limit",
               "es": "Por encima del límite de potencia",
@@ -10005,7 +10377,7 @@
             ],
             "default": "live",
             "unit": null,
-            "stricter": null,
+            "stricter": "live",
             "label": {
               "en": "Source of the safety inputs",
               "es": "Origen de las entradas de seguridad",

@@ -505,6 +505,11 @@
     "status": 409
   },
   {
+    "code": "machine_limit_looser",
+    "description": "A limit of a machine can only be made stricter through the API, and the value asked is looser than the one in force; to loosen it, stop the server and edit the file of the machines in its data folder.",
+    "status": 422
+  },
+  {
     "code": "machines_busy",
     "description": "A job is running: the update would restart the server and stop it.",
     "status": 409

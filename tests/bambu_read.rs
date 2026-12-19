@@ -118,7 +118,7 @@ fn on(name: &str) -> Server {
 }
 
 async fn make(s: &Server, boss: &str, id: &str, settings: Value) -> (StatusCode, Value) {
-    call(
+    common::call_as_the_file(
         s,
         Method::POST,
         "/api/v1/work/machines",
@@ -129,7 +129,7 @@ async fn make(s: &Server, boss: &str, id: &str, settings: Value) -> (StatusCode,
 }
 
 async fn change(s: &Server, boss: &str, id: &str, settings: Value) -> (StatusCode, Value) {
-    call(
+    common::call_as_the_file(
         s,
         Method::PUT,
         &format!("/api/v1/work/machines/{id}"),
@@ -471,7 +471,7 @@ async fn the_roles_the_scopes_and_the_creation_of_machines_are_those_of_the_othe
         404,
         "unknown_machine",
     );
-    let (status, _) = call(
+    let (status, _) = common::call_as_the_file(
         &s,
         Method::POST,
         "/api/v1/work/machines",

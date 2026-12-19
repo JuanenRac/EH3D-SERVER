@@ -277,7 +277,7 @@ async fn work_shop(name: &str, deadman_ms: u64) -> (Server, String, String) {
             json!({"sim_rate": 0, "interlock_source": "simulator"}),
         ),
     ] {
-        let (status, body) = call(
+        let (status, body) = common::call_as_the_file(
             &s,
             Method::POST,
             "/api/v1/work/machines",
@@ -435,7 +435,7 @@ async fn a_hold_that_stops_beating_ends() {
 async fn a_laser_with_live_inputs_fires_only_on_a_fresh_reading_of_a_closed_enclosure() {
     let s = common::server_with("station-laser", |_| {});
     let boss = admin(&s).await;
-    let (status, body) = call(
+    let (status, body) = common::call_as_the_file(
         &s,
         Method::POST,
         "/api/v1/work/machines",

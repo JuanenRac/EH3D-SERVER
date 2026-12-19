@@ -4,6 +4,9 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **Through the API a limit of a machine can only be made stricter (safety):** a looser value than the one in force is refused with `422 machine_limit_looser`, on making and on changing a machine of a plugin or a Bungard one, and on its spindle. For Bungard this covers the switch of the spindle (`reject` to `warn`), the `$` lines of GRBL, taking the said spindle away and raising the ceilings of a spindle. A new machine is compared with the defaults. To loosen one, edit the file of the machines in the data folder with the server stopped. In the settings contract `over_limit` (stricter: `reject`) and `interlock_source` (stricter: `live`) now say which way is stricter.
+- **The fields of the Bungard machines are in the settings contract, to be read only:** the plugin entry `bungard` of the section `machine_settings`, with its texts in eight languages.
+
 - The workflows build against the current EH3D-COMMON and EH3D-CORE-LIBS.
 
 - **The settings contract lists the settings of the machines of each plugin (read only; no route and no behaviour changes):** `docs/settings-contract.json` and `GET /api/v1/settings/contract` have the new section `machine_settings` (`eh3d.machines.settings/1`): for each of the eleven plugins, every setting of a machine with its type, range, default, unit, which way is stricter, whether it is a secret, and its label and help in the eight languages (no native speaker has reviewed them). The generator fails when a setting of the code is missing, and `tests/machine_settings_contract.rs` checks the keys, defaults and ranges against the server. A client shows them and does not loosen them (`docs/CLIENT_SYNC.md`).

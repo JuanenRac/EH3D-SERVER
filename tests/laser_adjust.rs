@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 
 async fn laser(s: &Server, boss: &str, id: &str) {
     // real time: a job of 100 seconds is still running while the test looks at it; the inputs are the settings of the simulator
-    let (status, body) = call(
+    let (status, body) = common::call_as_the_file(
         s,
         Method::POST,
         "/api/v1/work/machines",

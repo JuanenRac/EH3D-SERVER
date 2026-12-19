@@ -113,6 +113,7 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("machine_alarm", 409, "The machine is latched by an emergency stop (or in alarm): nothing is prepared, started or jogged until an administrator releases it."),
     ("machine_busy", 409, "A job is running on the machine."),
     ("machine_exists", 409, "A machine with this id already exists."),
+    ("machine_limit_looser", 422, "A limit of a machine can only be made stricter through the API, and the value asked is looser than the one in force; to loosen it, stop the server and edit the file of the machines in its data folder."),
     ("machines_busy", 409, "A job is running: the update would restart the server and stop it."),
     ("missing_layer", 422, "The job brings no file, or the check needs a copper layer and none of the files is one."),
     ("no_app_release", 404, "The server offers no Android app: the switch app_update_offer is off or no app has been installed from an upload."),

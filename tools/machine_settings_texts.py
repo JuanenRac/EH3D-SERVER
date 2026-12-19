@@ -21,8 +21,8 @@ def flag(default, stricter=None):
     return {"type": "boolean", "default": default, "unit": None, "stricter": stricter}
 
 
-def word(values, default):
-    return {"type": "enum", "values": values, "default": default, "unit": None, "stricter": None}
+def word(values, default, stricter=None):
+    return {"type": "enum", "values": values, "default": default, "unit": None, "stricter": stricter}
 
 
 def text(default=""):
@@ -103,14 +103,14 @@ PLUGINS = {
         "bed_y_mm": number(10, 5000, 400, "mm", LOWER),
         "max_s": number(1, 65535, 1000),
         "power_limit_pct": number(1, 100, 40, "%", LOWER),
-        "over_limit": word(["reject", "clamp"], "reject"),
+        "over_limit": word(["reject", "clamp"], "reject", "reject"),
         "max_feed_mm_min": number(1, 100000, 6000, "mm/min", LOWER),
         "rapid_mm_min": number(1, 100000, 12000, "mm/min"),
         "latch_on_stop": flag(True, True),
         "test_fire_max_s": number(0.01, 10, 1, "s", LOWER),
         "test_fire_max_pct": number(0, 10, 1, "%", LOWER),
         "require_enclosure_closed": flag(True, True),
-        "interlock_source": word(["live", "simulator"], "live"),
+        "interlock_source": word(["live", "simulator"], "live", "live"),
         "interlock_max_age_s": number(0.2, 60, 2, "s", LOWER),
         "enclosure_closed": flag(True),
         "require_air_assist": flag(True, True),
@@ -185,6 +185,71 @@ PLUGINS = {
         "sim_rate": SIM_RATE,
     }),
 }
+
+# The machines of Bungard are not machines of a plugin: they are the records of /api/v1/machines. Their fields are listed here to be read; a key of them is
+# checked against the fields of `MachineRecord` (src/machines.rs) by the generator, and their texts are apart because some names are also used by a plugin.
+BUNGARD_TITLE = ["Bungard drilling and routing machine", "Máquina Bungard de taladrado y fresado", "Bungard Bohr- und Fräsmaschine", "Machine Bungard de perçage et fraisage", "Macchina Bungard di foratura e fresatura", "Bungard 穴あけ・切削機", "Bungard 钻铣机", "Máquina Bungard de furação e fresagem"]
+
+
+def secret(spec):
+    return {**spec, "secret": True}
+
+
+BUNGARD = {
+    "model": text(),
+    "station": text(),
+    "connection": secret(obj({"kind": "demo"})),
+    "dcf": text(),
+    "rcf": text(),
+    "cfg": text(),
+    "spindle": word(["original", "vfd"], None),
+    "spindle_guard": word(["reject", "warn"], "reject", "reject"),
+    "spindle_original": obj(),
+    "spindle_vfd": obj(),
+    "allow_dollar": flag(False, False),
+    "tool_head": word(["laser", "spindle"], None),
+}
+
+# key -> (label, help), each in the eight languages
+BUNGARD_TEXTS = {
+    "model": (
+        ["Machine model", "Modelo de máquina", "Maschinenmodell", "Modèle de machine", "Modello della macchina", "機械の機種", "机器型号", "Modelo da máquina"],
+        ["What the machine is, in free words.", "Qué máquina es, con texto libre.", "Was die Maschine ist, in freien Worten.", "Ce qu'est la machine, en texte libre.", "Che macchina è, in testo libero.", "機械の種類を自由に記述します。", "用自由文字说明是什么机器。", "Que máquina é, em texto livre."]),
+    "station": (
+        ["Station", "Puesto", "Station", "Poste", "Postazione", "ステーション", "工位", "Posto"],
+        ["The workshop, room or bench the machine belongs to.", "El taller, sala o banco al que pertenece la máquina.", "Werkstatt, Raum oder Bank, zu der die Maschine gehört.", "L'atelier, la salle ou l'établi de la machine.", "Il laboratorio, la stanza o il banco della macchina.", "機械が属する工房・部屋・作業台。", "机器所在的车间、房间或工作台。", "A oficina, sala ou bancada a que a máquina pertence."]),
+    "connection": (
+        ["Connection", "Conexión", "Verbindung", "Connexion", "Connessione", "接続", "连接", "Ligação"],
+        ["The demo simulator or a node on the network. Its token is never shown again.", "El simulador de demostración o un nodo de la red. Su clave no se vuelve a mostrar.", "Der Demosimulator oder ein Knoten im Netz. Sein Schlüssel wird nie wieder angezeigt.", "Le simulateur de démonstration ou un nœud du réseau. Sa clé n'est jamais réaffichée.", "Il simulatore dimostrativo o un nodo in rete. La sua chiave non viene più mostrata.", "デモシミュレーターまたはネットワーク上のノード。トークンは二度と表示されません。", "演示模拟器或网络上的节点。其密钥不再显示。", "O simulador de demonstração ou um nó da rede. A sua chave nunca mais é mostrada."]),
+    "dcf": (
+        ["Drilling constants", "Constantes de taladrado", "Bohrkonstanten", "Constantes de perçage", "Costanti di foratura", "穴あけ定数", "钻孔常数", "Constantes de furação"],
+        ["The text of DRILLPRO.DCF of the machine.", "El texto del DRILLPRO.DCF de la máquina.", "Der Text der DRILLPRO.DCF der Maschine.", "Le texte du DRILLPRO.DCF de la machine.", "Il testo del DRILLPRO.DCF della macchina.", "この機械の DRILLPRO.DCF の本文。", "该机器的 DRILLPRO.DCF 内容。", "O texto do DRILLPRO.DCF da máquina."]),
+    "rcf": (
+        ["Routing constants", "Constantes de fresado", "Fräskonstanten", "Constantes de fraisage", "Costanti di fresatura", "切削定数", "铣削常数", "Constantes de fresagem"],
+        ["The text of ROUTEPRO.RCF of the machine.", "El texto del ROUTEPRO.RCF de la máquina.", "Der Text der ROUTEPRO.RCF der Maschine.", "Le texte du ROUTEPRO.RCF de la machine.", "Il testo del ROUTEPRO.RCF della macchina.", "この機械の ROUTEPRO.RCF の本文。", "该机器的 ROUTEPRO.RCF 内容。", "O texto do ROUTEPRO.RCF da máquina."]),
+    "cfg": (
+        ["Tuned values", "Valores ajustados", "Abgestimmte Werte", "Valeurs réglées", "Valori tarati", "調整値", "调校值", "Valores afinados"],
+        ["The values tuned on the real machine, one `key = value` per line.", "Los valores ajustados en la máquina real, un `clave = valor` por línea.", "Die an der echten Maschine abgestimmten Werte, je Zeile `Schlüssel = Wert`.", "Les valeurs réglées sur la machine réelle, une `clé = valeur` par ligne.", "I valori tarati sulla macchina reale, una `chiave = valore` per riga.", "実機で調整した値。1 行に `キー = 値`。", "在实机上调校的值，每行一个 `键 = 值`。", "Os valores afinados na máquina real, um `chave = valor` por linha."]),
+    "spindle": (
+        ["Spindle fitted", "Husillo montado", "Montierte Spindel", "Broche montée", "Mandrino montato", "搭載スピンドル", "所装主轴", "Fuso montado"],
+        ["original or vfd. Not said: no job is judged against a spindle. Through the API a said spindle cannot be taken away.", "original o vfd. Sin decir: ningún trabajo se compara con un husillo. Por la API no se puede quitar un husillo ya dicho.", "original oder vfd. Ohne Angabe wird kein Auftrag geprüft. Über die API lässt sich eine angegebene Spindel nicht entfernen.", "original ou vfd. Non indiquée : aucun travail n'est vérifié. L'API ne peut pas retirer une broche indiquée.", "original o vfd. Non indicato: nessun lavoro viene verificato. L'API non può togliere un mandrino indicato.", "original か vfd。未指定ではジョブを検査しません。API では指定済みのスピンドルを外せません。", "original 或 vfd。未指定时不检查任务。API 不能取消已指定的主轴。", "original ou vfd. Sem indicar, nenhum trabalho é verificado. Pela API não se pode retirar um fuso já indicado."]),
+    "spindle_guard": (
+        ["Spindle protection", "Protección del husillo", "Spindelschutz", "Protection de la broche", "Protezione del mandrino", "スピンドル保護", "主轴保护", "Proteção do fuso"],
+        ["reject refuses a job that asks for more than the spindle gives; warn accepts it and cuts the turns.", "reject rechaza un trabajo que pide más de lo que da el husillo; warn lo acepta y recorta las vueltas.", "reject lehnt Aufträge ab, die mehr verlangen als die Spindel leistet; warn nimmt sie an und kürzt die Drehzahl.", "reject refuse un travail qui demande plus que la broche ; warn l'accepte et réduit la vitesse.", "reject rifiuta un lavoro che chiede più del mandrino; warn lo accetta e riduce i giri.", "reject はスピンドルの能力を超えるジョブを拒否し、warn は受け付けて回転数を下げます。", "reject 拒绝超出主轴能力的任务；warn 接受并降低转速。", "reject recusa um trabalho que pede mais do que o fuso dá; warn aceita-o e corta as rotações."]),
+    "spindle_original": (
+        ["Limits of the original spindle", "Límites del husillo original", "Grenzen der Originalspindel", "Limites de la broche d'origine", "Limiti del mandrino originale", "標準スピンドルの上限", "原装主轴限值", "Limites do fuso original"],
+        ["Only what differs from the starting limits. Through the API they can only be made stricter.", "Solo lo que difiere de los límites de partida. Por la API solo se pueden endurecer.", "Nur die Abweichungen von den Ausgangsgrenzen. Über die API nur strenger möglich.", "Seulement les écarts aux limites de départ. Par l'API, uniquement plus strictes.", "Solo ciò che differisce dai limiti iniziali. Dall'API si possono solo restringere.", "初期値と異なる項目のみ。API では厳しくすることしかできません。", "仅列出与初始限值不同的项。API 只能收紧。", "Só o que difere dos limites iniciais. Pela API só se podem apertar."]),
+    "spindle_vfd": (
+        ["Limits of the VFD spindle", "Límites del husillo con variador", "Grenzen der VFD-Spindel", "Limites de la broche à variateur", "Limiti del mandrino con inverter", "インバータースピンドルの上限", "变频主轴限值", "Limites do fuso com variador"],
+        ["Only what differs from the starting limits. Through the API they can only be made stricter.", "Solo lo que difiere de los límites de partida. Por la API solo se pueden endurecer.", "Nur die Abweichungen von den Ausgangsgrenzen. Über die API nur strenger möglich.", "Seulement les écarts aux limites de départ. Par l'API, uniquement plus strictes.", "Solo ciò che differisce dai limiti iniziali. Dall'API si possono solo restringere.", "初期値と異なる項目のみ。API では厳しくすることしかできません。", "仅列出与初始限值不同的项。API 只能收紧。", "Só o que difere dos limites iniciais. Pela API só se podem apertar."]),
+    "allow_dollar": (
+        ["Allow GRBL $ lines", "Permitir líneas $ de GRBL", "GRBL-$-Zeilen erlauben", "Autoriser les lignes $ de GRBL", "Consentire le righe $ di GRBL", "GRBL の $ 行を許可", "允许 GRBL 的 $ 行", "Permitir linhas $ do GRBL"],
+        ["Whether free G-code jobs may carry $ lines such as $H. Off unless the file of the machines says so.", "Si los trabajos de G-code libre pueden llevar líneas $ como $H. Apagado salvo que lo diga el fichero de máquinas.", "Ob freie G-Code-Aufträge $-Zeilen wie $H enthalten dürfen. Aus, außer die Maschinendatei sagt es.", "Si les travaux G-code libres peuvent contenir des lignes $ comme $H. Désactivé sauf si le fichier des machines le dit.", "Se i lavori G-code liberi possono avere righe $ come $H. Spento se il file delle macchine non lo dice.", "自由 G コードジョブに $H などの $ 行を含められるか。機械ファイルで指定しない限り無効。", "自由 G 代码任务是否可含 $H 等 $ 行。除非机器文件指定，否则关闭。", "Se os trabalhos de G-code livre podem ter linhas $ como $H. Desligado salvo se o ficheiro das máquinas o disser."]),
+    "tool_head": (
+        ["Tool on the head", "Herramienta del cabezal", "Werkzeug am Kopf", "Outil de la tête", "Utensile sulla testa", "ヘッドの工具", "机头工具", "Ferramenta da cabeça"],
+        ["laser or spindle. It decides what a job asks a person to confirm before switching it on again.", "laser o spindle. Decide qué pide confirmar un trabajo antes de volver a encenderlo.", "laser oder spindle. Bestimmt, was ein Auftrag vor dem Wiedereinschalten bestätigen lässt.", "laser ou spindle. Détermine ce qu'un travail fait confirmer avant de rallumer.", "laser o spindle. Decide cosa un lavoro fa confermare prima di riaccendere.", "laser か spindle。再びオンにする前にジョブが確認を求める内容を決めます。", "laser 或 spindle。决定任务在重新开启前要求确认什么。", "laser ou spindle. Decide o que um trabalho pede para confirmar antes de voltar a ligar."]),
+}
+
 
 PLUGIN_TITLES = {
     "bambu": ["Bambu printer", "Impresora Bambu", "Bambu-Drucker", "Imprimante Bambu", "Stampante Bambu", "Bambu プリンター", "Bambu 打印机", "Impressora Bambu"],

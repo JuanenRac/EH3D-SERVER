@@ -17,8 +17,14 @@ fn section() -> &'static Value {
     &settings::contract()["machine_settings"]
 }
 
-fn plugins() -> &'static [Value] {
-    section()["plugins"].as_array().expect("a list of plugins")
+/// The plugins whose machines are made through `/api/v1/work/machines`; the Bungard machines are apart (their own test below).
+fn plugins() -> Vec<&'static Value> {
+    section()["plugins"]
+        .as_array()
+        .expect("a list of plugins")
+        .iter()
+        .filter(|p| p["read_only"] != true)
+        .collect()
 }
 
 /// What else a machine needs so that a value of one key is judged by itself and not by a rule that ties it to another key.
@@ -51,7 +57,7 @@ async fn every_setting_a_plugin_names_is_in_the_contract() {
         };
         let kind = p["kind"].as_str().expect("kind").to_string();
         let entry = plugins()
-            .iter()
+            .into_iter()
             .find(|e| e["plugin"] == kind.as_str())
             .unwrap_or_else(|| panic!("the contract has no plugin {kind}"));
         let mut listed: Vec<&str> = entry["settings"]
@@ -110,8 +116,9 @@ async fn the_defaults_and_ranges_of_the_contract_are_the_ones_a_machine_takes() 
                 n += 1;
                 let mut chosen = companions(plugin, key, value);
                 chosen.insert(key.to_string(), value.clone());
+                let chosen_copy = chosen.clone();
                 let body = json!({"id": format!("m{n}"), "name": "M", "plugin": plugin, "settings": chosen});
-                let (status, _) = call(
+                let (status, reply) = call(
                     &s,
                     Method::POST,
                     "/api/v1/work/machines",
@@ -119,8 +126,19 @@ async fn the_defaults_and_ranges_of_the_contract_are_the_ones_a_machine_takes() 
                     Some(body),
                 )
                 .await;
-                if accepted {
-                    assert_eq!(status, StatusCode::CREATED, "{plugin}.{key} = {value}");
+                // a value of the range that is looser than the default is refused for being looser, not for its value
+                let loosens = accepted
+                    && eh3d_server::tighten::machine_settings(
+                        plugin,
+                        &json!({}),
+                        &json!(chosen_copy),
+                    )
+                    .is_some();
+                if loosens {
+                    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{plugin}.{key} = {value}");
+                    assert_eq!(reply["error"], "machine_limit_looser", "{plugin}.{key} = {value}");
+                } else if accepted {
+                    assert_eq!(status, StatusCode::CREATED, "{plugin}.{key} = {value}: {reply}");
                     let (gone, _) = call(
                         &s,
                         Method::DELETE,
@@ -135,5 +153,41 @@ async fn the_defaults_and_ranges_of_the_contract_are_the_ones_a_machine_takes() 
                 }
             }
         }
+    }
+}
+
+#[tokio::test]
+async fn the_fields_of_the_bungard_machines_are_listed_to_be_read() {
+    let s = server("machine-settings-bungard");
+    let boss = admin(&s).await;
+    let entry = section()["plugins"]
+        .as_array()
+        .expect("plugins")
+        .iter()
+        .find(|p| p["plugin"] == "bungard")
+        .expect("the Bungard machines");
+    assert_eq!(entry["read_only"], true);
+    assert_eq!(entry["read"]["path"], "/api/v1/machines");
+    let (status, made) = call(
+        &s,
+        Method::POST,
+        "/api/v1/machines",
+        Some(&boss),
+        Some(json!({"id": "m1", "name": "Bungard", "connection": {"kind": "demo"}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    // every member of the answer that describes the machine is in the list, apart from its id and its name
+    let listed: Vec<&str> = entry["settings"]
+        .as_array()
+        .expect("settings")
+        .iter()
+        .map(|e| e["key"].as_str().expect("key"))
+        .collect();
+    for member in made.as_object().expect("a machine").keys() {
+        assert!(
+            ["id", "name"].contains(&member.as_str()) || listed.contains(&member.as_str()),
+            "{member} is not in the contract"
+        );
     }
 }

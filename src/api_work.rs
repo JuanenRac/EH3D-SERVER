@@ -241,6 +241,15 @@ fn settings_of(s: &Shared, plugin: &str, settings: Option<Value>) -> Result<Valu
     Ok(settings)
 }
 
+/// The refusal of a request that would loosen a limit of a machine of a plugin.
+fn looser(found: &crate::tighten::Loosened) -> ApiError {
+    ApiError::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "machine_limit_looser",
+        found.detail("work-machines.json"),
+    )
+}
+
 async fn add_machine(
     State(s): State<Shared>,
     Authed(who, _): Authed,
@@ -267,6 +276,9 @@ async fn add_machine(
     let taken = run(move || Ok(state.work_find(&id).is_some())).await?;
     if taken {
         return Err(WError::MachineExists.into());
+    }
+    if let Some(found) = crate::tighten::machine_settings(&b.plugin, &json!({}), &settings) {
+        return Err(looser(&found));
     }
     let machine = WorkMachine {
         id: b.id,
@@ -321,7 +333,17 @@ async fn change_machine(
         }
         None => None,
     };
-    let machine = s.work.machines.locked().edit(&id, name, settings)?;
+    // the comparison and the change are made under one lock, so that two changes cannot loosen a limit between them
+    let machine = {
+        let mut book = s.work.machines.locked();
+        if let Some(new) = &settings {
+            let old = &book.get(&id).ok_or(WError::UnknownMachine)?.settings;
+            if let Some(found) = crate::tighten::machine_settings(&current.plugin, old, new) {
+                return Err(looser(&found));
+            }
+        }
+        book.edit(&id, name, settings)?
+    };
     crate::api::note(&s, "work_machine_change", &who, &[("machine", &id)]);
     s.announce_machine("machine.changed", &machine.id, &machine.name);
     Ok(Json(machine.view()))

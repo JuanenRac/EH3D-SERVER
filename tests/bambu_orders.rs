@@ -45,7 +45,7 @@ fn orders() -> Vec<(&'static str, Value)> {
 }
 
 async fn make(s: &Server, boss: &str, id: &str, settings: Value) {
-    let (status, body) = call(
+    let (status, body) = common::call_as_the_file(
         s,
         Method::POST,
         "/api/v1/work/machines",

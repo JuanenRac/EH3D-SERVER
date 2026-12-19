@@ -239,3 +239,39 @@ pub fn enc(text: &str) -> String {
     }
     out
 }
+
+/// `call` for making or changing a machine of a plugin with limits looser than the ones in force. The API refuses that (`machine_limit_looser`), so the
+/// helper then does what a person does on the computer of the server: the machine is made through the API with its defaults and the settings are written
+/// into the machines the server keeps. Every other answer is passed on as it is.
+pub async fn call_as_the_file(
+    s: &Server,
+    method: Method,
+    path: &str,
+    token: Option<&str>,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let (status, reply) = call(s, method.clone(), path, token, body.clone()).await;
+    if reply["error"] != "machine_limit_looser" {
+        return (status, reply);
+    }
+    let mut body = body.expect("a refused request had a body");
+    let settings = body["settings"].take();
+    let name = body["name"].as_str().map(str::to_string);
+    let (id, done) = if method == Method::POST {
+        let (made, view) = call(s, method, path, token, Some(body.clone())).await;
+        assert_eq!(made, StatusCode::CREATED, "{view}");
+        (body["id"].as_str().expect("an id").to_string(), made)
+    } else {
+        let id = path.rsplit('/').next().expect("an id").to_string();
+        (id, StatusCode::OK)
+    };
+    let machine = s
+        .state
+        .work
+        .machines
+        .lock()
+        .unwrap()
+        .edit(&id, name, Some(settings))
+        .unwrap();
+    (done, machine.view())
+}

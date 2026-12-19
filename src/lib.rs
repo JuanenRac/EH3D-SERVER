@@ -102,6 +102,7 @@ pub mod store;
 pub mod sync;
 pub mod tasks;
 pub mod tickets;
+pub mod tighten;
 pub mod tls_pin;
 pub mod updates;
 pub mod work;

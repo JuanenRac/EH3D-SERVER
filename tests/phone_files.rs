@@ -58,7 +58,7 @@ async fn shop(name: &str, switches_on: bool) -> Shop {
         ),
         ("h1", "printer3d", json!({"model": "bambu_a1"})),
     ] {
-        let (status, body) = call(
+        let (status, body) = common::call_as_the_file(
             &s,
             Method::POST,
             "/api/v1/work/machines",
@@ -331,7 +331,7 @@ async fn a_bad_file_a_wrong_machine_or_a_viewer_queues_nothing() {
 #[tokio::test]
 async fn a_machine_with_its_places_and_tools_takes_the_codes_that_need_them() {
     let w = shop("phone-places", true).await;
-    let (status, body) = call(
+    let (status, body) = common::call_as_the_file(
         &w.s,
         Method::POST,
         "/api/v1/work/machines",

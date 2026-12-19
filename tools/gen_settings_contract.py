@@ -222,6 +222,30 @@ def plugin_keys(name: str) -> set[str]:
     return set(re.findall(r'\(\s*"(\w+)"\s*,', block.group(1))) if block else set()
 
 
+def record_fields() -> set[str]:
+    """The fields of the record of a Bungard machine, apart from its id and its name."""
+    block = re.search(r"pub struct MachineRecord \{(.*?)\n\}", read("src/machines.rs"), re.S)
+    return set(re.findall(r"^    pub (\w+):", block.group(1), re.M)) - {"id", "name"} if block else set()
+
+
+def build_bungard(problems: list[str], langs: list[str]) -> dict:
+    """The fields of the Bungard machines (`/api/v1/machines`): to be read only, a client does not write them from this list."""
+    real = record_fields()
+    for key in sorted(real - set(M.BUNGARD)):
+        problems.append(f"machine_settings.bungard.{key}: a field of the record that the contract does not list")
+    for key in sorted(set(M.BUNGARD) - real):
+        problems.append(f"machine_settings.bungard.{key}: not a field of the record")
+    entries = []
+    for key, spec in M.BUNGARD.items():
+        label, help_ = M.BUNGARD_TEXTS.get(key, ([], []))
+        for what, value in (("label", label), ("help", help_)):
+            if len(value) != len(langs) or not all(v.strip() for v in value):
+                problems.append(f"machine_settings.bungard.{key}: {what} needs eight texts ({', '.join(langs)})")
+        entries.append({"key": key, "secret": False, **spec, "label": dict(zip(langs, label)), "help": dict(zip(langs, help_))})
+    return {"plugin": "bungard", "title": dict(zip(langs, M.BUNGARD_TITLE)), "read_only": True,
+            "read": {"method": "GET", "path": "/api/v1/machines", "role": "viewer", "scope": "machines:view"}, "settings": entries}
+
+
 def build_machine_settings(problems: list[str], langs: list[str]) -> dict:
     """The section `machine_settings`: every setting a machine of a plugin has, with its type, range, default and texts. A client SHOWS them; it does not write them."""
     sources = {path.name for path in (ROOT / "src").glob("*.rs") if "const SETTINGS_HELP" in path.read_text(encoding="utf-8")}
@@ -246,6 +270,8 @@ def build_machine_settings(problems: list[str], langs: list[str]) -> dict:
         plugins.append({"plugin": plugin, "title": dict(zip(langs, M.PLUGIN_TITLES[plugin])), "settings": entries})
     for key in sorted(set(M.TEXTS) - used):
         problems.append(f"machine_settings.{key}: texts of a setting no plugin has")
+    plugins.append(build_bungard(problems, langs))
+    plugins.sort(key=lambda p: p["plugin"])
     return {
         "schema": "eh3d.machines.settings/1",
         "read": {"method": "GET", "path": "/api/v1/work/machines", "role": "viewer", "scope": "machines:view",

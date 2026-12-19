@@ -23,7 +23,7 @@ async fn make_machine(s: &Server, boss: &str, id: &str, plugin: &str, mut settin
             map.entry("interlock_source").or_insert(json!("simulator"));
         }
     }
-    let (status, body) = call(
+    let (status, body) = common::call_as_the_file(
         s,
         Method::POST,
         "/api/v1/work/machines",
@@ -154,7 +154,7 @@ async fn the_settings_of_a_machine_of_each_plugin_are_checked_and_a_typo_is_refu
             json!({"connection": {"kind": "bambu_lan", "url": "http://x"}}),
         ),
     ] {
-        let (status, r) = call(
+        let (status, r) = common::call_as_the_file(
             &s,
             Method::POST,
             "/api/v1/work/machines",
@@ -167,7 +167,7 @@ async fn the_settings_of_a_machine_of_each_plugin_are_checked_and_a_typo_is_refu
     }
     // a machine that is made with good settings can be changed, and a bad change is refused
     make_machine(&s, &boss, "l1", "laser", json!({"sim_rate": 0})).await;
-    let (status, _) = call(
+    let (status, _) = common::call_as_the_file(
         &s,
         Method::PUT,
         "/api/v1/work/machines/l1",
@@ -176,7 +176,7 @@ async fn the_settings_of_a_machine_of_each_plugin_are_checked_and_a_typo_is_refu
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    let (status, _) = call(
+    let (status, _) = common::call_as_the_file(
         &s,
         Method::PUT,
         "/api/v1/work/machines/l1",
@@ -550,7 +550,7 @@ const DRILL: &str =
 const PART: &str = "G28\nM104 S200\nM140 S60\n;LAYER_CHANGE\nG1 X10 Y10 Z0.2 F3000\nG1 X20 Y10\n;LAYER_CHANGE\nG1 X20 Y20 Z0.4\n;LAYER_CHANGE\nG1 X10 Y20 Z0.6\nM104 S0\nM140 S0\n";
 
 async fn put_settings(s: &Server, boss: &str, id: &str, settings: Value) {
-    let (status, body) = call(
+    let (status, body) = common::call_as_the_file(
         s,
         Method::PUT,
         &format!("/api/v1/work/machines/{id}"),
@@ -1264,7 +1264,7 @@ async fn a_simulated_fault_of_a_heater_latches_the_printer_and_the_key_of_a_conn
         (StatusCode::CONFLICT, json!("printer_latched"))
     );
     // the key of the connection of a printer is kept and not shown again
-    let (status, made) = call(
+    let (status, made) = common::call_as_the_file(
         &s,
         Method::POST,
         "/api/v1/work/machines",
@@ -1276,7 +1276,7 @@ async fn a_simulated_fault_of_a_heater_latches_the_printer_and_the_key_of_a_conn
     assert_eq!(status, StatusCode::CREATED, "{made}");
     assert_eq!(made["settings"]["connection"]["api_key"], "********");
     assert!(!made.to_string().contains("very-long-secret-value"));
-    let (status, changed) = call(
+    let (status, changed) = common::call_as_the_file(
         &s,
         Method::PUT,
         "/api/v1/work/machines/r2",

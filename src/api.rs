@@ -1497,6 +1497,15 @@ async fn fleet(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
     Ok(Json(answer))
 }
 
+/// The refusal of a request that would loosen a limit of a Bungard machine.
+fn bungard_looser(found: &crate::tighten::Loosened) -> ApiError {
+    ApiError::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "machine_limit_looser",
+        found.detail("machines.json"),
+    )
+}
+
 async fn add_machine(
     State(s): State<Shared>,
     Authed(who, _): Authed,
@@ -1505,7 +1514,15 @@ async fn add_machine(
     need(&who, Role::Admin)?;
     need_scope(&who, "machines:manage")?;
     let shown = record.public();
-    s.machines.locked().add(record)?;
+    {
+        let mut machines = s.machines.locked();
+        if machines.get(&record.id).is_none() {
+            if let Some(found) = crate::tighten::bungard_machine(None, &record) {
+                return Err(bungard_looser(&found));
+            }
+        }
+        machines.add(record)?;
+    }
     note(
         &s,
         "machine_add",
@@ -1554,7 +1571,9 @@ async fn put_machine(
         ));
     }
     // a client that does not know about spindles must not undo what was set: what the request leaves out stays as it was
-    if let Some(old) = s.machines.locked().get(&record.id) {
+    let mut machines = s.machines.locked();
+    let old = machines.get(&record.id).cloned();
+    if let Some(old) = &old {
         let sent = |k: &str| body.get(k).is_some();
         if !sent("spindle") {
             record.spindle = old.spindle.clone();
@@ -1576,7 +1595,14 @@ async fn put_machine(
         }
     }
     let shown = record.public();
-    s.machines.locked().replace(record)?;
+    // a change of a machine that is not there is answered by `replace`
+    if old.is_some() {
+        if let Some(found) = crate::tighten::bungard_machine(old.as_ref(), &record) {
+            return Err(bungard_looser(&found));
+        }
+    }
+    machines.replace(record)?;
+    drop(machines);
     note(
         &s,
         "machine_update",
@@ -1615,10 +1641,12 @@ async fn spindle_put(
 ) -> ApiResult {
     need(&who, Role::Admin)?;
     need_scope(&who, "machines:manage")?;
-    let record = s
-        .machines
-        .locked()
-        .edit(&id, |m| {
+    let mut machines = s.machines.locked();
+    let old = machines
+        .get(&id)
+        .cloned()
+        .ok_or_else(|| ApiError::from(MachineError::Unknown))?;
+    let change = |m: &mut MachineRecord| {
             if let Some(v) = b.spindle {
                 m.spindle = v;
             }
@@ -1631,7 +1659,14 @@ async fn spindle_put(
             if let Some(v) = b.vfd {
                 m.spindle_vfd = Some(v).filter(|o| *o != Default::default());
             }
-        })
+    };
+    let mut wanted = old.clone();
+    change.clone()(&mut wanted);
+    if let Some(found) = crate::tighten::bungard_machine(Some(&old), &wanted) {
+        return Err(bungard_looser(&found));
+    }
+    let record = machines
+        .edit(&id, change)
         .map_err(|e| {
             ApiError::new(
                 if e == MachineError::BadSpindle {
@@ -1643,6 +1678,7 @@ async fn spindle_put(
                 "the spindle must be original or vfd, the switch reject or warn, and the limits numbers that can be used (the slowest not above the fastest)",
             )
         })?;
+    drop(machines);
     note(&s, "spindle_update", &who, &[("machine", &id)]);
     s.publish(json!({ "type": "machine", "id": id }));
     Ok(Json(record.spindle_view()))

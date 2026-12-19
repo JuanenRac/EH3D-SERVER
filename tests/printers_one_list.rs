@@ -49,7 +49,7 @@ async fn setup(s: &Server) -> String {
     .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     for id in ["p1", "b1"] {
-        let (status, body) = call(
+        let (status, body) = common::call_as_the_file(
             s,
             Method::POST,
             "/api/v1/work/machines",

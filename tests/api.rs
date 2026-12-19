@@ -1959,6 +1959,11 @@ fn drill_job_at(rpm: u32, feed: u32) -> Value {
     })
 }
 
+/// What a person does on the computer of the server to loosen a limit: the API only makes limits stricter.
+fn in_the_file(s: &Server, id: &str, change: impl FnOnce(&mut eh3d_server::machines::MachineRecord)) {
+    s.state.machines.lock().unwrap().edit(id, change).unwrap();
+}
+
 async fn set_spindle(s: &Server, token: &str, id: &str, body: Value) -> (StatusCode, Value) {
     call(
         s,
@@ -2045,7 +2050,18 @@ async fn the_spindle_is_set_by_an_administrator_and_kept_across_a_restart_and_an
     // and it is on disk
     let again = eh3d_server::machines::Machines::open(&s.dir).unwrap();
     assert_eq!(again.get("m1").unwrap().spindle, "vfd");
-    // the limits go back to the starting ones with an empty change
+    // going back to the starting ones would raise a ceiling, which the API refuses
+    let (status, body) = set_spindle(&s, &boss, "m1", json!({"vfd": {}})).await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("machine_limit_looser")),
+        "{body}"
+    );
+    assert!(body["detail"]
+        .as_str()
+        .unwrap()
+        .contains("spindle_vfd.max_xy_mm_min"));
+    in_the_file(&s, "m1", |m| m.spindle_vfd = None);
     let (_, view) = set_spindle(&s, &boss, "m1", json!({"vfd": {}})).await;
     assert_eq!(view["active"]["max_xy_mm_min"], 1500);
 }
@@ -2190,6 +2206,15 @@ async fn with_the_switch_on_warn_the_job_goes_through_cut_to_the_top_turns_and_l
     let s = server("spindle-warn");
     let token = admin(&s).await;
     demo_machine(&s, &token, "m1").await;
+    // the switch is not loosened through the API
+    let (status, body) =
+        set_spindle(&s, &token, "m1", json!({"spindle": "vfd", "guard": "warn"})).await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("machine_limit_looser")),
+        "{body}"
+    );
+    in_the_file(&s, "m1", |m| m.spindle_guard = "warn".into());
     let (status, view) =
         set_spindle(&s, &token, "m1", json!({"spindle": "vfd", "guard": "warn"})).await;
     assert_eq!(
@@ -2576,7 +2601,7 @@ async fn the_spindle_switch_judges_the_turns_and_the_feed_of_a_gcode_job_too() {
         (status, body["error"].as_str()),
         (StatusCode::UNPROCESSABLE_ENTITY, Some("spindle_limit"))
     );
-    set_spindle(&s, &token, "m1", json!({"guard": "warn"})).await;
+    in_the_file(&s, "m1", |m| m.spindle_guard = "warn".into());
     let (status, view) = post(
         &s,
         &token,
@@ -3237,6 +3262,14 @@ async fn the_dollar_lines_of_grbl_are_refused_unless_an_administrator_allows_the
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+    // not even an administrator switches it on through the API: it is written in the file of the machines
+    let (status, body) = call(&s, Method::PUT, machine, Some(&boss), Some(record.clone())).await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("machine_limit_looser")),
+        "{body}"
+    );
+    in_the_file(&s, "m1", |m| m.allow_dollar = true);
     let (status, m) = call(&s, Method::PUT, machine, Some(&boss), Some(record)).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(m["allow_dollar"], true);
