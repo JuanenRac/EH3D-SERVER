@@ -1647,18 +1647,18 @@ async fn spindle_put(
         .cloned()
         .ok_or_else(|| ApiError::from(MachineError::Unknown))?;
     let change = |m: &mut MachineRecord| {
-            if let Some(v) = b.spindle {
-                m.spindle = v;
-            }
-            if let Some(v) = b.guard {
-                m.spindle_guard = v;
-            }
-            if let Some(v) = b.original {
-                m.spindle_original = Some(v).filter(|o| *o != Default::default());
-            }
-            if let Some(v) = b.vfd {
-                m.spindle_vfd = Some(v).filter(|o| *o != Default::default());
-            }
+        if let Some(v) = b.spindle {
+            m.spindle = v;
+        }
+        if let Some(v) = b.guard {
+            m.spindle_guard = v;
+        }
+        if let Some(v) = b.original {
+            m.spindle_original = Some(v).filter(|o| *o != Default::default());
+        }
+        if let Some(v) = b.vfd {
+            m.spindle_vfd = Some(v).filter(|o| *o != Default::default());
+        }
     };
     let mut wanted = old.clone();
     change.clone()(&mut wanted);

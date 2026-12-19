@@ -135,10 +135,21 @@ async fn the_defaults_and_ranges_of_the_contract_are_the_ones_a_machine_takes() 
                     )
                     .is_some();
                 if loosens {
-                    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{plugin}.{key} = {value}");
-                    assert_eq!(reply["error"], "machine_limit_looser", "{plugin}.{key} = {value}");
+                    assert_eq!(
+                        status,
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        "{plugin}.{key} = {value}"
+                    );
+                    assert_eq!(
+                        reply["error"], "machine_limit_looser",
+                        "{plugin}.{key} = {value}"
+                    );
                 } else if accepted {
-                    assert_eq!(status, StatusCode::CREATED, "{plugin}.{key} = {value}: {reply}");
+                    assert_eq!(
+                        status,
+                        StatusCode::CREATED,
+                        "{plugin}.{key} = {value}: {reply}"
+                    );
                     let (gone, _) = call(
                         &s,
                         Method::DELETE,

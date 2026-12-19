@@ -475,7 +475,7 @@ version = "0.0.1"
 
 [[package]]
 name = "eh3d-common"
-version = "0.4.8"
+version = "0.4.9"
 dependencies = [
  "chrono",
  "eh3d-container",

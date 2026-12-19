@@ -1960,7 +1960,11 @@ fn drill_job_at(rpm: u32, feed: u32) -> Value {
 }
 
 /// What a person does on the computer of the server to loosen a limit: the API only makes limits stricter.
-fn in_the_file(s: &Server, id: &str, change: impl FnOnce(&mut eh3d_server::machines::MachineRecord)) {
+fn in_the_file(
+    s: &Server,
+    id: &str,
+    change: impl FnOnce(&mut eh3d_server::machines::MachineRecord),
+) {
     s.state.machines.lock().unwrap().edit(id, change).unwrap();
 }
 
@@ -2054,7 +2058,10 @@ async fn the_spindle_is_set_by_an_administrator_and_kept_across_a_restart_and_an
     let (status, body) = set_spindle(&s, &boss, "m1", json!({"vfd": {}})).await;
     assert_eq!(
         (status, body["error"].as_str()),
-        (StatusCode::UNPROCESSABLE_ENTITY, Some("machine_limit_looser")),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("machine_limit_looser")
+        ),
         "{body}"
     );
     assert!(body["detail"]
@@ -2211,7 +2218,10 @@ async fn with_the_switch_on_warn_the_job_goes_through_cut_to_the_top_turns_and_l
         set_spindle(&s, &token, "m1", json!({"spindle": "vfd", "guard": "warn"})).await;
     assert_eq!(
         (status, body["error"].as_str()),
-        (StatusCode::UNPROCESSABLE_ENTITY, Some("machine_limit_looser")),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("machine_limit_looser")
+        ),
         "{body}"
     );
     in_the_file(&s, "m1", |m| m.spindle_guard = "warn".into());
@@ -3266,7 +3276,10 @@ async fn the_dollar_lines_of_grbl_are_refused_unless_an_administrator_allows_the
     let (status, body) = call(&s, Method::PUT, machine, Some(&boss), Some(record.clone())).await;
     assert_eq!(
         (status, body["error"].as_str()),
-        (StatusCode::UNPROCESSABLE_ENTITY, Some("machine_limit_looser")),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("machine_limit_looser")
+        ),
         "{body}"
     );
     in_the_file(&s, "m1", |m| m.allow_dollar = true);
