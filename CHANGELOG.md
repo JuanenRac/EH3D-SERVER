@@ -5,6 +5,11 @@ All notable changes to this project are documented here.
 ## [Unreleased]
 
 - **Deleting a machine no longer forgets its limits (safety):** they are kept in `removed-machine-limits.json` of the data folder, and a machine made again with the same id (Bungard or of a plugin) cannot be looser than the deleted one, also after a restart; what the request leaves out comes back as it was. Loosening them is done by editing that file with the server stopped (`docs/API.md`). The `dcf`, `rcf`, `cfg` and connection of a Bungard machine stay editable through the API.
+
+### Changed
+
+- The README now starts with the name and e-mail of the author.
+
 - **Through the API a limit of a machine can only be made stricter (safety):** a looser value than the one in force is refused with `422 machine_limit_looser`, on making and on changing a machine of a plugin or a Bungard one, and on its spindle. For Bungard this covers the switch of the spindle (`reject` to `warn`), the `$` lines of GRBL, taking the said spindle away and raising the ceilings of a spindle. A new machine is compared with the defaults. To loosen one, edit the file of the machines in the data folder with the server stopped. In the settings contract `over_limit` (stricter: `reject`) and `interlock_source` (stricter: `live`) now say which way is stricter.
 - **The fields of the Bungard machines are in the settings contract, to be read only:** the plugin entry `bungard` of the section `machine_settings`, with its texts in eight languages.
 
