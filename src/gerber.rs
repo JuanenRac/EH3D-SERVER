@@ -1254,6 +1254,29 @@ pub fn rules_of(request: &Value, base: &Rules) -> Result<Rules, GerberError> {
     Ok(rules)
 }
 
+/// The rules of `rules` that ask less of a board than the ones of the worker: a "pass" got with them is not a pass of the worker.
+pub fn looser_than(rules: &Rules, base: &Rules) -> Vec<&'static str> {
+    [
+        ("min_track_mm", rules.min_track_mm < base.min_track_mm),
+        (
+            "min_clearance_mm",
+            rules.min_clearance_mm < base.min_clearance_mm,
+        ),
+        ("min_hole_mm", rules.min_hole_mm < base.min_hole_mm),
+        (
+            "min_annular_ring_mm",
+            rules.min_annular_ring_mm < base.min_annular_ring_mm,
+        ),
+        (
+            "edge_distance_mm",
+            rules.edge_distance_mm < base.edge_distance_mm,
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(name, looser)| looser.then_some(name))
+    .collect()
+}
+
 /// The files of a request: `files` (name and text of each) or the text of an artifact.
 pub fn files_of(request: &Value, max_input_mib: f64) -> Result<Vec<(String, String)>, GerberError> {
     let mut files: Vec<(String, String)> = Vec::new();
@@ -1474,6 +1497,12 @@ impl GerberEngine {
             view["findings_total"] = json!(drc.total);
             view["truncated"] = json!(drc.truncated);
             view["findings"] = json!(drc.findings.iter().map(Finding::view).collect::<Vec<_>>());
+            view["rules_source"] = json!(if request.get("rules").is_some() {
+                "request"
+            } else {
+                "station"
+            });
+            view["rules_looser"] = json!(looser_than(&rules, &cfg.rules));
             view["rules"] = json!({
                 "min_track_mm": rules.min_track_mm, "min_clearance_mm": rules.min_clearance_mm,
                 "min_hole_mm": rules.min_hole_mm, "min_annular_ring_mm": rules.min_annular_ring_mm,

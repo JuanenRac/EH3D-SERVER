@@ -900,6 +900,11 @@ async fn a_gerber_worker_checks_a_board_from_the_files_of_the_request_or_from_an
     )
     .await;
     assert_eq!(lax["view"]["rules"]["min_track_mm"], 0.05);
+    assert_eq!(lax["view"]["rules_source"], "request");
+    assert_eq!(
+        lax["view"]["rules_looser"],
+        json!(["min_track_mm", "min_clearance_mm"])
+    );
     for (request, code) in [
         (
             json!({"kind": "drc", "files": [{"name": "board.gko", "text": OUTLINE}]}),
