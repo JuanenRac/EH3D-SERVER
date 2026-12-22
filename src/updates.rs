@@ -187,7 +187,14 @@ pub struct Updates {
     studio_dir: Option<PathBuf>,
     /// Taken while a place for an upload is counted and made, so that uploads that begin together cannot pass the limit of files together.
     gate: std::sync::Arc<std::sync::Mutex<()>>,
+    /// The last mark of the open jobs written for the helper: how many, and when (unix seconds).
+    mark: std::sync::Arc<std::sync::Mutex<(usize, u64)>>,
 }
+
+/// The name of the file where the server tells the helper how many jobs are open, and how often it is written again when nothing changed (the helper takes a mark that is
+/// older than half a minute for a leftover).
+const JOBS_MARK: &str = "jobs.json";
+const MARK_EVERY_S: u64 = 5;
 
 fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
@@ -200,6 +207,29 @@ impl Updates {
             server_version: server_version.to_string(),
             studio_dir,
             gate: std::sync::Arc::default(),
+            mark: std::sync::Arc::default(),
+        }
+    }
+
+    /// Tells the helper how many jobs are open, in `jobs.json` of the shared folder (`{"active": n, "at": <unix seconds>}`): the helper looks at it once more just before
+    /// it restarts the server, because a job may have begun after the request was made, and the restart would stop it. Written when the number changes and at least every
+    /// few seconds, through a new file; a folder that cannot be written is not an error here (the helper then has no mark and goes on).
+    pub fn mark_jobs(&self, open: usize) {
+        use crate::sync::Locked;
+        let now = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        {
+            let mut last = self.mark.locked();
+            if last.0 == open && now.saturating_sub(last.1) < MARK_EVERY_S && last.1 != 0 {
+                return;
+            }
+            *last = (open, now);
+        }
+        let tmp = self.dir.join("jobs.json.tmp");
+        let body = json!({ "active": open, "at": now }).to_string();
+        if std::fs::write(&tmp, body).is_ok() {
+            let _ = std::fs::rename(&tmp, self.dir.join(JOBS_MARK));
         }
     }
 
@@ -507,6 +537,30 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn the_open_jobs_are_marked_for_the_helper_when_they_change_and_now_and_then() {
+        let d = dir("mark");
+        let u = Updates::new(d.clone(), "0.0.1", None);
+        u.mark_jobs(2);
+        let mark = read_json(&d.join("jobs.json")).unwrap();
+        assert_eq!(mark["active"], 2);
+        assert!(mark["at"].as_u64().unwrap() > 1_000_000_000);
+        // the same number again, so soon, writes nothing
+        std::fs::remove_file(d.join("jobs.json")).unwrap();
+        u.mark_jobs(2);
+        assert!(!d.join("jobs.json").exists());
+        // another number is written at once, through a file that does not stay
+        u.mark_jobs(0);
+        assert_eq!(read_json(&d.join("jobs.json")).unwrap()["active"], 0);
+        assert!(!d.join("jobs.json.tmp").exists());
+        // the mark is no request: the helper is not asked for anything and the server is not held back
+        assert!(!u.busy());
+        assert!(!u.restart_pending());
+        // a folder that cannot be written is no error here
+        Updates::new(d.join("nowhere"), "0.0.1", None).mark_jobs(1);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

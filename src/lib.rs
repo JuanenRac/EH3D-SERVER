@@ -14,6 +14,7 @@ pub mod api_artifacts;
 pub mod api_auth;
 pub mod api_catalogs;
 pub mod api_compat;
+pub mod api_folder_projects;
 pub mod api_pnp_nodes;
 pub mod api_printers;
 pub mod api_projects;

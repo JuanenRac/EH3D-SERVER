@@ -313,6 +313,10 @@ design_max_output_kb = 4096
 # How many runs may go on at the same time (1 to 64); one more is refused with 429 queue_full.
 design_max_parallel = 1
 
+# ---- the list of the project files (GET /api/v1/folder-projects)
+# The full path of the folder whose .eh3d files the server lists with their branches (the files directly in it: no sub-folder, no link; nothing of their content leaves the server). Empty: no list (the route answers 409). The server only reads the folder.
+project_folder =
+
 # ---- the certificate in front of the server
 # The certificate (PEM) the reverse proxy shows, so that GET /api/v1/auth/keys can tell its SHA-256 fingerprint. The server does not terminate TLS itself. Empty: none.
 tls_cert_file =

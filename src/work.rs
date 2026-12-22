@@ -1280,7 +1280,7 @@ impl AppState {
                     "cancelled before it started",
                 )
             }
-            WorkState::Running | WorkState::Paused => {
+            WorkState::Running | WorkState::Paused | WorkState::Stopping => {
                 match plugin.stop(self, &job.machine, &job.native, &who.name) {
                     Ok(()) => {}
                     // the job ended by itself after the book last looked: it is the end that is told, not a state it was never in
@@ -1373,6 +1373,30 @@ impl AppState {
             self.work_refresh_one(&id);
         }
         self.work_auto_start();
+        self.mark_open_jobs();
+    }
+
+    /// Tells the update helper how many jobs are open (the book of the machines and the generic queue), for its last look before it restarts the server.
+    fn mark_open_jobs(&self) {
+        let Some(updates) = self.updates.as_ref() else {
+            return;
+        };
+        let old = self
+            .jobs
+            .locked()
+            .list()
+            .iter()
+            .filter(|j| j.state.active())
+            .count();
+        let queue = self
+            .work
+            .jobs
+            .locked()
+            .list()
+            .iter()
+            .filter(|j| j.state.active())
+            .count();
+        updates.mark_jobs(old + queue);
     }
 
     /// The machines whose plugin says that the queue starts by itself (a switch of the machine, off by default) take the oldest queued job when they are free.

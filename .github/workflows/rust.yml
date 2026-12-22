@@ -48,7 +48,7 @@ jobs:
         with:
           persist-credentials: false
           repository: JuanenRac/EH3D-COMMON
-          ref: v0.4.9
+          ref: 6d3c5f795ca91e734cfc4188271b5bb948402541
           path: EH3D-COMMON
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

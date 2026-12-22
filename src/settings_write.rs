@@ -110,6 +110,7 @@ pub const FILE_ONLY: &[&str] = &[
     "push_service_account_file",
     "slice_phoenix_bin",
     "design_program",
+    "project_folder",
     // users, logins, sharing, records and this route itself
     "session_hours",
     "token_default_days",

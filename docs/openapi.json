@@ -62,6 +62,10 @@
       "description": "Projects with revisions and explicit sharing."
     },
     {
+      "name": "folder-projects",
+      "description": "The .eh3d project files of one folder of the server and their branches, read only (off until the setting project_folder is set)."
+    },
+    {
       "name": "store",
       "description": "The project store of every application: projects, files with versions, editing locks and the .eh3dproj container."
     },
@@ -7633,6 +7637,249 @@
         }
       }
     },
+    "/folder-projects": {
+      "get": {
+        "operationId": "get_folder_projects",
+        "tags": [
+          "folder-projects"
+        ],
+        "summary": "List the project files of the folder of the server",
+        "description": "The `.eh3d` files directly in the folder named by `project_folder` of `server.cfg` (no sub-folder, no link), by file name, at most 500, each with its name, identifier, branches and warnings, or with the error code when the file cannot be read. No path of the disk and no content of any file is given, and a branch that is encrypted is listed without being opened. Off while `project_folder` is empty (`409 project_folder_off`). Every login that reads projects sees the same list. These files are not the projects of the store of the applications (`/apps/{app}/projects`). Role viewer or higher. Scope `projects:read` if the token is limited by scopes.",
+        "x-role": "viewer",
+        "x-scope": "projects:read",
+        "x-error-codes": [
+          "forbidden_scope",
+          "project_folder_off",
+          "project_folder_unreadable",
+          "queue_full",
+          "unauthorized"
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderProjectList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden_scope",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `project_folder_off`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "project_folder_off",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Refused with `queue_full`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "queue_full",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused with `project_folder_unreadable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "project_folder_unreadable",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/folder-projects/{id}/branches": {
+      "get": {
+        "operationId": "get_folder_projects_id_branches",
+        "tags": [
+          "folder-projects"
+        ],
+        "summary": "List the branches of one project file of the folder",
+        "description": "The branches of the project whose identifier (the one inside the file, never a file name or a path) is `{id}`: up to 200 characters with no control characters. The first file by name when two files carry the same identifier. Role viewer or higher. Scope `projects:read` if the token is limited by scopes.",
+        "x-role": "viewer",
+        "x-scope": "projects:read",
+        "x-error-codes": [
+          "bad_request",
+          "forbidden_scope",
+          "project_folder_off",
+          "project_folder_unreadable",
+          "queue_full",
+          "unauthorized",
+          "unknown_project"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderBranches"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused with `bad_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden_scope",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused with `unknown_project`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unknown_project",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `project_folder_off`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "project_folder_off",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Refused with `queue_full`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "queue_full",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused with `project_folder_unreadable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "project_folder_unreadable",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/tasks/kinds": {
       "get": {
         "operationId": "get_tasks_kinds",
@@ -13954,6 +14201,7 @@
                 "queued",
                 "running",
                 "paused",
+                "stopping",
                 "done",
                 "failed",
                 "cancelled"
@@ -25413,6 +25661,169 @@
         ],
         "additionalProperties": false
       },
+      "FolderBranch": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The name of the branch."
+          },
+          "app": {
+            "type": "string",
+            "description": "The program that wrote it (`-` without a record)."
+          },
+          "format": {
+            "type": "string"
+          },
+          "app_version": {
+            "type": "string"
+          },
+          "files": {
+            "type": "integer",
+            "description": "The number of files of the branch."
+          },
+          "hash": {
+            "type": "string",
+            "description": "The content hash."
+          },
+          "codes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "unknown",
+                "sealed",
+                "encrypted",
+                "signed",
+                "out_of_date"
+              ]
+            },
+            "description": "What is worth saying about the branch, as codes: a client says them in its own language and shows a code it does not know as it is."
+          }
+        },
+        "required": [
+          "id",
+          "app",
+          "format",
+          "app_version",
+          "files",
+          "hash",
+          "codes"
+        ],
+        "additionalProperties": false
+      },
+      "FolderProject": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "The name of the file, without any folder."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name of the project, from the file."
+          },
+          "id": {
+            "type": "string",
+            "description": "The identifier of the project, from the file."
+          },
+          "branches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FolderBranch"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "`EH3D-PKG-0NN`, or `EH3D-PKG-000` when the refusal carries none."
+              },
+              "message": {
+                "type": "string",
+                "description": "In English, for a log."
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "additionalProperties": false,
+            "description": "Present, with `file` only, for a file that could not be read."
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "additionalProperties": false
+      },
+      "FolderProjectList": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string",
+            "description": "`eh3d.project-list/1`."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the folder holds more than 500 projects: the first 500 by name are listed."
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FolderProject"
+            }
+          }
+        },
+        "required": [
+          "schema",
+          "truncated",
+          "projects"
+        ],
+        "additionalProperties": false
+      },
+      "FolderBranches": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string",
+            "description": "`eh3d.project-list/1`."
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "branches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FolderBranch"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "schema",
+          "id",
+          "name",
+          "branches",
+          "warnings"
+        ],
+        "additionalProperties": false
+      },
       "StoreFile": {
         "type": "object",
         "properties": {
@@ -26094,6 +26505,7 @@
           "queued",
           "running",
           "paused",
+          "stopping",
           "done",
           "failed",
           "cancelled"

@@ -148,6 +148,8 @@ sudo systemctl daemon-reload && sudo systemctl enable --now eh3d-update.path
 
 The helper runs as root (it replaces `/opt/eh3d-server` and `/opt/eh3d-studio` and restarts the service), takes the file of the release (`eh3d-server-VERSION-linux-ARCH.tar.gz`, `eh3d-studio-VERSION.tar.gz`), checks it against the SHA-256 that the release publishes beside it, refuses an archive with names outside its folder, and keeps the old folder as `.previous` so that a bad update can be put back by hand. `python3 -I tests/test_update_helper.py` tests it without network or systemd.
 
+**A restart never stops a job.** While a request that restarts the server waits or runs, the server starts no job (`409 update_pending`), and every half second it writes `jobs.json` in the shared folder (`{"active": n, "at": <unix seconds>}`, how many jobs are open). Just before the restart, the helper reads it once more (a job may have begun after the request was made): if one is open it waits up to two minutes for it to end, and if one still is it does not restart the service: the new version is installed and says so in the status, and runs at the next restart. The helper reads at most 4 KiB, never follows a link and takes a mark older than half a minute (or dated in the future) for a leftover of a server that is not working, so a stale file cannot hold an update back.
+
 ## Installing a release without GitHub
 
 An administrator can also install a release from its files, with no network on the server: on the Updates page of Studio, choose (or drop) the files of the folder of the release, upload them and confirm the installation. It needs the setup of the section above (`updates_dir` and the helper), the file of signers (`/etc/eh3d-update.signers`, see "Who made the update") and the switch `update_allow_upload` of the security page, which is **off by default** (or `update_allow_upload = true` in `server.cfg`).
@@ -155,6 +157,10 @@ An administrator can also install a release from its files, with no network on t
 The five files of a release are `eh3d-release.json`, `eh3d-release.json.sig`, the package (`eh3d-server-VERSION-linux-ARCH.tar.gz` for the server, `eh3d-studio-VERSION.tar.gz` for Studio) and the `.sha256` and `.sig` of the package. Studio picks them out of everything you choose. The server keeps them in `inbox/` of the shared folder and installs nothing itself: the helper copies them to a folder only root can write, never through a link, and makes the same checks as with a download (the record, the SHA-256, the architecture, the version inside, no going back, the earlier version kept for "put back"). **For an uploaded release the signature is always required**: `update_allow_unsigned`, `require_signature` and `--allow-unsigned` do not apply. `update_upload_max_mb` (64 by default) limits the size of the package; an upload that nobody installs is removed after a day. The audit has `update_upload`, `update_upload_apply` and `update_upload_discard`.
 
 ### The Android app from the server
+
+### The project files of a folder (optional, off by default)
+
+`project_folder` in `server.cfg` (the full path of a folder; empty is off, a setting of the file only) makes `GET /api/v1/folder-projects` and `GET /api/v1/folder-projects/{id}/branches` list the `.eh3d` files directly in that folder with their branches, for the programs and the apps to show (`docs/API.md`). The account of the server needs to read the folder and nothing more: the server never writes in it, follows no link and gives no path of the disk and no content of any file.
 
 ### A voice for the notices of a printer (optional, off by default)
 

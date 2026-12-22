@@ -215,6 +215,83 @@ class UpdateHelper(unittest.TestCase):
         self.assertEqual(self.run.calls, [["systemctl", "restart", "eh3d-server"]])
         self.assertEqual(self.folder.read("status.json")["state"], "done")
 
+    def mark(self, active, at=None, raw=None):
+        """The mark of the open jobs that the server leaves in the shared folder."""
+        import time
+        body = raw if raw is not None else json.dumps({"active": active, "at": time.time() if at is None else at})
+        (self.root / "meet" / "jobs.json").write_text(body, encoding="utf-8")
+
+    def test_the_restart_waits_for_the_jobs_to_end_and_is_not_done_while_one_runs(self):
+        self.mark(1)
+        before = H.RESTART_WAIT_S
+        H.RESTART_WAIT_S = 0
+        try:
+            self.ask({"action": "apply", "components": ["server"]})
+        finally:
+            H.RESTART_WAIT_S = before
+        self.assertEqual(self.run.calls, [], "no restart while a job is open")
+        status = self.folder.read("status.json")
+        self.assertEqual(status["state"], "error")
+        self.assertTrue(any("job(s) are still open" in line for line in status["log"]), status["log"])
+        # the new version is installed all the same: it runs at the next restart
+        self.assertTrue((self.root / "opt" / "eh3d-server" / "eh3d-server").exists())
+
+    def test_a_job_that_ends_in_the_wait_lets_the_restart_go_on(self):
+        looks = iter([2, 1, 0])
+        slept = []
+        clock = iter(range(0, 1000, 1))
+        H.wait_for_jobs(self.folder, "server", looking=lambda _: next(looks), sleep=slept.append, now=lambda: next(clock))
+        self.assertEqual(len(slept), 2)
+        self.assertTrue(all(s == H.RESTART_LOOK_S for s in slept))
+
+    def test_with_no_job_open_the_restart_is_not_held_up(self):
+        slept = []
+        H.wait_for_jobs(self.folder, "server", looking=lambda _: 0, sleep=slept.append, now=lambda: 0)
+        self.assertEqual(slept, [])
+        self.ask({"action": "apply", "components": ["server"]})
+        self.assertEqual(self.run.calls, [["systemctl", "restart", "eh3d-server"]])
+
+    def test_a_mark_that_is_stale_in_the_future_broken_huge_or_a_link_says_nothing(self):
+        import os
+        import time
+        meet = self.root / "meet"
+        now = time.time()
+        self.mark(3, at=now - 3600)
+        self.assertEqual(H.jobs_open(meet), 0, "a leftover of a server that is not working")
+        self.mark(3, at=now + 3600)
+        self.assertEqual(H.jobs_open(meet), 0, "dated in the future")
+        for raw in ("not json", "[]", "{}", '{"active": "3", "at": %s}' % now, '{"active": true, "at": %s}' % now, '{"active": 3, "at": true}', '{"active": 3}'):
+            self.mark(0, raw=raw)
+            self.assertEqual(H.jobs_open(meet), 0, raw)
+        self.mark(0, raw=" " * (H.MAX_MARK + 10) + json.dumps({"active": 3, "at": now}))
+        self.assertEqual(H.jobs_open(meet), 0, "bigger than a mark can be")
+        (meet / "jobs.json").unlink()
+        self.assertEqual(H.jobs_open(meet), 0, "no mark")
+        if H.NOFOLLOW:  # the helper runs on Linux only; where links are not refused on opening there is nothing to test
+            outside = self.root / "outside.json"
+            outside.write_text(json.dumps({"active": 3, "at": now}), encoding="utf-8")
+            os.symlink(outside, meet / "jobs.json")
+            self.assertEqual(H.jobs_open(meet), 0, "a link is never followed")
+            (meet / "jobs.json").unlink()
+        self.mark(3)
+        self.assertEqual(H.jobs_open(meet), 3)
+        self.mark(-4)
+        self.assertEqual(H.jobs_open(meet), 0, "a negative number is no jobs")
+
+    def test_an_undo_of_the_server_waits_for_the_jobs_too(self):
+        self.ask({"action": "apply", "components": ["server"]})
+        self.ask({"action": "apply", "components": ["server"]})
+        self.run.calls.clear()
+        self.mark(1)
+        before = H.RESTART_WAIT_S
+        H.RESTART_WAIT_S = 0
+        try:
+            self.ask({"action": "undo", "components": ["server"]})
+        finally:
+            H.RESTART_WAIT_S = before
+        self.assertEqual(self.run.calls, [])
+        self.assertEqual(self.folder.read("status.json")["state"], "error")
+
     def test_a_file_whose_hash_does_not_match_is_not_installed(self):
         for url in list(self.gh.files):
             if url.endswith(".sha256") and "studio" in url:

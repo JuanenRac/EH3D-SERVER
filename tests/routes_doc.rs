@@ -64,6 +64,7 @@ fn every_route_of_the_new_families_is_in_the_api_document() {
         "api_tasks.rs",
         "api_artifacts.rs",
         "api_projects.rs",
+        "api_folder_projects.rs",
         "api_pnp_nodes.rs",
         "api_printers.rs",
     ] {
@@ -80,6 +81,7 @@ fn every_route_of_the_new_families_is_in_the_api_document() {
         "/blobs",
         "/uploads",
         "/projects",
+        "/folder-projects",
         "/pnp",
         "/printers",
     ]);

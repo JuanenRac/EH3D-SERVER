@@ -710,6 +710,16 @@
     "status": 422
   },
   {
+    "code": "project_folder_off",
+    "description": "The server lists no project files: the setting project_folder of server.cfg is empty.",
+    "status": 409
+  },
+  {
+    "code": "project_folder_unreadable",
+    "description": "The folder of the project files (project_folder) cannot be read.",
+    "status": 500
+  },
+  {
     "code": "project_quota",
     "description": "The project, the application or the store would pass its limit (project_max_mb, project_max_files, project_max_projects).",
     "status": 507

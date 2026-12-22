@@ -43,6 +43,8 @@ pub enum WorkState {
     Running,
     /// Held by a person, or waiting at a dialog of the machine.
     Paused,
+    /// A stop was asked and the machine has not confirmed it: the job stays open (the machine is still taken) and the stop is asked again at every look.
+    Stopping,
     Done,
     Failed,
     Cancelled,
@@ -54,6 +56,7 @@ impl WorkState {
             WorkState::Queued => "queued",
             WorkState::Running => "running",
             WorkState::Paused => "paused",
+            WorkState::Stopping => "stopping",
             WorkState::Done => "done",
             WorkState::Failed => "failed",
             WorkState::Cancelled => "cancelled",
@@ -67,9 +70,12 @@ impl WorkState {
         )
     }
 
-    /// The machine is taken: running or held.
+    /// The machine is taken: running, held or being stopped.
     pub fn active(self) -> bool {
-        matches!(self, WorkState::Running | WorkState::Paused)
+        matches!(
+            self,
+            WorkState::Running | WorkState::Paused | WorkState::Stopping
+        )
     }
 }
 

@@ -59,6 +59,8 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/events` | GET | viewer | Open the websocket of the events |
 | `/api/v1/events/stream` | GET | viewer | Open the stream of events (server-sent events) |
 | `/api/v1/fleet` | GET | viewer + `machines:view` | Every machine at once, grouped by station |
+| `/api/v1/folder-projects` | GET | viewer + `projects:read` | List the project files of the folder of the server |
+| `/api/v1/folder-projects/:id/branches` | GET | viewer + `projects:read` | List the branches of one project file of the folder |
 | `/api/v1/health` | GET | none | Health check |
 | `/api/v1/jobs` | GET | viewer + `machines:view` | List the jobs, newest first |
 | `/api/v1/jobs/:id` | GET | viewer + `machines:view` | Read a job with its view |

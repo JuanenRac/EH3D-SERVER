@@ -1377,10 +1377,21 @@ struct PJob {
     started: Option<Instant>,
     seen_printing: bool,
     missed: u32,
-    /// A stop was asked and the printer did not take it (it did not answer): it is asked again at every look until it does.
+    /// A stop was asked and the printer did not take it (it did not answer): it is asked again at every look until it does. The job is `Stopping` meanwhile.
     stop_pending: bool,
+    /// The job was taken to be started and the printer is being told: the machine counts as taken, so that two requests at once cannot both start.
+    starting: bool,
     done: u64,
     total: u64,
+}
+
+/// What `start` took from a job to start it, while the job is claimed.
+struct Claim {
+    kind: &'static str,
+    name: String,
+    program: Option<String>,
+    commands: Vec<String>,
+    preheat: Vec<(&'static str, f64)>,
 }
 
 /// The 3D printer machines of the server.
@@ -1462,7 +1473,7 @@ impl Printer3dEngine {
         self.jobs
             .locked()
             .values()
-            .any(|j| j.machine == machine && j.state.active())
+            .any(|j| j.machine == machine && (j.state.active() || j.starting))
     }
 
     pub fn latched(&self, machine: &str) -> Option<String> {
@@ -1733,6 +1744,7 @@ impl Printer3dEngine {
             seen_printing: false,
             missed: 0,
             stop_pending: false,
+            starting: false,
             done: 0,
             total: 100,
         };
@@ -1851,28 +1863,75 @@ impl Printer3dEngine {
         if let Some(why) = self.latched(machine) {
             return Err(latched_error(&why));
         }
-        let (kind, name, program, commands, preheat) = {
-            let jobs = self.jobs.locked();
+        // the look at the other jobs and the claim of this one are one step under one lock: two requests at once cannot both pass it
+        let claim = {
+            let mut jobs = self.jobs.locked();
             if jobs
                 .values()
-                .any(|j| j.machine == machine && j.state.active())
+                .any(|j| j.machine == machine && (j.state.active() || j.starting))
             {
                 return Err(PluginError::Busy);
             }
             let job = jobs
-                .get(native_id)
+                .get_mut(native_id)
                 .ok_or_else(|| PluginError::Bad("the job is not there".into()))?;
             if job.state != WorkState::Queued {
                 return Err(PluginError::NotInState);
             }
-            (
-                job.kind,
-                job.name.clone(),
-                job.program.clone(),
-                job.commands.clone(),
-                job.preheat.clone(),
-            )
+            job.starting = true;
+            Claim {
+                kind: job.kind,
+                name: job.name.clone(),
+                program: job.program.clone(),
+                commands: job.commands.clone(),
+                preheat: job.preheat.clone(),
+            }
         };
+        let result = self.begin(machine, cfg, native_id, claim);
+        if let Some(job) = self.jobs.locked().get_mut(native_id) {
+            job.starting = false;
+        }
+        result
+    }
+
+    /// Tells the printer to start the job that `start` claimed. The program is judged again with the limits of this moment (they may have been lowered since it was
+    /// prepared), and the job goes back to waiting when the printer does not start it.
+    fn begin(
+        &self,
+        machine: &str,
+        cfg: &PrinterConfig,
+        native_id: &str,
+        claim: Claim,
+    ) -> PluginResult<()> {
+        let Claim {
+            kind,
+            name,
+            program,
+            commands,
+            preheat,
+        } = claim;
+        match kind {
+            "print" => {
+                scan_program(program.as_deref().unwrap_or(""), cfg)?;
+            }
+            "gcode" => {
+                scan_program(&commands.join("\n"), cfg)?;
+            }
+            _ => {}
+        }
+        for (heater, target) in &preheat {
+            if *target > cfg.limit(heater) {
+                return Err(Fault {
+                    code: "temperature_over_limit",
+                    detail: format!(
+                        "the {heater} target {} is over the limit of the machine ({} C) now",
+                        num(*target),
+                        num(cfg.limit(heater))
+                    ),
+                }
+                .into());
+            }
+        }
         let driver = self.driver(machine, cfg)?;
         let current = driver.state().map_err(from_driver)?;
         if matches!(
@@ -1977,7 +2036,8 @@ impl Printer3dEngine {
                 j.stop_pending = false;
                 j.message = "stopped".into();
             } else {
-                // the printer is not known to be stopped: the job stays open and the stop is asked again at every look
+                // the printer is not known to be stopped: the job is `stopping`, stays open and the stop is asked again at every look
+                j.state = WorkState::Stopping;
                 j.stop_pending = true;
                 j.message =
                     "stop_not_confirmed: the printer did not answer the stop: it is asked again"
@@ -2072,7 +2132,8 @@ impl Printer3dEngine {
                     let mut jobs = self.jobs.locked();
                     if let Some(j) = jobs.get_mut(native_id) {
                         j.missed = 0;
-                        if j.state.active() {
+                        // a stop that the printer has not taken is not overwritten by what it says: the job stays `stopping`
+                        if j.state.active() && !j.stop_pending {
                             apply_state(j, kind, &preheat, &st, started);
                         }
                     }
@@ -3219,6 +3280,7 @@ mod tests {
             seen_printing: false,
             missed: 0,
             stop_pending: false,
+            starting: false,
             done: 0,
             total: 100,
         };
@@ -3621,13 +3683,127 @@ mod tests {
         assert!(e.stop("p1", &cfg, &p.native_id).is_err());
         assert!(e.busy("p1"));
         let st = e.status("p1", &cfg, &p.native_id).unwrap();
-        assert!(st.state.active(), "{}", st.message);
+        assert_eq!(st.state, WorkState::Stopping, "{}", st.message);
+        assert!(st.state.active() && !st.state.finished());
+        // a job that is stopping is neither held nor started again, and another stop is asked again at once
+        assert_eq!(
+            e.pause("p1", &cfg, &p.native_id).unwrap_err(),
+            PluginError::NotInState
+        );
+        assert!(e.stop("p1", &cfg, &p.native_id).is_err());
+        assert_eq!(
+            e.status("p1", &cfg, &p.native_id).unwrap().state,
+            WorkState::Stopping
+        );
         // the printer hears again: the next look asks for the stop again, and now it is stopped
         deaf.store(false, std::sync::atomic::Ordering::SeqCst);
         let st = e.status("p1", &cfg, &p.native_id).unwrap();
         assert_eq!(st.state, WorkState::Cancelled, "{}", st.message);
         assert_eq!(st.message, "stopped");
         assert!(!e.busy("p1"));
+    }
+
+    /// A printer that counts the lines of G-code it is given, slowly, so that requests at once can meet.
+    struct Counting(Arc<std::sync::atomic::AtomicUsize>);
+
+    impl PrinterDriver for Counting {
+        fn state(&self) -> DriverResult<PrinterState> {
+            Ok(PrinterState {
+                state: "idle",
+                raw: "idle".into(),
+                heaters: vec![],
+                job: PrinterJob::default(),
+                t_s: 0.0,
+            })
+        }
+        fn start_print(&self, _: &str, _: &str) -> DriverResult<()> {
+            Ok(())
+        }
+        fn pause(&self) -> DriverResult<()> {
+            Ok(())
+        }
+        fn resume(&self) -> DriverResult<()> {
+            Ok(())
+        }
+        fn cancel(&self) -> DriverResult<()> {
+            Ok(())
+        }
+        fn set_target(&self, _: &str, _: f64) -> DriverResult<()> {
+            Ok(())
+        }
+        fn emergency_stop(&self) -> DriverResult<()> {
+            Ok(())
+        }
+        fn gcode(&self, _: &str) -> DriverResult<()> {
+            std::thread::sleep(Duration::from_millis(150));
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn requests_at_once_start_a_job_only_once() {
+        let sent = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let for_driver = sent.clone();
+        let e = Printer3dEngine::with_factory(Box::new(move |_| {
+            Ok(Arc::new(Counting(for_driver.clone())) as Arc<dyn PrinterDriver>)
+        }));
+        let cfg = PrinterConfig::default();
+        let p = e
+            .prepare("p1", &cfg, &json!({"kind": "gcode", "text": "G28"}))
+            .unwrap();
+        let results: Vec<PluginResult<()>> = std::thread::scope(|s| {
+            let handles: Vec<_> = (0..4)
+                .map(|_| s.spawn(|| e.start("p1", &cfg, &p.native_id)))
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        assert_eq!(
+            results.iter().filter(|r| r.is_ok()).count(),
+            1,
+            "{results:?}"
+        );
+        assert_eq!(
+            sent.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "the list of commands went to the printer once"
+        );
+        for refused in results.iter().filter_map(|r| r.as_ref().err()) {
+            assert!(
+                matches!(refused, PluginError::Busy | PluginError::NotInState),
+                "{refused:?}"
+            );
+        }
+        assert!(!e.busy("p1"), "nothing stays claimed");
+    }
+
+    #[test]
+    fn a_program_is_judged_again_with_the_limits_of_the_moment_it_starts() {
+        let e = engine();
+        let cfg = quick();
+        let p = e.prepare("p1", &cfg, &print(PART)).unwrap();
+        // the limit of the hotend is lowered after the program was prepared: the start judges it with the new one
+        let lower = PrinterConfig {
+            limits: [150.0, cfg.limits[1], cfg.limits[2]],
+            ..cfg.clone()
+        };
+        let refused = e.start("p1", &lower, &p.native_id).unwrap_err();
+        assert_eq!(refused.code(), "program_over_limit", "{refused:?}");
+        assert!(!e.busy("p1"), "a refused start claims nothing");
+        assert_eq!(
+            e.status("p1", &cfg, &p.native_id).unwrap().state,
+            WorkState::Queued
+        );
+        // with the limits it was prepared for it starts
+        e.start("p1", &cfg, &p.native_id).unwrap();
+        // a preheat is judged the same way
+        let q = engine();
+        let hot = q
+            .prepare("p2", &cfg, &json!({"kind": "preheat", "hotend_c": 200.0}))
+            .unwrap();
+        let refused = q.start("p2", &lower, &hot.native_id).unwrap_err();
+        assert_eq!(refused.code(), "temperature_over_limit", "{refused:?}");
+        assert!(!q.busy("p2"));
     }
 
     #[test]

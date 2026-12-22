@@ -145,6 +145,63 @@ MAX_UPLOAD = 256 << 20
 MAX_SIGNATURE = 16 * 1024
 MAX_SUM = 4 * 1024
 
+#: The file where the server says, every half second or so, how many jobs it has open (`{"active": 0, "at": <unix seconds>}`). It is read just before the server is restarted.
+JOBS_MARK = "jobs.json"
+MAX_MARK = 4 * 1024
+#: A mark older than this many seconds (or dated in the future) is a leftover of a server that is not working: it says nothing, and the restart goes on.
+JOBS_FRESH_S = 30
+#: How long the restart waits for the jobs to end, and how often it looks again.
+RESTART_WAIT_S = 120
+RESTART_LOOK_S = 2
+
+
+def jobs_open(shared: Path, now=time.time) -> int:
+    """How many jobs the server says are open, from its mark in the shared folder; 0 when there is no mark, it is not a plain small file, it does not read or it is not fresh.
+    The folder belongs to the account of the server: a link is never followed and no more than `MAX_MARK` bytes are read."""
+    try:
+        fd = os.open(shared / JOBS_MARK, os.O_RDONLY | NOFOLLOW)
+    except OSError:
+        return 0
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return 0
+        raw = os.read(fd, MAX_MARK + 1)
+    except OSError:
+        return 0
+    finally:
+        os.close(fd)
+    if len(raw) > MAX_MARK:
+        return 0
+    try:
+        mark = json.loads(raw.decode("utf-8"))
+    except ValueError:
+        return 0
+    if not isinstance(mark, dict):
+        return 0
+    active, at = mark.get("active"), mark.get("at")
+    if isinstance(active, bool) or not isinstance(active, int) or isinstance(at, bool) or not isinstance(at, (int, float)):
+        return 0
+    if abs(now() - at) > JOBS_FRESH_S:
+        return 0
+    return max(active, 0)
+
+
+def wait_for_jobs(folder, comp_id: str, looking=jobs_open, sleep=time.sleep, now=time.monotonic) -> None:
+    """Just before the server is restarted: a restart stops every job that runs, so the jobs are looked at once more (one may have begun between the request and now).
+    The restart waits up to `RESTART_WAIT_S` for them to end and is refused if one still runs: the new version is installed but the service is not restarted."""
+    open_now = looking(folder.path)
+    if not open_now:
+        return
+    folder.say("updating", f"{comp_id}: {open_now} job(s) are open, the restart waits for them to end")
+    give_up = now() + RESTART_WAIT_S
+    while open_now and now() < give_up:
+        sleep(RESTART_LOOK_S)
+        open_now = looking(folder.path)
+    if open_now:
+        raise RuntimeError(
+            f"{comp_id}: {open_now} job(s) are still open after {RESTART_WAIT_S} seconds: the restart was not done, so that no job is stopped; the new version runs when the service is restarted"
+        )
+
 
 class Folder:
     """The shared folder: the files that the server and this helper leave for each other."""
@@ -476,6 +533,7 @@ def install(folder: Folder, comp_id: str, comp: dict, release: dict, get=http_ge
     folder.say("updating", f"{comp_id}: installed {version}")
     if comp.get("restart"):
         folder.step(f"{comp_id}.restart", "running")
+        wait_for_jobs(folder, comp_id)
         folder.say("updating", f"{comp_id}: restarting")
         run(comp["restart"], check=True)
         folder.step(f"{comp_id}.restart", "done")
@@ -747,6 +805,7 @@ def undo(folder: Folder, config: dict, ids: list, run=subprocess.run) -> None:
         folder.say("updating", f"{comp_id}: back to {after or 'the earlier version'} (was {before or 'unknown'})")
         if comp.get("restart"):
             folder.step(f"{comp_id}.restart", "running")
+            wait_for_jobs(folder, comp_id)
             folder.say("updating", f"{comp_id}: restarting")
             run(comp["restart"], check=True)
             folder.step(f"{comp_id}.restart", "done")

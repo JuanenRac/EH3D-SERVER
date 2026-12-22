@@ -100,7 +100,7 @@ jobs:
       - name: Check out the siblings (path dependencies)
         shell: bash
         run: |
-          git init -q ../EH3D-COMMON && git -C ../EH3D-COMMON fetch -q --depth 1 https://github.com/JuanenRac/EH3D-COMMON.git 859d961263f0f6162d1d96834bb61cc81ae0bc76 && git -C ../EH3D-COMMON checkout -q FETCH_HEAD
+          git init -q ../EH3D-COMMON && git -C ../EH3D-COMMON fetch -q --depth 1 https://github.com/JuanenRac/EH3D-COMMON.git 6d3c5f795ca91e734cfc4188271b5bb948402541 && git -C ../EH3D-COMMON checkout -q FETCH_HEAD
           git init -q ../EH3D-DRILLPRO && git -C ../EH3D-DRILLPRO fetch -q --depth 1 https://github.com/JuanenRac/EH3D-DRILLPRO.git b243596d24bccfcc2be82d1f65723d72451457c7 && git -C ../EH3D-DRILLPRO checkout -q FETCH_HEAD
           git init -q ../EH3D-ROUTEPRO && git -C ../EH3D-ROUTEPRO fetch -q --depth 1 https://github.com/JuanenRac/EH3D-ROUTEPRO.git 21df0f51056b4fb3f2b502070bdaa01748392522 && git -C ../EH3D-ROUTEPRO checkout -q FETCH_HEAD
           git init -q ../EH3D-CORE-LIBS && git -C ../EH3D-CORE-LIBS fetch -q --depth 1 https://github.com/JuanenRac/EH3D-CORE-LIBS.git 61f7e992ea32ce5196a07b6c4a72c5174acb1f78 && git -C ../EH3D-CORE-LIBS checkout -q FETCH_HEAD

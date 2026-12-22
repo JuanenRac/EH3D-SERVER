@@ -322,6 +322,9 @@ pub struct ServerConfig {
     pub design_run: bool,
     /// The explicit path of the design program (`phoenix`) the server runs when `design_run` is on. It is never looked up in the search path of the system.
     pub design_program: Option<PathBuf>,
+    /// The folder of the `.eh3d` project files that `GET /api/v1/folder-projects` lists (the files directly in it; no sub-folder, no link). Empty: no list (off by default).
+    /// A setting of the file only; the server reads the folder and never writes in it.
+    pub project_folder: Option<PathBuf>,
     /// The longest a run of the design program may take, in seconds; past it the program is stopped and the job fails.
     pub design_timeout_s: u64,
     /// The most the design program may write to its output, in kilobytes; what comes after is dropped.
@@ -516,6 +519,7 @@ impl Default for ServerConfig {
             password_deny_name: true,
             design_run: false,
             design_program: None,
+            project_folder: None,
             design_timeout_s: 120,
             design_max_output_kb: 4096,
             design_max_parallel: 1,
@@ -924,6 +928,19 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
                     if !path.is_absolute() {
                         return Err(at(
                             "design_program must be the full path of the program (it is never looked up in the search path)".into(),
+                        ));
+                    }
+                    Some(path)
+                }
+            }
+            "project_folder" => {
+                c.project_folder = if value.is_empty() {
+                    None
+                } else {
+                    let path = PathBuf::from(value);
+                    if !path.is_absolute() || value.chars().any(char::is_control) {
+                        return Err(at(
+                            "project_folder must be the full path of a folder, with no control characters".into(),
                         ));
                     }
                     Some(path)
@@ -1643,6 +1660,18 @@ audit_denials = no
         assert!(parse("voice_timeout_s = 0").is_err());
         assert!(parse("voice_timeout_s = 61").is_err());
         assert!(parse(&format!("voice_args = {}", "a".repeat(201))).is_err());
+    }
+
+    #[test]
+    fn the_folder_of_the_projects_is_off_and_must_be_a_full_path() {
+        assert!(parse("").unwrap().project_folder.is_none());
+        assert!(parse("project_folder =").unwrap().project_folder.is_none());
+        let folder = std::env::temp_dir().join("eh3d-projects");
+        let set = parse(&format!("project_folder = {}\n", folder.display())).unwrap();
+        assert_eq!(set.project_folder, Some(folder));
+        // a relative path would depend on where the server was started: refused
+        assert!(parse("project_folder = projects").is_err());
+        assert!(parse("project_folder = ../projects").is_err());
     }
 
     #[test]

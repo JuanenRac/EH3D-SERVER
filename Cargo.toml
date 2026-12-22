@@ -48,6 +48,8 @@ eh3d-diagnostic = { version = ">=0.0.1", path = "../EH3D-COMMON/crates/diagnosti
 eh3d-controller = { version = ">=0.0.1", path = "../EH3D-COMMON/crates/controller" }
 eh3d-container = { version = ">=0.0.1", path = "../EH3D-COMMON/crates/container" }
 eh3d-materials = { version = ">=0.0.1", path = "../EH3D-COMMON/crates/materials" }
+# the list of the project files of a folder and of their branches, as a contract (src/api_folder_projects.rs)
+eh3d-project = { version = ">=0.0.1", path = "../EH3D-COMMON/crates/project" }
 
 [dev-dependencies]
 # the test of the programs reads the fleet the way a program does

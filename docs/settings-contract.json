@@ -6817,6 +6817,55 @@
       }
     },
     {
+      "key": "project_folder",
+      "group": "projects",
+      "type": "string",
+      "format": "path",
+      "default": "",
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "exposure",
+      "label": {
+        "en": "Folder of the project files",
+        "es": "Carpeta de los ficheros de proyecto",
+        "de": "Ordner der Projektdateien",
+        "fr": "Dossier des fichiers de projet",
+        "it": "Cartella dei file di progetto",
+        "ja": "プロジェクトファイルのフォルダー",
+        "zh": "项目文件文件夹",
+        "pt": "Pasta dos ficheiros de projeto"
+      },
+      "help": {
+        "en": "Full path of the folder whose .eh3d files the server lists with their branches (GET /api/v1/folder-projects): only the files directly in it, nothing of their content; empty: no list.",
+        "es": "Ruta completa de la carpeta cuyos ficheros .eh3d lista el servidor con sus ramas (GET /api/v1/folder-projects): solo los ficheros que están directamente en ella, nada de su contenido; vacío: sin lista.",
+        "de": "Voller Pfad des Ordners, dessen .eh3d-Dateien der Server mit ihren Zweigen auflistet (GET /api/v1/folder-projects): nur die Dateien direkt darin, nichts von ihrem Inhalt; leer: keine Liste.",
+        "fr": "Chemin complet du dossier dont le serveur liste les fichiers .eh3d avec leurs branches (GET /api/v1/folder-projects) : seulement les fichiers qui s'y trouvent directement, rien de leur contenu ; vide : pas de liste.",
+        "it": "Percorso completo della cartella di cui il server elenca i file .eh3d con i loro rami (GET /api/v1/folder-projects): solo i file direttamente al suo interno, nulla del loro contenuto; vuoto: nessun elenco.",
+        "ja": "サーバーが .eh3d ファイルをブランチとともに一覧表示するフォルダーのフルパス (GET /api/v1/folder-projects)。直下のファイルだけで、内容は含まれません。空なら一覧なし。",
+        "zh": "服务器列出其中 .eh3d 文件及其分支的文件夹的完整路径 (GET /api/v1/folder-projects)：只列出直接位于其中的文件，不含任何文件内容；留空表示不提供列表。",
+        "pt": "Caminho completo da pasta cujos ficheiros .eh3d o servidor lista com os seus ramos (GET /api/v1/folder-projects): só os ficheiros que estão diretamente nela, nada do seu conteúdo; vazio: sem lista."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts. Turning it on makes the server, or a feature of it, reachable from outside or lets it run a program.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Activarlo hace accesible el servidor, o una función suya, desde fuera o le permite ejecutar un programa.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Aktiviert, ist der Server oder eine Funktion von außen erreichbar oder führt ein Programm aus.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Activé, il rend le serveur, ou une fonction, joignable de l'extérieur ou lui fait exécuter un programme.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Attivandolo il server, o una sua funzione, diventa raggiungibile dall'esterno o può eseguire un programma.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。有効にすると、サーバーまたはその機能が外部から到達可能になるか、プログラムを実行します。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。开启后，服务器或其某项功能可从外部访问，或会运行外部程序。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Ativado, torna o servidor, ou uma função dele, acessível a partir do exterior ou deixa-o executar um programa."
+      }
+    },
+    {
       "key": "project_versions_kept",
       "group": "projects",
       "type": "integer",

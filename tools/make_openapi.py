@@ -276,6 +276,7 @@ TAGS = [
     ("pnp", "The feeder and head nodes of the pick-and-place machines: registered, asked with their token and shown with their health (off until the switch pnp_nodes_enabled is on)."),
     ("artifacts", "Files kept by identity: artifacts, blobs and uploads."),
     ("projects", "Projects with revisions and explicit sharing."),
+    ("folder-projects", "The .eh3d project files of one folder of the server and their branches, read only (off until the setting project_folder is set)."),
     ("store", "The project store of every application: projects, files with versions, editing locks and the .eh3dproj container."),
     ("catalogs", "Shared catalogs the applications read: materials, tools, machine profiles, footprints, symbols and components."),
     ("slice", "Slicing a mesh into G-code inside the limits of a printer profile (off until the switch slice_enabled is on)."),    ("work", "Plugins and their machines, the generic queue of jobs with its history, the stream of events and the notifications."),
@@ -559,6 +560,37 @@ op("PUT", "/printers/{id}", "printers", "admin", "Change a printer of the list",
    errors=PRINTERS_OFF + ["bad_request", "printer_is_machine", "unknown_printer", "bad_printer", "printer_exists"], desc="Changes what the server keeps; nothing is sent to the printer. What is left out stays.")
 op("DELETE", "/printers/{id}", "printers", "admin", "Remove a printer from the list", scope="machines:manage", errors=PRINTERS_OFF + ["printer_is_machine", "unknown_printer"])
 
+# -- the project files of a folder (eh3d_project::projectlist)
+FOLDER_NOTE = {"type": "string", "enum": ["unknown", "sealed", "encrypted", "signed", "out_of_date"]}
+SCHEMAS.update({
+    "FolderBranch": obj({
+        "id": s("The name of the branch."), "app": s("The program that wrote it (`-` without a record)."), "format": S, "app_version": S,
+        "files": {"type": "integer", "description": "The number of files of the branch."}, "hash": s("The content hash."),
+        "codes": {"type": "array", "items": FOLDER_NOTE, "description": "What is worth saying about the branch, as codes: a client says them in its own language and shows a code it does not know as it is."},
+    }, ["id", "app", "format", "app_version", "files", "hash", "codes"]),
+    "FolderProject": obj({
+        "file": s("The name of the file, without any folder."), "name": s("The name of the project, from the file."), "id": s("The identifier of the project, from the file."),
+        "branches": arr(ref("FolderBranch")), "warnings": arr(S),
+        "error": obj({"code": s("`EH3D-PKG-0NN`, or `EH3D-PKG-000` when the refusal carries none."), "message": s("In English, for a log.")}, ["code", "message"],
+                     description="Present, with `file` only, for a file that could not be read."),
+    }, ["file"]),
+    "FolderProjectList": obj({
+        "schema": s("`eh3d.project-list/1`."), "truncated": {"type": "boolean", "description": "True when the folder holds more than 500 projects: the first 500 by name are listed."},
+        "projects": arr(ref("FolderProject")),
+    }, ["schema", "truncated", "projects"]),
+    "FolderBranches": obj({
+        "schema": s("`eh3d.project-list/1`."), "id": S, "name": S, "branches": arr(ref("FolderBranch")), "warnings": arr(S),
+    }, ["schema", "id", "name", "branches", "warnings"]),
+})
+FOLDER_ERR = ["project_folder_off", "project_folder_unreadable", "queue_full"]
+op("GET", "/folder-projects", "folder-projects", "viewer", "List the project files of the folder of the server", scope="projects:read", ok=(200, "FolderProjectList", "application/json"),
+   errors=FOLDER_ERR,
+   desc="The `.eh3d` files directly in the folder named by `project_folder` of `server.cfg` (no sub-folder, no link), by file name, at most 500, each with its name, identifier, branches and warnings, or with the error code when the file cannot be read. "
+        "No path of the disk and no content of any file is given, and a branch that is encrypted is listed without being opened. Off while `project_folder` is empty (`409 project_folder_off`). Every login that reads projects sees the same list. These files are not the projects of the store of the applications (`/apps/{app}/projects`).")
+op("GET", "/folder-projects/{id}/branches", "folder-projects", "viewer", "List the branches of one project file of the folder", scope="projects:read", ok=(200, "FolderBranches", "application/json"),
+   errors=FOLDER_ERR + ["bad_request", "unknown_project"],
+   desc="The branches of the project whose identifier (the one inside the file, never a file name or a path) is `{id}`: up to 200 characters with no control characters. The first file by name when two files carry the same identifier.")
+
 # -- tasks
 TASK_OFF = ["tasks_off"]
 op("GET", "/tasks/kinds", "tasks", "viewer", "The kinds of task and whether this build has an engine for each", scope="tasks:read", ok=(200, "TaskKinds", "application/json"), errors=TASK_OFF)
@@ -740,7 +772,7 @@ op("DELETE", "/catalogs/{catalog}", "catalogs", "admin", "Empty a catalog", scop
    desc="A new version with no items; the file of the previous one stays beside it.")
 
 # -- the plugins, the generic queue, the stream of events and the notifications (docs/MACHINE_PLUGINS.md)
-WORK_STATE = {"type": "string", "enum": ["queued", "running", "paused", "done", "failed", "cancelled"]}
+WORK_STATE = {"type": "string", "enum": ["queued", "running", "paused", "stopping", "done", "failed", "cancelled"]}
 SCHEMAS.update({
     "PluginInfo": obj({"kind": s(), "title": s(), "capabilities": {"type": "object", "additionalProperties": True}, "manages_machines": B},
                       ["kind", "title", "capabilities", "manages_machines"], description="`manages_machines` is true when the machines of the plugin are made with `POST /work/machines`."),

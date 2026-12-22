@@ -154,6 +154,8 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("printers_full", 409, "The list of the printers is full (printers_max)."),
     ("printers_off", 501, "The list of the printers is switched off on this server (printers_enabled)."),
     ("program_over_limit", 422, "A program for a 3D printer asks for a temperature or a feed over a limit of the machine, so the whole program is refused."),
+    ("project_folder_off", 409, "The server lists no project files: the setting project_folder of server.cfg is empty."),
+    ("project_folder_unreadable", 500, "The folder of the project files (project_folder) cannot be read."),
     ("project_quota", 507, "The project, the application or the store would pass its limit (project_max_mb, project_max_files, project_max_projects)."),
     ("question_changed", 409, "The question named in the answer is not the one the job asks now: read the job again."),
     ("question_required", 409, "The answer to a job names no question and the setting answer_needs_question asks for it."),

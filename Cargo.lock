@@ -656,6 +656,7 @@ dependencies = [
  "eh3d-inspect",
  "eh3d-materials",
  "eh3d-parser-gcode",
+ "eh3d-project",
  "eh3d-routepro",
  "eh3d-summary",
  "futures-util",
