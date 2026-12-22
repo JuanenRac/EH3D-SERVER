@@ -176,6 +176,18 @@ SCHEMAS: dict[str, dict] = {
     "Answer": obj({"question": s("The `pause.question` of the job being answered. Optional unless the setting `answer_needs_question` is on.")}),
     "ResumeFrom": obj({"skip": I, "skip_tools": arr(I), "restore_outputs": B, "name": s()}),
     "StopResult": obj({"ok": B, "stopped": B, "job": nullable(S)}, ["ok", "stopped"]),
+    "StopAllReport": obj({
+        "at_unix": I, "hardware_emergency_stop": {**B, "description": "Always false: this is a stop by software."},
+        "needs_attention": {**B, "description": "Some machine is neither `stopped` nor `idle`: look at it."},
+        "counts": {"type": "object", "additionalProperties": I, "description": "How many machines ended with each outcome."},
+        "machines": arr(obj({
+            "id": S, "name": S, "kind": s("The plugin of the machine, or `watched_printer` or `pnp_node` for what the server only reads."),
+            "asked": {"type": "string", "enum": ["none", "emergency_stop", "stop_job"]},
+            "outcome": {"type": "string", "enum": ["stopped", "idle", "asked", "not_reached", "refused", "error", "no_answer"]},
+            "evidence": {"type": "string", "enum": ["none", "controller", "printer", "simulator"]},
+            "job": nullable(S), "latched": nullable(B), "detail": s("What is wrong or not known, in English."),
+        }, ["id", "name", "kind", "asked", "outcome", "evidence", "detail"])),
+    }, ["at_unix", "hardware_emergency_stop", "needs_attention", "counts", "machines"]),
     "Spindle": obj({
         "spindle": s(), "guard": {"type": "string", "enum": ["reject", "warn"]}, "limits": obj({"original": {"type": "object"}, "vfd": {"type": "object"}}),
         "active": nullable({"type": "object"}), "node_max_rpm": nullable(I),
@@ -384,6 +396,8 @@ op("PUT", "/machines/{id}/spindle", "machines", "admin", "Set the spindle, its s
    errors=MACHINE_ERR + ["bad_spindle"], desc="`guard` is `reject` (the default) or `warn`. Nothing changes when a value cannot be used.")
 op("POST", "/machines/{id}/stop", "machines", "any", "Stop the machine now", ok=(200, "StopResult", "application/json"), errors=MACHINE_ERR,
    desc="The stop button: ends the job that is active on the machine without naming it. Every login may stop, a viewer or a phone included, with no scope. `stopped` is false when this server has no job on the machine.")
+op("POST", "/stop-all", "machines", "any", "Stop every machine now, by software", ok=(200, "StopAllReport", "application/json"),
+   desc="Every machine of every plugin that can move or heat is asked to stop, each on its own, so one that fails does not hold the others back: the emergency stop for `cnc`, `laser` and `printer3d` (which latch as their own route does), the stop of the active job for the rest, the stop order of a Bambu printer only when its switches allow it. The answer says for each machine what was asked and how it ended. `stopped` is only said with something read back (`evidence`); an order that went out without a confirmation is `asked`. What the server only reads is listed as `refused`. Every login may ask it, a viewer or a phone included, with no scope. **This is not a hardware emergency stop**: use the button of the machine when there is danger.")
 op("GET", "/fleet", "machines", "viewer", "Every machine at once, grouped by station", scope="machines:view", ok=(200, "Fleet", "application/json"))
 
 # -- jobs

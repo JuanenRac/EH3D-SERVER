@@ -29,6 +29,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
+use crate::auth::Identity;
 use crate::bambu_command::{
     CommandSink, Group, HeatLimits, Heater, Order, Refusal, SimulatedSink, HARD_BED_MAX_C,
     HARD_HEAT_MAX_S, HARD_NOZZLE_MAX_C,
@@ -45,6 +46,7 @@ use crate::plugins::{
 };
 use crate::simjobs::{flag_in, known_keys};
 use crate::state::AppState;
+use crate::stop_all::{asked, outcome, Halt};
 use crate::sync::Locked;
 
 /// The route with which an administrator makes the server forget the certificate it remembered for a printer.
@@ -1296,6 +1298,18 @@ impl MachinePlugin for BambuPlugin {
 
     fn discard(&self, _st: &Arc<AppState>, machine: &str, _native_id: &str, _by: &str) {
         self.engine.forget(machine);
+    }
+
+    /// The stop of a print is an order like any other: it goes only when the switches allow it, and only to the simulated printer (the link to a real one only reads).
+    fn halt(&self, st: &Arc<AppState>, machine: &str, who: &Identity) -> Halt {
+        let order = json!({"action": "stop", "confirm": true});
+        match self.order(st, machine, "bambu/print", &order, &who.name) {
+            Ok(_) => Halt::new(asked::STOP_JOB, outcome::ASKED),
+            Err(e) if e.code() == "bambu_write_failed" => {
+                Halt::new(asked::STOP_JOB, outcome::NOT_REACHED).saying(e.detail())
+            }
+            Err(e) => Halt::new(asked::NONE, outcome::REFUSED).saying(e.detail()),
+        }
     }
 }
 

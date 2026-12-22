@@ -108,6 +108,7 @@ The **view** is what a client draws and follows:
 | `POST /jobs/:id/confirm` | operator | answers the dialog the job waits at; the body is optional, `{"question"?}` (see "The question being answered" below) |
 | `POST /jobs/:id/cancel` | operator | stops a running job (the machine stops, the drivers off) or cancels a ready one |
 | `POST /machines/:id/stop` | any login | **the stop button** (any login that is valid, a viewer or a phone included, with no scope needed): ends the job that is active on the machine without naming it, at once. On a GRBL machine the feed hold (`!`) and the soft reset (`0x18`) are written to the port from another thread, without waiting for the line that is being sent (a homing cycle or a long move included); on a node the drivers go off. `{"ok":true,"stopped":true,"job":"j..."}`, or `stopped:false` when this server has no job on the machine (it can only stop what it is running) |
+| `POST /stop-all` | any login | **stop every machine, by software**: every machine of every plugin that can move or heat is asked to stop, each on its own; see below |
 | `POST /jobs/:id/pause` | operator | holds a running job. G-code: the controller holds its movement and no line goes out until `resume`. Drilling or routing: it stays `running` until the end of the hole or path it is on and then waits with the head clear of the work (`pause.kind = "hold"`; with `pause_spindle = stop` in the machine's connection settings the spindle stops too and the wait is `resume` with `pause.power_on`); `409 not_in_state` when it is not running, is already held or has no hole or path end left |
 | `POST /jobs/:id/resume` | operator | lets a held job go on (also the wait of a G-code job that goes on after a stop); `409 not_in_state` when it is not held; the same optional body as `confirm`. `confirm` does the same. A wait with `pause.power_on` or `pause.plunge` is answered only by naming its `pause.question` (`409 question_required` otherwise); a drilling or routing job whose spindle was stopped asks twice, before the spindle starts and before the head goes on |
 | `GET /jobs/:id/request` | operator | `{"id","machine","kind","name","state","resumed_from","next_skip","request"}`: what was asked of the job exactly as it came (the file, the tool table, the options, the program text), kept with the job and removed with it (`DELETE /jobs/:id`, or when the list of finished jobs drops it, `keep_jobs`); it cannot be bigger than a request may be (`max_body_mb`). For a cancelled or failed job `next_skip` is where to go on from (otherwise `null`) |
@@ -131,6 +132,31 @@ A job that goes on (`skip` above 0) looks at the controller before it waits for 
 **Going down into the work again.** When that sequence takes the tool down (the program had it below the height of the lift), every machine whose `tool_head` is not `"laser"` waits once more right before the `G1 Z`: the head is over the point, and the spindle the program had on is turning. The server waits until the machine stands still, then the job waits (`pause` with `plunge: true` and a new `question`; `kind` stays `resume`) and the line goes out only after that question is answered by name. It looks at the controller once more after the answer: a machine that was moved is not taken down. Cancelling there stops the machine without going down. A job with nothing to go down to asks nothing there, and a machine said to carry a laser is asked about its power instead (above). Tried on the simulator only, not on a machine.
 
 The point is the one the lines before `skip` give: a line is refused (`422 bad_request`) when it cannot be read from them (`G91` in force there, `G92`, `G43.1`, a canned cycle, or an axis last moved by `G28`, `G30`, `G53`, a probe, a homing or jog line, or left behind by `G10` or another work coordinate system). The server cannot tell whether the work zero or the tool was changed: the person who confirms looks at them. A controller that restarts when its port is opened loses its position; the server then refuses to go on by itself and a person homes it, sets the zero and names the line.
+
+## Stop every machine
+
+`POST /api/v1/stop-all` (no body; any valid login or token) asks every machine to stop. **It is a stop by software, not a hardware emergency stop**: it goes through this server and the link of each machine, and either can fail. When there is danger use the button of the machine.
+
+| Machine | What is asked | `stopped` only when |
+| --- | --- | --- |
+| Bungard (drill and route) | the stop of the active job | the simulator, or a GRBL controller that said it stands still; a node gives `asked` |
+| `cnc` | its emergency stop (latches) | it is a simulator |
+| `laser` | its emergency stop (latches when its stop ends a job) | it is simulated; with a controller the answer is `asked` or `not_reached` |
+| `printer3d` | its emergency stop (latches) | the simulator, or Moonraker saying it is in emergency; the other links give `asked` |
+| `pnp`, `demo` | the stop of the active job | it is a simulator |
+| `bambu` | the stop order, when its switches allow it | never: `asked`, or `refused` |
+| watched printers, pick-and-place nodes | nothing: the server only reads them | never: `refused` |
+
+`pcb`, `gerber`, `cam`, `vision` and `cad` move nothing and are not in the list. The answer:
+
+```json
+{"at_unix": 0, "hardware_emergency_stop": false, "needs_attention": true,
+ "counts": {"stopped": 1, "idle": 0, "asked": 0, "not_reached": 1, "refused": 0, "error": 0, "no_answer": 0},
+ "machines": [{"id": "p1", "name": "Printer", "kind": "printer3d", "asked": "emergency_stop", "outcome": "not_reached",
+               "evidence": "none", "job": null, "latched": true, "detail": "..."}]}
+```
+
+`idle` means that the server has no job on the machine and sent nothing: it may still be moved from elsewhere. `needs_attention` is true when some machine is neither `stopped` nor `idle`. A machine that does not answer in time is `no_answer`. Latches are released by an administrator, one machine at a time.
 
 ## Updates
 

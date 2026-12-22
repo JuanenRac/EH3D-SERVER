@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
 
+use crate::auth::Identity;
 use crate::plugins::{
     work_machine_ids, work_machine_settings, MachineInfo, MachinePlugin, MachineRoute, PluginError,
     PluginResult, PluginStatus, Prepared,
@@ -19,6 +20,7 @@ use crate::printer3d::{
     BambuLanPolicy, Printer3dEngine, PrinterConfig, MAX_COMMANDS, PROFILES, SETTINGS_HELP,
 };
 use crate::state::AppState;
+use crate::stop_all::{active_job, asked, outcome, Halt};
 
 /// The routes the plugin adds under `/api/v1/work/machines/{id}/`.
 const ROUTES: &[MachineRoute] = &[
@@ -181,6 +183,40 @@ impl MachinePlugin for Printer3dPlugin {
 
     fn discard(&self, _st: &Arc<AppState>, _machine: &str, native_id: &str, _by: &str) {
         self.engine.discard(native_id);
+    }
+
+    /// The emergency stop of the printer. A printer that took the order is `asked`; it is `stopped` only when it then says that it is in emergency (Moonraker, or the
+    /// simulator).
+    fn halt(&self, st: &Arc<AppState>, machine: &str, _who: &Identity) -> Halt {
+        let job = active_job(st, machine);
+        let cfg = match Self::config(st, machine) {
+            Ok(cfg) => cfg,
+            Err(e) => {
+                return Halt::new(asked::NONE, outcome::ERROR)
+                    .of_job(job)
+                    .saying(format!(
+                        "the settings of the printer cannot be read: {}",
+                        e.detail()
+                    ))
+            }
+        };
+        let done = self.engine.emergency_stop(machine, &cfg);
+        if let Some(id) = &job {
+            st.work_refresh_one(id);
+        }
+        let halt = match done {
+            Err(e) => Halt::new(asked::EMERGENCY_STOP, outcome::ERROR).saying(e.detail()),
+            Ok(v) if v["printer_reached"] != true => {
+                Halt::new(asked::EMERGENCY_STOP, outcome::NOT_REACHED)
+                    .saying(v["why"].as_str().unwrap_or(""))
+            }
+            Ok(_) => match self.engine.confirmed_stop(machine, &cfg) {
+                Some(from) => Halt::new(asked::EMERGENCY_STOP, outcome::STOPPED).read_from(from),
+                None => Halt::new(asked::EMERGENCY_STOP, outcome::ASKED),
+            },
+        };
+        halt.of_job(job)
+            .latch(self.engine.latched(machine).is_some())
     }
 
     fn operation(

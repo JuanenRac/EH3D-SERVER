@@ -21,6 +21,7 @@ A machine plugin is a value of a type that implements `MachinePlugin` (`src/plug
 | `discard` | a job that was prepared and will not start: the plugin lets go of what it kept |
 | `manages_machines`, `check_settings` | whether the machines of the plugin are made with `POST /work/machines`, and what their settings may be |
 | `detail` | what a client sees of a machine besides its state (the latch of a laser, the feeders of a pick-and-place machine...); optional |
+| `moves`, `halt` | how a machine takes part in the stop of every machine (`POST /stop-all`): `moves` is `false` for a station that only reads files; `halt` stops one machine and says `stopped` only with something read back; optional |
 | `routes`, `operation` | the routes a kind adds under `/work/machines/{id}/` (a jog, a test fire, the heaters of a printer), each with its verb, its role and its scope, and the work they do; optional |
 | `auto_start` | whether the queue starts the next job of a free machine by itself; a switch of the machine, off unless the machine says so |
 

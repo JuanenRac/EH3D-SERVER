@@ -69,6 +69,10 @@ impl MachinePlugin for CamPlugin {
         true
     }
 
+    fn moves(&self) -> bool {
+        false
+    }
+
     fn check_settings(&self, settings: &Value) -> PluginResult<()> {
         CamConfig::from_settings(settings)
             .map(|_| ())

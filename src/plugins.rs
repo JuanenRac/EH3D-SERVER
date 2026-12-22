@@ -24,14 +24,17 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::auth::Identity;
 use crate::jobs::{new_id, now, JobRecord, JobState};
+use crate::machines::Connection;
 use crate::plan::{self, JobRequest};
 use crate::state::{AppState, PauseError, StartError};
+use crate::stop_all::{asked, evidence, outcome, Halt};
 use crate::sync::Locked;
 
 /// Where a job of the generic queue stands.
@@ -322,6 +325,20 @@ pub trait MachinePlugin: Send + Sync {
 
     /// A job that was prepared and will not start: the plugin lets go of what it kept for it.
     fn discard(&self, st: &Arc<AppState>, machine: &str, native_id: &str, by: &str);
+
+    /// Whether the machines of this kind can move or heat. `false` for the stations that only read files and make reports: the stop of every machine leaves them alone.
+    fn moves(&self) -> bool {
+        true
+    }
+
+    /// The stop of one machine as part of the stop of every machine (`src/stop_all.rs`). This is the one of a kind with no emergency stop of its own: the active job
+    /// is stopped, and it counts as stopped only when the plugin is a simulator and then says that the job is over.
+    fn halt(&self, st: &Arc<AppState>, machine: &str, who: &Identity) -> Halt {
+        let simulator = self.kind() == "demo" || self.capabilities()["evidence"] == "simulator";
+        crate::stop_all::halt_by_job(st, machine, who, simulator, &|native| {
+            self.status(st, machine, native)
+        })
+    }
 }
 
 /// The settings of a machine that was made through `/api/v1/work/machines` for the plugin `kind`.
@@ -603,6 +620,42 @@ impl MachinePlugin for BungardPlugin {
     fn discard(&self, st: &Arc<AppState>, _machine: &str, native_id: &str, by: &str) {
         // a job that is only ready is cancelled where it stands
         let _ = st.cancel_job(native_id, by);
+    }
+
+    /// The stop of the machine (`POST /api/v1/machines/{id}/stop`), and then the job is waited for: only a GRBL controller that said it stands still, or the simulator,
+    /// makes it `stopped`. A node is told and the server has nothing that says its motors stand.
+    fn halt(&self, st: &Arc<AppState>, machine: &str, who: &Identity) -> Halt {
+        let connection = st
+            .machines
+            .locked()
+            .get(machine)
+            .map(|m| m.connection.clone());
+        let Some(id) = st.stop_machine(machine, &who.name) else {
+            return Halt::new(asked::NONE, outcome::IDLE);
+        };
+        let end = Instant::now() + Duration::from_secs(st.cfg.grbl_stop_wait_s + 5);
+        let job = loop {
+            let job = st.jobs.locked().get(&id).cloned();
+            if job.as_ref().is_none_or(|j| j.state.finished()) || Instant::now() >= end {
+                break job;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        let halt = match job.filter(|j| j.state.finished()) {
+            None => Halt::new(asked::STOP_JOB, outcome::ASKED).saying("the job has not ended yet"),
+            Some(job) => match (connection, job.stop) {
+                (Some(Connection::Demo), _) => {
+                    Halt::new(asked::STOP_JOB, outcome::STOPPED).read_from(evidence::SIMULATOR)
+                }
+                (Some(Connection::Grbl { .. }), Some(stop)) if stop.known => {
+                    Halt::new(asked::STOP_JOB, outcome::STOPPED).read_from(evidence::CONTROLLER)
+                }
+                (Some(Connection::Grbl { .. }), stop) => Halt::new(asked::STOP_JOB, outcome::ASKED)
+                    .saying(stop.map(|s| s.why).unwrap_or(job.message)),
+                _ => Halt::new(asked::STOP_JOB, outcome::ASKED).saying(job.message),
+            },
+        };
+        halt.of_job(Some(id))
     }
 }
 

@@ -6,6 +6,8 @@ All notable changes to this project are documented here.
 
 - **Two tests no longer fail on a loaded runner (tests only):** the tests of the list of project files take turns, as the server reads the folder for two requests at most in one process, and the tests of the voice give only the program that is meant to be too slow a short time limit.
 
+- **One request stops every machine (safety; tested against simulators only, nothing was tried on a machine):** `POST /api/v1/stop-all` asks every machine that can move or heat to stop (drill and route, CNC, laser, 3D printers, pick and place, Bambu when its switches allow it), each on its own, and says for each what was asked and how it ended. A machine is told as stopped only with something read back; what the server only reads is listed as refused. It is a stop by software, not a hardware emergency stop. **Clients:** a new route; the "stop all" button should use it.
+
 - **An emergency stop or a fault that comes while a job is starting ends that job (safety; tested with a model of a printer, nothing was tried on a printer):** the job stayed queued, so it could start by itself after the release, or it was marked as running on a latched machine.
 
 - **A start that got no answer is looked at again before the heaters are switched off (safety; tested with a model of a printer, nothing was tried on a printer):** a printer may take the job and still say it is idle for a moment. The job now says whether the heaters were switched off or left on.

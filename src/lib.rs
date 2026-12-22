@@ -100,6 +100,7 @@ pub mod simjobs;
 pub mod slicer;
 pub mod spindle;
 pub mod state;
+pub mod stop_all;
 pub mod store;
 pub mod sync;
 pub mod tasks;

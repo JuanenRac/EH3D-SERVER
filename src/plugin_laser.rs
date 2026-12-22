@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
 
+use crate::auth::Identity;
 use crate::laser::{LaserConfig, LaserEngine, MAX_LINES, SETTINGS_HELP};
 use crate::laser_grbl::{override_steps, RealJob, RealState, RESET_OVERRIDES};
 use crate::plugins::{
@@ -20,6 +21,7 @@ use crate::plugins::{
     PluginResult, PluginStatus, Prepared, WorkState,
 };
 use crate::state::AppState;
+use crate::stop_all::{active_job, asked, evidence, outcome, Halt};
 use crate::sync::Locked;
 
 /// The routes the plugin adds under `/api/v1/work/machines/{id}/`.
@@ -390,6 +392,36 @@ impl MachinePlugin for LaserPlugin {
 
     fn discard(&self, _st: &Arc<AppState>, _machine: &str, native_id: &str, _by: &str) {
         self.engine.discard(native_id);
+    }
+
+    /// The emergency stop of the machine. With a controller, the bytes that went out confirm nothing: `asked`, never `stopped`.
+    fn halt(&self, st: &Arc<AppState>, machine: &str, who: &Identity) -> Halt {
+        let job = active_job(st, machine);
+        let read = self.config(st, machine);
+        let readable = read.is_ok();
+        let cfg = read.unwrap_or_default();
+        let done = self.emergency_stop(st, machine, &cfg, &who.name);
+        if let Some(id) = &job {
+            st.work_refresh_one(id);
+        }
+        let said = done["controller"]["detail"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        let halt = if done["controller"]["sent"] == true {
+            Halt::new(asked::EMERGENCY_STOP, outcome::ASKED).saying(said)
+        } else if !readable {
+            Halt::new(asked::EMERGENCY_STOP, outcome::ERROR).saying(
+                "the settings of the machine cannot be read: it is not known that its controller was told",
+            )
+        } else if cfg.grbl_link {
+            Halt::new(asked::EMERGENCY_STOP, outcome::NOT_REACHED).saying(said)
+        } else if self.engine.busy(machine) {
+            Halt::new(asked::EMERGENCY_STOP, outcome::ASKED)
+        } else {
+            Halt::new(asked::EMERGENCY_STOP, outcome::STOPPED).read_from(evidence::SIMULATOR)
+        };
+        halt.of_job(job).latch(self.engine.latched(machine))
     }
 
     fn operation(

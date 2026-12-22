@@ -2118,6 +2118,32 @@ paths:
               example:
                 error: unknown_machine
                 detail: ""
+  "/stop-all":
+    post:
+      operationId: post_stop_all
+      tags:
+        - machines
+      summary: "Stop every machine now, by software"
+      description: "Every machine of every plugin that can move or heat is asked to stop, each on its own, so one that fails does not hold the others back: the emergency stop for `cnc`, `laser` and `printer3d` (which latch as their own route does), the stop of the active job for the rest, the stop order of a Bambu printer only when its switches allow it. The answer says for each machine what was asked and how it ended. `stopped` is only said with something read back (`evidence`); an order that went out without a confirmation is `asked`. What the server only reads is listed as `refused`. Every login may ask it, a viewer or a phone included, with no scope. **This is not a hardware emergency stop**: use the button of the machine when there is danger. Any login or token."
+      x-role: any
+      x-error-codes:
+        - unauthorized
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/StopAllReport"
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
   "/fleet":
     get:
       operationId: get_fleet
@@ -15796,6 +15822,84 @@ components:
       required:
         - ok
         - stopped
+      additionalProperties: false
+    StopAllReport:
+      type: object
+      properties:
+        at_unix:
+          type: integer
+        hardware_emergency_stop:
+          type: boolean
+          description: "Always false: this is a stop by software."
+        needs_attention:
+          type: boolean
+          description: "Some machine is neither `stopped` nor `idle`: look at it."
+        counts:
+          type: object
+          additionalProperties:
+            type: integer
+          description: How many machines ended with each outcome.
+        machines:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              kind:
+                type: string
+                description: "The plugin of the machine, or `watched_printer` or `pnp_node` for what the server only reads."
+              asked:
+                type: string
+                enum:
+                  - none
+                  - emergency_stop
+                  - stop_job
+              outcome:
+                type: string
+                enum:
+                  - stopped
+                  - idle
+                  - asked
+                  - not_reached
+                  - refused
+                  - error
+                  - no_answer
+              evidence:
+                type: string
+                enum:
+                  - none
+                  - controller
+                  - printer
+                  - simulator
+              job:
+                oneOf:
+                  - type: string
+                  - type: "null"
+              latched:
+                oneOf:
+                  - type: boolean
+                  - type: "null"
+              detail:
+                type: string
+                description: "What is wrong or not known, in English."
+            required:
+              - id
+              - name
+              - kind
+              - asked
+              - outcome
+              - evidence
+              - detail
+            additionalProperties: false
+      required:
+        - at_unix
+        - hardware_emergency_stop
+        - needs_attention
+        - counts
+        - machines
       additionalProperties: false
     Spindle:
       type: object

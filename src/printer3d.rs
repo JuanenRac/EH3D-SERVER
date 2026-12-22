@@ -2775,6 +2775,18 @@ impl Printer3dEngine {
         }
     }
 
+    /// Where the confirmation of an emergency stop comes from: a new reading in which the printer says it is in emergency, from Moonraker or from the simulator. The
+    /// other links keep part of the state themselves, so what they say is not taken as a confirmation.
+    pub fn confirmed_stop(&self, machine: &str, cfg: &PrinterConfig) -> Option<&'static str> {
+        let from = match cfg.connection {
+            Connection::Demo => crate::stop_all::evidence::SIMULATOR,
+            Connection::Moonraker { .. } => crate::stop_all::evidence::PRINTER,
+            _ => return None,
+        };
+        let state = self.driver(machine, cfg).ok()?.state().ok()?;
+        (state.state == "emergency").then_some(from)
+    }
+
     /// An administrator looked at the machine: the latch is released and the printer is told to start again from the emergency stop. A printer that cannot be reached is
     /// released all the same, and the answer says that it was not reset.
     pub fn release(&self, machine: &str, cfg: &PrinterConfig) -> Value {

@@ -11,12 +11,14 @@ use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
 
+use crate::auth::Identity;
 use crate::cnc::{CncConfig, CncEngine, MAX_LINES, SETTINGS_HELP};
 use crate::plugins::{
     work_machine_ids, work_machine_settings, MachineInfo, MachinePlugin, MachineRoute, PluginError,
     PluginResult, PluginStatus, Prepared,
 };
 use crate::state::AppState;
+use crate::stop_all::{active_job, asked, evidence, outcome, Halt};
 
 /// The routes the plugin adds under `/api/v1/work/machines/{id}/`.
 const ROUTES: &[MachineRoute] = &[
@@ -173,6 +175,22 @@ impl MachinePlugin for CncPlugin {
 
     fn discard(&self, _st: &Arc<AppState>, _machine: &str, native_id: &str, _by: &str) {
         self.engine.discard(native_id);
+    }
+
+    fn halt(&self, st: &Arc<AppState>, machine: &str, _who: &Identity) -> Halt {
+        let job = active_job(st, machine);
+        // settings that cannot be read never keep the machine from being stopped and latched
+        let cfg = Self::config(st, machine).unwrap_or_default();
+        let done = self.engine.emergency_stop(machine, &cfg);
+        if let Some(id) = &job {
+            st.work_refresh_one(id);
+        }
+        let halt = if self.engine.busy(machine) {
+            Halt::new(asked::EMERGENCY_STOP, outcome::ASKED)
+        } else {
+            Halt::new(asked::EMERGENCY_STOP, outcome::STOPPED).read_from(evidence::SIMULATOR)
+        };
+        halt.of_job(job).latch(done["latched"] == true)
     }
 
     fn operation(

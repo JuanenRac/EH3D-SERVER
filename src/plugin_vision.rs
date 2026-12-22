@@ -229,6 +229,10 @@ impl MachinePlugin for VisionPlugin {
         true
     }
 
+    fn moves(&self) -> bool {
+        false
+    }
+
     fn check_settings(&self, settings: &Value) -> PluginResult<()> {
         VisionConfig::from_settings(settings)
             .map(|_| ())

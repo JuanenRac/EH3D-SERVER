@@ -515,6 +515,7 @@ pub fn router(state: Shared) -> Router {
         )
         .route("/api/v1/machines/:id/preview", post(preview))
         .route("/api/v1/machines/:id/stop", post(stop_machine))
+        .route("/api/v1/stop-all", post(stop_all_machines))
         .route("/api/v1/tickets", post(make_ticket))
         .route("/api/v1/machines/:id/jobs", post(create_job))
         .route("/api/v1/machines/:id/head/status", get(head_status))
@@ -2308,6 +2309,21 @@ async fn stop_machine(
     Ok(Json(
         json!({ "ok": true, "stopped": job.is_some(), "job": job }),
     ))
+}
+
+/// The stop of every machine at once, by software (`src/stop_all.rs`). Any valid login or token may ask it, as for the stop of one machine.
+async fn stop_all_machines(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
+    let (state, caller) = (s.clone(), who.clone());
+    let report =
+        tokio::task::spawn_blocking(move || crate::stop_all::stop_everything(&state, &caller))
+            .await
+            .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", ""))?;
+    let counts = report["counts"].to_string();
+    note(&s, "stop_all", &who, &[("counts", &counts)]);
+    for m in report["machines"].as_array().into_iter().flatten() {
+        s.publish(json!({ "type": "machine", "id": m["id"] }));
+    }
+    Ok(Json(report))
 }
 
 async fn cancel_job(

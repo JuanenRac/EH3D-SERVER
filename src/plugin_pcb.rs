@@ -61,6 +61,10 @@ impl MachinePlugin for PcbPlugin {
         true
     }
 
+    fn moves(&self) -> bool {
+        false
+    }
+
     fn check_settings(&self, settings: &Value) -> PluginResult<()> {
         PcbConfig::from_settings(settings)
             .map(|_| ())
