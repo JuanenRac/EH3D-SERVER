@@ -200,6 +200,9 @@ pub struct ServerConfig {
     pub push_service_account_file: PathBuf,
     /// How many wrong passwords in a row, with any names, block an address (the one of the socket) for a while; 0 turns it off.
     pub login_ip_limit: u32,
+    /// The addresses of the socket that the limit `login_ip_limit` never blocks, up to 16 (the address of a reverse proxy that is on this computer, or of a station of the workshop). Empty by
+    /// default: no address is exempt. A setting of the file only; the limit of each user name still holds.
+    pub login_ip_trusted: Vec<std::net::IpAddr>,
     /// Accept the token of the session in the address (`?token=`) of the camera and of the websocket, as the first versions of the clients sent it. Off: only a ticket.
     pub url_token: bool,
     /// Let a sign-in that asks for it keep its token in a cookie (HttpOnly, SameSite=Strict, `Secure` with TLS) that the browser sends by itself, so that Studio does not keep the token where a script can read it. A request with the cookie also needs the header `X-EH3D-Client` and, when it names an origin, the one of the server. The token in `Authorization` keeps working for every client. Off by default.
@@ -461,6 +464,7 @@ impl Default for ServerConfig {
             push_enabled: false,
             push_service_account_file: PathBuf::from("push-service-account.json"),
             login_ip_limit: 10,
+            login_ip_trusted: Vec::new(),
             url_token: false,
             auth_remember_cookie: false,
             local_until_setup: false,
@@ -637,6 +641,21 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
             "auth_remember_cookie" => c.auth_remember_cookie = flag(&key, value).map_err(at)?,
             "login_ip_limit" => {
                 c.login_ip_limit = number(&key, value, 0, 1_000).map_err(at)? as u32
+            }
+            "login_ip_trusted" => {
+                let mut list = Vec::new();
+                for item in value.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                    let address = item.parse::<std::net::IpAddr>().map_err(|_| {
+                        at("login_ip_trusted is a list of IP addresses separated by commas".into())
+                    })?;
+                    if !list.contains(&address) {
+                        list.push(address);
+                    }
+                }
+                if list.len() > 16 {
+                    return Err(at("login_ip_trusted holds up to 16 addresses".into()));
+                }
+                c.login_ip_trusted = list;
             }
             "grbl_stop_wait_s" => c.grbl_stop_wait_s = number(&key, value, 1, 60).map_err(at)?,
             "grbl_spindle_stop_on_pause" => {
@@ -1660,6 +1679,18 @@ audit_denials = no
         assert!(parse("voice_timeout_s = 0").is_err());
         assert!(parse("voice_timeout_s = 61").is_err());
         assert!(parse(&format!("voice_args = {}", "a".repeat(201))).is_err());
+    }
+
+    #[test]
+    fn the_trusted_addresses_of_the_login_limit_are_none_and_must_be_addresses() {
+        assert!(parse("").unwrap().login_ip_trusted.is_empty());
+        let set = parse("login_ip_trusted = 127.0.0.1, ::1, 127.0.0.1\n").unwrap();
+        assert_eq!(set.login_ip_trusted.len(), 2, "{:?}", set.login_ip_trusted);
+        assert!(parse("login_ip_trusted = proxy.local").is_err());
+        assert!(parse("login_ip_trusted = 10.0.0.0/8").is_err());
+        let many: Vec<String> = (1..=17).map(|i| format!("10.0.0.{i}")).collect();
+        assert!(parse(&format!("login_ip_trusted = {}", many.join(","))).is_err());
+        assert!(parse(&format!("login_ip_trusted = {}", many[..16].join(","))).is_ok());
     }
 
     #[test]

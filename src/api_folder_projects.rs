@@ -16,6 +16,7 @@ use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
 use eh3d_project::projectlist::{self, FolderList};
+use serde_json::Value;
 
 use crate::api::{need, need_scope, ApiError, ApiResult, Authed, Shared};
 use crate::auth::Role;
@@ -58,7 +59,7 @@ pub fn routes() -> Router<Shared> {
 }
 
 /// Reads the folder off the thread of the request. The text of an error of the disk is never given: it could hold a path.
-async fn read_folder(s: &Shared) -> Result<FolderList, ApiError> {
+async fn read_folder(s: &Shared) -> Result<(FolderList, std::path::PathBuf), ApiError> {
     let dir = s.cfg.project_folder.clone().ok_or_else(|| {
         ApiError::new(
             StatusCode::CONFLICT,
@@ -73,7 +74,8 @@ async fn read_folder(s: &Shared) -> Result<FolderList, ApiError> {
             "the folder of the projects is being read for other requests: try again in a moment",
         )
     })?;
-    tokio::task::spawn_blocking(move || {
+    let shown = dir.clone();
+    let list = tokio::task::spawn_blocking(move || {
         let _slot = slot;
         projectlist::list_folder(&dir)
     })
@@ -91,15 +93,41 @@ async fn read_folder(s: &Shared) -> Result<FolderList, ApiError> {
             "project_folder_unreadable",
             "the folder of the projects could not be read",
         )
-    })
+    })?;
+    Ok((list, shown))
+}
+
+/// The message of the error of a file that could not be read is the one of the container, which names the file with the whole path: the path is taken out (the row
+/// already says the file name), so that no path of the disk leaves the server.
+fn scrub_paths(json: &mut Value, dir: &std::path::Path) {
+    let dir_text = dir.to_string_lossy().into_owned();
+    let Some(rows) = json.get_mut("projects").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for row in rows {
+        let file = row
+            .get("file")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let full = dir.join(&file).to_string_lossy().into_owned();
+        if let Some(message) = row.pointer_mut("/error/message") {
+            if let Some(text) = message.as_str() {
+                let cleaned = text.replace(&full, &file).replace(&dir_text, "");
+                *message = Value::String(cleaned);
+            }
+        }
+    }
 }
 
 /// `GET /api/v1/folder-projects`: the projects of the folder with their branches (`eh3d.project-list/1`). Any login that reads projects sees the same list.
 async fn list_folder_projects(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
     need(&who, Role::Viewer)?;
     need_scope(&who, "projects:read")?;
-    let list = read_folder(&s).await?;
-    Ok(Json(projectlist::to_json(&list)))
+    let (list, dir) = read_folder(&s).await?;
+    let mut json = projectlist::to_json(&list);
+    scrub_paths(&mut json, &dir);
+    Ok(Json(json))
 }
 
 /// `GET /api/v1/folder-projects/{id}/branches`: the branches of the project whose identifier is `id` (the one inside the file, never a file name or a path). The first
@@ -118,7 +146,7 @@ async fn folder_project_branches(
             "the identifier of a project is up to 200 characters with no control characters",
         ));
     }
-    let list = read_folder(&s).await?;
+    let (list, _) = read_folder(&s).await?;
     let found = list
         .projects
         .iter()

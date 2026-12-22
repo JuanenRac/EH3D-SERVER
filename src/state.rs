@@ -244,6 +244,7 @@ impl AppState {
         let mut auth = Auth::open(&cfg.data_dir, cfg.session_hours)?;
         let policy = crate::policy::Policy::open(&cfg, &cfg.data_dir)?;
         apply_policy(&mut auth, &policy.get());
+        auth.set_ip_trusted(cfg.login_ip_trusted.clone());
         auth.set_persist_sessions(policy.get().persist_sessions);
         let kept = auth.restore_after_restart(policy.get().update_keep_logins, crate::jobs::now());
         if kept > 0 {

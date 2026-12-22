@@ -435,6 +435,8 @@ pub struct Auth {
     ip_failures: HashMap<std::net::IpAddr, (u32, u64)>,
     /// How many wrong passwords in a row block an address; 0 turns the limit by address off.
     ip_limit: u32,
+    /// The addresses that the limit by address never blocks (a proxy of this computer): they are not counted.
+    ip_trusted: Vec<std::net::IpAddr>,
     session_secs: u64,
     /// Whether the logins are kept in `sessions.json` (their hashes), so that they outlive a restart of the server.
     persist_sessions: bool,
@@ -543,6 +545,7 @@ impl Auth {
             setup_failures: (0, 0),
             ip_failures: HashMap::new(),
             ip_limit: 10,
+            ip_trusted: Vec::new(),
             session_secs: u64::from(session_hours) * 3600,
             persist_sessions: false,
             restart_keep_until: 0,
@@ -788,6 +791,11 @@ impl Auth {
         self.ip_limit = limit;
     }
 
+    /// The addresses that the limit by address does not count or block (empty by default). The limit by user name holds for them as for anybody.
+    pub fn set_ip_trusted(&mut self, trusted: Vec<std::net::IpAddr>) {
+        self.ip_trusted = trusted;
+    }
+
     /// How many wrong passwords in a row block a name, and for how long the first block lasts (`auth_max_failures`, `auth_lockout_s`).
     pub fn set_lockout(&mut self, max_failures: u32, base_secs: u64) {
         self.max_failures = max_failures.max(1);
@@ -832,7 +840,7 @@ impl Auth {
         max_sessions: usize,
     ) -> Result<(String, Role, u64, String), AuthError> {
         let shown_ip = ip.map(|a| a.to_string()).unwrap_or_default();
-        let ip = ip.filter(|_| self.ip_limit > 0);
+        let ip = ip.filter(|a| self.ip_limit > 0 && !self.ip_trusted.contains(a));
         if let Some(a) = ip {
             if matches!(self.ip_failures.get(&a), Some(&(_, until)) if until > now) {
                 return Err(AuthError::Throttled);
@@ -1533,6 +1541,48 @@ mod tests {
         assert!(a
             .login_from("juan", "una-clave-larga", 1001, Some(ip))
             .is_ok());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_trusted_address_is_never_blocked_by_the_limit_of_addresses_but_its_names_are() {
+        let d = dir("auth-ip-trusted");
+        let mut a = Auth::open(&d, 12).unwrap();
+        let code = a.setup_code().unwrap().to_string();
+        a.setup(&code, "juan", "una-clave-larga").unwrap();
+        a.set_ip_limit(3);
+        let proxy: std::net::IpAddr = "127.0.0.1".parse().unwrap();
+        let other: std::net::IpAddr = "10.0.0.9".parse().unwrap();
+        a.set_ip_trusted(vec![proxy]);
+        // many wrong passwords of many names from the trusted address block nobody
+        for n in 0..10 {
+            let name = format!("who{n}");
+            assert_eq!(
+                a.login_from(&name, "mala-clave-larga", 1000, Some(proxy)),
+                Err(AuthError::BadCredentials)
+            );
+        }
+        assert!(a
+            .login_from("juan", "una-clave-larga", 1001, Some(proxy))
+            .is_ok());
+        // the same from an address that is not trusted is blocked
+        for n in 0..3 {
+            let name = format!("who{n}");
+            let _ = a.login_from(&name, "mala-clave-larga", 1000, Some(other));
+        }
+        assert_eq!(
+            a.login_from("juan", "una-clave-larga", 1001, Some(other)),
+            Err(AuthError::Throttled)
+        );
+        // the limit of a user name still holds for the trusted address
+        a.set_lockout(3, 60);
+        for _ in 0..3 {
+            let _ = a.login_from("juan", "mala-clave-larga", 2000, Some(proxy));
+        }
+        assert_eq!(
+            a.login_from("juan", "una-clave-larga", 2001, Some(proxy)),
+            Err(AuthError::Throttled)
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 
