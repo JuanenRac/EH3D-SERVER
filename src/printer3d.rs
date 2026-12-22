@@ -3532,7 +3532,11 @@ mod tests {
     }
 
     /// A printer that takes everything until `deaf` is set, and then answers nothing.
-    struct Deaf(Arc<std::sync::atomic::AtomicBool>, Arc<Mutex<u32>>);
+    struct Deaf(
+        Arc<std::sync::atomic::AtomicBool>,
+        Arc<Mutex<u32>>,
+        std::sync::atomic::AtomicBool,
+    );
 
     impl Deaf {
         fn gone(&self) -> DriverResult<()> {
@@ -3549,7 +3553,11 @@ mod tests {
         fn state(&self) -> DriverResult<PrinterState> {
             self.gone()?;
             Ok(PrinterState {
-                state: "printing",
+                state: if self.2.load(std::sync::atomic::Ordering::SeqCst) {
+                    "printing"
+                } else {
+                    "idle"
+                },
                 raw: "deaf".into(),
                 heaters: vec![],
                 job: PrinterJob::default(),
@@ -3557,7 +3565,9 @@ mod tests {
             })
         }
         fn start_print(&self, _: &str, _: &str) -> DriverResult<()> {
-            self.gone()
+            self.gone()?;
+            self.2.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
         }
         fn pause(&self) -> DriverResult<()> {
             self.gone()
@@ -3589,7 +3599,11 @@ mod tests {
         let (f, a) = (flag.clone(), asked.clone());
         (
             Printer3dEngine::with_factory(Box::new(move |_| {
-                Ok(Arc::new(Deaf(f.clone(), a.clone())) as Arc<dyn PrinterDriver>)
+                Ok(Arc::new(Deaf(
+                    f.clone(),
+                    a.clone(),
+                    std::sync::atomic::AtomicBool::new(false),
+                )) as Arc<dyn PrinterDriver>)
             })),
             flag,
             asked,

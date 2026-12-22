@@ -218,13 +218,13 @@ fn fresh_boundary() -> String {
     out
 }
 
-/// A name for a file on the printer: letters, digits, `_`, `-` and `.`, as many as 80, and not a path (what the user typed in the name of a job never reaches the
+/// A name for a file on the printer: letters, digits, spaces, `_`, `-` and `.`, as many as 80, and not a path (what the user typed in the name of a job never reaches the
 /// form of the upload as it is).
 pub fn safe_file_name(name: &str) -> String {
     let mut out: String = name
         .chars()
         .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.') {
+            if c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ' ') {
                 c
             } else {
                 '_'
@@ -1701,7 +1701,8 @@ mod tests {
     #[test]
     fn the_name_of_a_file_on_the_printer_is_made_of_letters_digits_and_a_few_signs() {
         assert_eq!(safe_file_name("part.gcode"), "part.gcode");
-        assert_eq!(safe_file_name("my part 1.gcode"), "my_part_1.gcode");
+        assert_eq!(safe_file_name("my part 1.gcode"), "my part 1.gcode");
+        assert_eq!(safe_file_name("a;b|c&d"), "a_b_c_d");
         assert_eq!(
             safe_file_name("../../config/printer.cfg"),
             "_.._config_printer.cfg"
