@@ -514,8 +514,8 @@ fn unjudged_numbered(words: &[(char, f64)]) -> Option<String> {
 }
 
 /// The macros of Klipper the server knows: the ones PHOENIX-3DP writes or takes in a template, the usual ones of the start, end and pause of a print, and the
-/// ones it judges, and the labels of the objects that slicers write (as `M486`). A macro of the printer may heat or move, so any other is refused unless the machine takes extra commands.
-const MACROS_KNOWN: [&str; 18] = [
+/// ones it judges, the cancel, the switching off of the heaters, the clearing of the mesh and the frame of a time lapse, and the labels of the objects that slicers write (as `M486`). A macro of the printer may heat or move, so any other is refused unless the machine takes extra commands.
+const MACROS_KNOWN: [&str; 22] = [
     "START_PRINT",
     "PRINT_START",
     "END_PRINT",
@@ -529,6 +529,10 @@ const MACROS_KNOWN: [&str; 18] = [
     "SET_PRINT_STATS_INFO",
     "BED_MESH_CALIBRATE",
     "BED_MESH_PROFILE",
+    "BED_MESH_CLEAR",
+    "CANCEL_PRINT",
+    "TURN_OFF_HEATERS",
+    "TIMELAPSE_TAKE_FRAME",
     "QUAD_GANTRY_LEVEL",
     "Z_TILT_ADJUST",
     "EXCLUDE_OBJECT_DEFINE",
@@ -3645,7 +3649,6 @@ mod tests {
         let extra = PrinterConfig::from_settings(&json!({"allow_extra_commands": true})).unwrap();
         for other in [
             "MY_HEAT_SOAK",
-            "CANCEL_PRINT",
             "PARK_HEAD X=0",
             "N5 MY_HEAT_SOAK",
             "T0_LOAD",
@@ -3664,6 +3667,7 @@ mod tests {
             "START_PRINT BED_TEMP=60 EXTRUDER_TEMP=210\nPAUSE\nRESUME\nEND_PRINT",
             "PRINT_START BED=60 EXTRUDER=215\nPRINT_END",
             "BED_MESH_PROFILE LOAD=default\nQUAD_GANTRY_LEVEL\nZ_TILT_ADJUST\nN3 PAUSE",
+            "BED_MESH_CLEAR\nTIMELAPSE_TAKE_FRAME\nCANCEL_PRINT\nTURN_OFF_HEATERS",
         ] {
             let scan = scan_program(known, &cfg);
             assert!(scan.is_ok(), "{known}: {scan:?}");

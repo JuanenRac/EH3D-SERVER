@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **The cancel, the switching off of the heaters, the clearing of the mesh and the frame of a time lapse are macros the server knows (tested in unit tests, nothing was tried on a printer):** a program may carry `CANCEL_PRINT`, `TURN_OFF_HEATERS`, `BED_MESH_CLEAR` and `TIMELAPSE_TAKE_FRAME` without the setting `allow_extra_commands`.
+
 - **The documentation says who sees the folder of project files (documentation):** the files of `project_folder` have no owner and no sharing, so every reader of projects sees all of them.
 
 - **A file can no longer be planted in the project of somebody else (safety; tested through the router):** an upload could say it was made for any project, and everybody who saw that project then saw the file. The project is kept in the description only when the person may write to it.
