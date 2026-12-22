@@ -1392,7 +1392,7 @@ mod tests {
         ] {
             assert!(CncConfig::from_settings(&bad).is_err(), "{bad}");
         }
-        assert_eq!(SETTINGS_HELP.len(), 15);
+        assert_eq!(SETTINGS_HELP.len(), 16);
     }
 
     #[test]
