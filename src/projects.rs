@@ -35,6 +35,26 @@ pub enum Access {
     Write,
 }
 
+/// The most the book holds. Every change writes all of it to disk, so it is kept small; what was deleted counts until an administrator purges it.
+#[derive(Clone, Copy, Debug)]
+pub struct BookLimits {
+    pub projects_per_owner: usize,
+    pub projects: usize,
+    pub revisions_per_project: usize,
+    pub shares_per_project: usize,
+}
+
+impl Default for BookLimits {
+    fn default() -> BookLimits {
+        BookLimits {
+            projects_per_owner: 1_000,
+            projects: 10_000,
+            revisions_per_project: 10_000,
+            shares_per_project: 200,
+        }
+    }
+}
+
 /// One person (a user, or a program's token) the owner shared something with.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Share {
@@ -130,6 +150,8 @@ pub enum ProjectError {
     UnknownArtifact,
     /// The project is seen by the caller, who may not do this to it.
     ReadOnly,
+    /// The book, the owner or the project holds as many as it may.
+    Full,
     Storage,
 }
 
@@ -143,6 +165,7 @@ impl ProjectError {
             ProjectError::SharesOff => "shares_off",
             ProjectError::UnknownArtifact => "unknown_artifact",
             ProjectError::ReadOnly => "forbidden",
+            ProjectError::Full => "project_quota",
             ProjectError::Storage => "storage",
         }
     }
@@ -154,6 +177,7 @@ impl ProjectError {
             ProjectError::StaleParent => 409,
             ProjectError::SharesOff => 501,
             ProjectError::ReadOnly => 403,
+            ProjectError::Full => 507,
             ProjectError::Storage => 500,
         }
     }
@@ -161,6 +185,9 @@ impl ProjectError {
     pub fn detail(&self) -> String {
         match self {
             ProjectError::BadShare(why) => (*why).to_string(),
+            ProjectError::Full => {
+                "there are as many projects, revisions or shares as the server keeps: an administrator can purge deleted projects".into()
+            }
             _ => String::new(),
         }
     }
@@ -169,13 +196,18 @@ impl ProjectError {
 pub struct ProjectBook {
     path: PathBuf,
     projects: Vec<ProjectRecord>,
+    pub limits: BookLimits,
 }
 
 impl ProjectBook {
     pub fn open(dir: &Path) -> io::Result<ProjectBook> {
         let path = dir.join("projects.json");
         let projects = store::read_json(&path)?.unwrap_or_default();
-        Ok(ProjectBook { path, projects })
+        Ok(ProjectBook {
+            path,
+            projects,
+            limits: BookLimits::default(),
+        })
     }
 
     fn save(&self) -> Result<(), ProjectError> {
@@ -201,6 +233,13 @@ impl ProjectBook {
         if name.trim().is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control)
         {
             return Err(ProjectError::BadName);
+        }
+        let owner = who.owner();
+        if self.projects.len() >= self.limits.projects
+            || self.projects.iter().filter(|p| p.owner == owner).count()
+                >= self.limits.projects_per_owner
+        {
+            return Err(ProjectError::Full);
         }
         let record = ProjectRecord {
             id: crate::ids::new(crate::ids::Kind::Project),
@@ -240,6 +279,9 @@ impl ProjectBook {
         if project.head() != parent {
             return Err(ProjectError::StaleParent);
         }
+        if project.revisions.len() >= self.limits.revisions_per_project {
+            return Err(ProjectError::Full);
+        }
         let revision = Revision {
             number: parent + 1,
             artifact_id: artifact_id.to_string(),
@@ -277,6 +319,7 @@ impl ProjectBook {
             return Err(ProjectError::BadShare("the owner has it already"));
         }
         let before = project.shares.clone();
+        let most = self.limits.shares_per_project;
         // a share left by an earlier user with this name gives nobody anything: it goes
         project
             .shares
@@ -287,6 +330,10 @@ impl ProjectBook {
                 who: target.to_string(),
                 access,
             }),
+        }
+        if project.shares.len() > most.max(before.len()) {
+            project.shares = before;
+            return Err(ProjectError::Full);
         }
         if let Err(e) = self.save() {
             if let Some(p) = self.projects.iter_mut().find(|p| p.id == id) {
@@ -448,6 +495,42 @@ mod tests {
             ProjectError::Unknown
         );
         assert_eq!(book.unshare(&ana, &p.id, "bob"), Err(ProjectError::Unknown));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_book_holds_no_more_than_its_limits_and_a_deleted_project_still_counts() {
+        let d = dir("full");
+        let mut book = ProjectBook::open(&d).unwrap();
+        book.limits = BookLimits {
+            projects_per_owner: 2,
+            projects: 3,
+            revisions_per_project: 1,
+            shares_per_project: 1,
+        };
+        let (ana, bob) = (person("ana", Role::Operator), person("bob", Role::Operator));
+        let first = book.create(&ana, "one").unwrap();
+        let second = book.create(&ana, "two").unwrap();
+        book.soft_delete(&ana, &second.id).unwrap();
+        assert_eq!(book.create(&ana, "three").unwrap_err(), ProjectError::Full);
+        book.create(&bob, "his").unwrap();
+        assert_eq!(book.create(&bob, "more").unwrap_err(), ProjectError::Full);
+        book.add_revision(&ana, &first.id, "a-1", 0).unwrap();
+        assert_eq!(
+            book.add_revision(&ana, &first.id, "a-2", 1),
+            Err(ProjectError::Full)
+        );
+        book.share(&ana, &first.id, "bob", Access::Read).unwrap();
+        assert_eq!(
+            book.share(&ana, &first.id, "cy", Access::Read),
+            Err(ProjectError::Full)
+        );
+        // the access of somebody already there still changes
+        book.share(&ana, &first.id, "bob", Access::Write).unwrap();
+        // purged, it counts no more
+        book.purge(&second.id).unwrap();
+        book.create(&ana, "three").unwrap();
+        assert_eq!(ProjectError::Full.status(), 507);
         let _ = std::fs::remove_dir_all(&d);
     }
 
