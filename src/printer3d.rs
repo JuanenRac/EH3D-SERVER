@@ -2463,9 +2463,9 @@ impl Printer3dEngine {
             }
         }
         let driver = self.driver(machine, cfg)?;
-        let (result, reached) = Self::stop_printer(&driver);
+        let (result, confirmed) = Self::stop_printer(&driver);
         if let Some(j) = self.jobs.locked().get_mut(native_id) {
-            if reached {
+            if confirmed {
                 j.state = WorkState::Cancelled;
                 j.stop_pending = false;
                 j.message = "stopped".into();
@@ -2474,24 +2474,42 @@ impl Printer3dEngine {
                 j.state = WorkState::Stopping;
                 j.stop_pending = true;
                 j.message =
-                    "stop_not_confirmed: the printer did not answer the stop: it is asked again"
+                    "stop_not_confirmed: the printer did not confirm the stop: it is asked again"
                         .into();
             }
+        }
+        // a stop that is not confirmed is never told as done, whatever the cancel answered
+        if !confirmed && result.is_ok() {
+            return Err(PluginError::Failed(
+                "the printer did not confirm the stop".into(),
+            ));
         }
         result.map_err(from_driver)
     }
 
-    /// Cancels the print and switches the heaters off. Gives the answer to the cancel and whether the printer was reached: only a printer that did not answer leaves
-    /// the stop unconfirmed (a printer that answers with a refusal, no print to cancel or no such heater, has heard).
+    /// Cancels the print and switches the heaters off. Gives the answer to the cancel and whether the stop is confirmed: every order was taken, or one was refused
+    /// (no print to cancel, no such heater, a wrong key, a firmware that is down) and the printer then shows no print and no target. A printer that does not answer,
+    /// or that cannot be read after a refusal, leaves the stop unconfirmed.
     fn stop_printer(driver: &Arc<dyn PrinterDriver>) -> (Result<(), DriverError>, bool) {
         let cancel = driver.cancel();
-        let mut reached = !matches!(cancel, Err(DriverError::Disconnected(_)));
+        let mut lost = matches!(cancel, Err(DriverError::Disconnected(_)));
+        let mut refused = matches!(cancel, Err(DriverError::Refused(_)));
         for h in ["hotend", "bed", "chamber"] {
-            if let Err(DriverError::Disconnected(_)) = driver.set_target(h, 0.0) {
-                reached = false;
+            match driver.set_target(h, 0.0) {
+                Ok(()) => {}
+                Err(DriverError::Disconnected(_)) => lost = true,
+                Err(DriverError::Refused(_)) => refused = true,
             }
         }
-        (cancel, reached)
+        let confirmed = !lost
+            && (!refused
+                || driver.state().is_ok_and(|s| {
+                    matches!(
+                        s.state,
+                        "idle" | "finished" | "failed" | "cancelled" | "emergency"
+                    ) && s.heaters.iter().all(|h| h.target_c <= 0.0)
+                }));
+        (cancel, confirmed)
     }
 
     pub fn discard(&self, native_id: &str) {
@@ -4489,6 +4507,80 @@ mod tests {
             flag,
             asked,
         )
+    }
+
+    /// A printer that refuses every order (a wrong key, a firmware that is down) and says what `seen` holds, or cannot be read.
+    struct Rejecting(Arc<Mutex<Option<(&'static str, f64)>>>);
+
+    impl PrinterDriver for Rejecting {
+        fn state(&self) -> DriverResult<PrinterState> {
+            let (state, target_c) = self
+                .0
+                .lock()
+                .unwrap()
+                .ok_or_else(|| DriverError::Refused("forbidden".into()))?;
+            Ok(PrinterState {
+                state,
+                raw: state.into(),
+                heaters: vec![Heater {
+                    name: "hotend",
+                    current_c: 20.0,
+                    target_c,
+                    power_pct: 0.0,
+                }],
+                job: PrinterJob::default(),
+                t_s: 0.0,
+            })
+        }
+        fn start_print(&self, _: &str, _: &str) -> DriverResult<()> {
+            Ok(())
+        }
+        fn pause(&self) -> DriverResult<()> {
+            Ok(())
+        }
+        fn resume(&self) -> DriverResult<()> {
+            Ok(())
+        }
+        fn cancel(&self) -> DriverResult<()> {
+            Err(DriverError::Refused("forbidden".into()))
+        }
+        fn set_target(&self, _: &str, _: f64) -> DriverResult<()> {
+            Err(DriverError::Refused("forbidden".into()))
+        }
+        fn emergency_stop(&self) -> DriverResult<()> {
+            Ok(())
+        }
+        fn gcode(&self, _: &str) -> DriverResult<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_refused_stop_is_confirmed_only_by_what_the_printer_then_shows() {
+        let seen = Arc::new(Mutex::new(Some(("idle", 0.0))));
+        let for_driver = seen.clone();
+        let e = Printer3dEngine::with_factory(Box::new(move |_| {
+            Ok(Arc::new(Rejecting(for_driver.clone())) as Arc<dyn PrinterDriver>)
+        }));
+        let cfg = PrinterConfig::default();
+        let p = e.prepare("p1", &cfg, &print(PART)).unwrap();
+        e.start("p1", &cfg, &p.native_id).unwrap();
+        // it cannot be read, it still prints, or it is still heating: the job is not told to be stopped
+        for now in [None, Some(("printing", 0.0)), Some(("idle", 210.0))] {
+            *seen.lock().unwrap() = now;
+            assert!(e.stop("p1", &cfg, &p.native_id).is_err(), "{now:?}");
+            assert_eq!(
+                e.status("p1", &cfg, &p.native_id).unwrap().state,
+                WorkState::Stopping,
+                "{now:?}"
+            );
+            assert!(e.busy("p1"), "{now:?}");
+        }
+        // nothing is printing and nothing is heating: the refusal had nothing left to stop
+        *seen.lock().unwrap() = Some(("idle", 0.0));
+        let st = e.status("p1", &cfg, &p.native_id).unwrap();
+        assert_eq!(st.state, WorkState::Cancelled, "{}", st.message);
+        assert!(!e.busy("p1"));
     }
 
     #[test]

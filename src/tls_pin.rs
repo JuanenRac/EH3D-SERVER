@@ -17,10 +17,10 @@
 //! printer says and pin it; the server never pins it by itself. The connection is a plain blocking socket with time limits.
 
 use std::fmt;
-use std::io;
+use std::io::{self, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{verify_tls12_signature, verify_tls13_signature, WebPkiSupportedAlgorithms};
@@ -110,6 +110,33 @@ impl ServerCertVerifier for PinVerifier {
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
         self.algorithms.supported_schemes()
+    }
+}
+
+/// A socket whose reads all end by `until`: a time limit of the socket is for each read, so one byte now and then would hold a packet for ever.
+pub(crate) struct Bounded<'a> {
+    pub sock: &'a mut TcpStream,
+    pub until: Instant,
+}
+
+impl Read for Bounded<'_> {
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        let left = self.until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        self.sock.set_read_timeout(Some(left))?;
+        self.sock.read(into)
+    }
+}
+
+impl Write for Bounded<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.sock.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.sock.flush()
     }
 }
 
@@ -203,8 +230,14 @@ fn connect_with(
     let _ = socket.set_read_timeout(Some(timeout));
     let _ = socket.set_write_timeout(Some(timeout));
     let _ = socket.set_nodelay(true);
+    // the whole handshake has one limit of time
+    let until = Instant::now() + timeout;
     while connection.is_handshaking() {
-        if let Err(e) = connection.complete_io(&mut socket) {
+        let mut bounded = Bounded {
+            sock: &mut socket,
+            until,
+        };
+        if let Err(e) = connection.complete_io(&mut bounded) {
             // a certificate that was shown and is not the pinned one is a refusal of trust and not of the network
             let seen = shown.locked().clone();
             if let Some(seen) = seen.filter(|_| !unchecked) {
@@ -225,6 +258,7 @@ fn connect_with(
     if !unchecked {
         trust_check(pinned.as_deref(), &fingerprint).map_err(PinError::Untrusted)?;
     }
+    let _ = socket.set_read_timeout(Some(timeout));
     Ok(PinnedStream {
         stream: StreamOwned::new(connection, socket),
         fingerprint,

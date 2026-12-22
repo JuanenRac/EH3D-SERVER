@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **A stop that a printer refuses is not told as done (safety; tested with a model of a printer that refuses, nothing was tried on a printer):** a wrong key, an error of the host or a firmware that is down made the cancel and the targets of 0 fail, and the job still passed to `cancelled` and freed the machine while the printer could go on printing and hot. A refused stop is now confirmed only when the printer then shows no print and no target; otherwise the job stays `stopping`, the request answers an error and the stop is asked again at every look. **Clients:** a stop can now leave a job `stopping` after a refusal.
+
+- **A packet of a Bambu printer has a limit of time as a whole (safety; tested against a broker of the tests, never a real printer):** the limit was for each read, so whoever answered one byte every few seconds held the reader for hours. The handshake and every packet now end within the time limit of the link.
+
 - **The documentation says who sees the folder of project files (documentation):** the files of `project_folder` have no owner and no sharing, so every reader of projects sees all of them.
 
 - **A file can no longer be planted in the project of somebody else (safety; tested through the router):** an upload could say it was made for any project, and everybody who saw that project then saw the file. The project is kept in the description only when the person may write to it.
