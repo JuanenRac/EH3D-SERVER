@@ -22,7 +22,7 @@ use serde_json::Value;
 use crate::bambu::{BambuCommand, BambuReport};
 use crate::printer_lan::{BambuLink, LinkError};
 use crate::sync::Locked;
-use crate::tls_pin::{self, PinError, PinnedStream};
+use crate::tls_pin::{self, Bounded, PinError, PinnedStream};
 
 /// The most bytes a packet of the printer may have.
 const MAX_PACKET: usize = 4 * 1024 * 1024;
@@ -152,6 +152,26 @@ pub fn read_packet<R: Read>(from: &mut R) -> Result<Packet, MqttError> {
         flags: first[0] & 0x0F,
         body,
     })
+}
+
+/// Reads one packet from a printer: `first` is the wait for it to start and `rest` the whole time it may then take to end, however it trickles in.
+pub(crate) fn read_packet_within(
+    line: &mut PinnedStream,
+    first: Duration,
+    rest: Duration,
+) -> Result<Packet, MqttError> {
+    let PinnedStream { stream, .. } = line;
+    let mut sock = Bounded {
+        sock: &mut stream.sock,
+        until: Instant::now() + first,
+    };
+    let mut byte = [0u8; 1];
+    rustls::Stream::new(&mut stream.conn, &mut sock)
+        .read_exact(&mut byte)
+        .map_err(|e| io_error(&e))?;
+    sock.until = Instant::now() + rest;
+    let tls = rustls::Stream::new(&mut stream.conn, &mut sock);
+    read_packet(&mut (&byte[..]).chain(tls))
 }
 
 /// A message the broker gave: its topic, its text and, when the broker wants it acknowledged, the number to acknowledge.
@@ -322,10 +342,6 @@ impl Session {
             .map_err(|e| io_error(&e))?;
         self.stream.stream.flush().map_err(|e| io_error(&e))
     }
-
-    fn wait(&mut self, limit: Duration) {
-        let _ = self.stream.stream.sock.set_read_timeout(Some(limit));
-    }
 }
 
 /// The link to a Bambu Lab printer on the LAN.
@@ -391,7 +407,8 @@ impl BambuTlsLink {
         session
             .send(&connect_packet(&client, "bblp", &self.access_code, 60))
             .map_err(down)?;
-        let reply = read_packet(&mut session.stream.stream).map_err(down)?;
+        let reply =
+            read_packet_within(&mut session.stream, self.timeout, self.timeout).map_err(down)?;
         if reply.kind != 2 || reply.body.len() != 2 {
             return Err(LinkError::Down(
                 "the printer did not answer the connection like a broker".into(),
@@ -405,8 +422,13 @@ impl BambuTlsLink {
         session
             .send(&subscribe_packet(1, &self.report_topic()))
             .map_err(down)?;
+        let deadline = Instant::now() + self.timeout;
         loop {
-            let p = read_packet(&mut session.stream.stream).map_err(down)?;
+            if Instant::now() > deadline {
+                return Err(down(MqttError::Timeout));
+            }
+            let p = read_packet_within(&mut session.stream, self.timeout, self.timeout)
+                .map_err(down)?;
             if p.kind == 9 {
                 if p.body.last().is_none_or(|rc| *rc == 0x80) {
                     return Err(LinkError::Refused(
@@ -443,11 +465,11 @@ impl BambuTlsLink {
     /// Takes in what the printer has sent, up to `limit` of waiting for the first packet; gives whether a report came.
     fn take_in(&self, session: &mut Session, limit: Duration) -> Result<bool, MqttError> {
         let mut got = false;
-        session.wait(limit);
+        let mut wait = limit;
         // a printer that never stops talking must not keep the question from ending
         let deadline = Instant::now() + self.timeout;
         while Instant::now() <= deadline {
-            match read_packet(&mut session.stream.stream) {
+            match read_packet_within(&mut session.stream, wait, self.timeout) {
                 Ok(p) if p.kind == 3 => {
                     let m = parse_publish(&p)?;
                     if let Some(id) = m.ack {
@@ -467,7 +489,7 @@ impl BambuTlsLink {
                 Err(e) => return Err(e),
             }
             // after the first packet only what is already waiting is taken
-            session.wait(Duration::from_millis(30));
+            wait = Duration::from_millis(30);
         }
         Ok(got)
     }

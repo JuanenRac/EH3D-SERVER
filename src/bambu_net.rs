@@ -22,7 +22,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -30,8 +30,8 @@ use std::time::{Duration, Instant};
 
 use crate::bambu::TrustError;
 use crate::bambu_mqtt::{
-    connect_packet, parse_publish, ping_packet, publish_packet, pushall_document, read_packet,
-    subscribe_packet, MqttError, Packet,
+    connect_packet, parse_publish, ping_packet, publish_packet, pushall_document,
+    read_packet_within, subscribe_packet, MqttError, Packet,
 };
 use crate::bambu_source::{Access, MessageSource, SourceError};
 use crate::sync::Locked;
@@ -174,25 +174,12 @@ impl Session {
 
     /// The next packet, waiting `first` for it to start and `rest` for it to end; `None` when nothing started.
     fn packet(&mut self, first: Duration, rest: Duration) -> Result<Option<Packet>, SourceError> {
-        let _ = self.line.stream.sock.set_read_timeout(Some(first));
-        let mut byte = [0u8; 1];
-        match self.line.stream.read_exact(&mut byte) {
-            Ok(()) => {}
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                ) =>
-            {
-                return Ok(None)
-            }
-            Err(_) => return Err(SourceError::LinkLost),
+        match read_packet_within(&mut self.line, first, rest) {
+            Ok(packet) => Ok(Some(packet)),
+            // nothing started
+            Err(MqttError::Timeout) => Ok(None),
+            Err(_) => Err(SourceError::LinkLost),
         }
-        let _ = self.line.stream.sock.set_read_timeout(Some(rest));
-        let mut whole = (&byte[..]).chain(&mut self.line.stream);
-        read_packet(&mut whole)
-            .map(Some)
-            .map_err(|_: MqttError| SourceError::LinkLost)
     }
 }
 
@@ -359,6 +346,7 @@ impl MessageSource for NetworkSource {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::bambu_mqtt::read_packet;
     use crate::bambu_source::AccessBook;
     use crate::sync::Locked;
     use crate::tls_pin::tests::TestServer;
@@ -424,6 +412,31 @@ pub(crate) mod tests {
             machine: "p1".into(),
         });
         made
+    }
+
+    #[test]
+    fn a_packet_that_trickles_in_does_not_hold_the_reader() {
+        // welcomes, takes the subscription and then gives a packet of 200 bytes, one byte every 100 ms
+        let server = TestServer::start_with(1, |tls| {
+            let Ok(_) = read_packet(tls) else { return };
+            let _ = tls.write_all(&[0x20, 0x02, 0x00, 0x00]);
+            let _ = tls.flush();
+            let Ok(sub) = read_packet(tls) else { return };
+            let _ = tls.write_all(&[0x90, 0x03, sub.body[0], sub.body[1], 0x00]);
+            let _ = tls.write_all(&[0x30, 0xC8, 0x01]);
+            let _ = tls.flush();
+            for _ in 0..200 {
+                std::thread::sleep(Duration::from_millis(100));
+                if tls.write_all(b"x").and_then(|()| tls.flush()).is_err() {
+                    return;
+                }
+            }
+        });
+        let mut slow = target(&server, "test-code", &pin(&server));
+        slow.timeout = Duration::from_secs(1);
+        let began = Instant::now();
+        assert!(NetworkSource::new(slow).next_message().is_err());
+        assert!(began.elapsed() < Duration::from_secs(8));
     }
 
     fn pin(server: &TestServer) -> String {
