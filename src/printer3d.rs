@@ -94,6 +94,9 @@ const AT_TARGET_C: f64 = 2.0;
 const HISTORY: usize = 120;
 /// The polls in a row that get no answer before a job is failed for it.
 const MISSED_POLLS: u32 = 3;
+/// After a start that got no answer, how many times and how far apart the printer is asked whether it took the job after all, before the heaters are switched off.
+const SETTLE_LOOKS: u32 = 3;
+const SETTLE_WAIT: Duration = Duration::from_millis(if cfg!(test) { 5 } else { 1000 });
 
 /// How the printer is reached.
 #[derive(Debug, Clone, PartialEq)]
@@ -1906,7 +1909,7 @@ impl Printer3dEngine {
             .jobs
             .locked()
             .values_mut()
-            .filter(|j| j.machine == machine && j.state.active())
+            .filter(|j| j.machine == machine && (j.state.active() || j.starting))
         {
             j.state = WorkState::Failed;
             j.message = format!("{}: {}", fault.code, fault.detail);
@@ -2365,40 +2368,87 @@ impl Printer3dEngine {
             Ok(())
         };
         if let Err(e) = tell() {
-            Self::cool_after_failed_start(&driver);
+            let unanswered = matches!(e, DriverError::Disconnected(_));
+            let cooled = Self::cool_after_failed_start(&driver, unanswered);
+            // an emergency stop that came meanwhile: it is stopped again, after what was sent
+            if self.latched(machine).is_some() {
+                let _ = driver.emergency_stop();
+            } else if let Some(job) = self.jobs.locked().get_mut(native_id) {
+                job.message = if cooled {
+                    "start_failed: the heaters were switched off; if the printer took the job after all, look at it"
+                } else {
+                    "start_failed: the printer is printing, its heaters were left on: look at it"
+                }
+                .into();
+            }
             return Err(from_driver(e));
         }
+        // the look at the latch and the change of the job are one step under the lock of the jobs: a stop that comes now is seen here, or finds the job running
+        let (why, ended) = {
+            let mut jobs = self.jobs.locked();
+            let why = self.latched(machine);
+            let mut ended = false;
+            if let Some(job) = jobs.get_mut(native_id) {
+                if job.state != WorkState::Queued {
+                    // a stop or a fault ended it while the printer was being told
+                    ended = true;
+                } else if why.is_some() {
+                    job.state = WorkState::Cancelled;
+                    job.message =
+                        "emergency stop: the machine is latched until an administrator releases it"
+                            .into();
+                } else {
+                    job.state = WorkState::Running;
+                    job.started = Some(Instant::now());
+                    job.program = None;
+                    job.message.clear();
+                    if kind == "gcode" {
+                        job.state = WorkState::Done;
+                        job.done = job.total;
+                    }
+                }
+            }
+            (why, ended)
+        };
         // an emergency stop that came while the printer was being told: it is stopped again, after what was sent
-        if let Some(why) = self.latched(machine) {
+        if let Some(why) = why {
             let _ = driver.emergency_stop();
             return Err(latched_error(&why));
         }
-        let mut jobs = self.jobs.locked();
-        if let Some(job) = jobs.get_mut(native_id) {
-            job.state = WorkState::Running;
-            job.started = Some(Instant::now());
-            job.program = None;
-            if kind == "gcode" {
-                job.state = WorkState::Done;
-                job.done = job.total;
-            }
+        if ended {
+            // ended, and the latch already released: what was sent after the stop is cancelled
+            let _ = Self::stop_printer(&driver);
+            return Err(PluginError::NotInState);
         }
         Ok(())
     }
 
     /// A start that failed half way leaves no heater on with no job: unless the printer is printing (another one started it, or ours did after all), they go off.
-    fn cool_after_failed_start(driver: &Arc<dyn PrinterDriver>) {
-        let printing = driver.state().is_ok_and(|s| {
-            matches!(
-                s.state,
-                "printing" | "paused" | "preparing" | "pausing" | "finishing"
-            )
-        });
-        if !printing {
+    /// A start that got no answer may still be taken by the printer, which says it is idle for a moment: it is looked at a few times before. Gives whether the
+    /// heaters were switched off.
+    fn cool_after_failed_start(driver: &Arc<dyn PrinterDriver>, unanswered: bool) -> bool {
+        let printing = || {
+            driver.state().is_ok_and(|s| {
+                matches!(
+                    s.state,
+                    "printing" | "paused" | "preparing" | "pausing" | "finishing"
+                )
+            })
+        };
+        let mut running = printing();
+        for _ in 0..if unanswered { SETTLE_LOOKS } else { 0 } {
+            if running {
+                break;
+            }
+            std::thread::sleep(SETTLE_WAIT);
+            running = printing();
+        }
+        if !running {
             for h in ["hotend", "bed", "chamber"] {
                 let _ = driver.set_target(h, 0.0);
             }
         }
+        !running
     }
 
     pub fn pause(&self, machine: &str, cfg: &PrinterConfig, native_id: &str) -> PluginResult<()> {
@@ -2684,7 +2734,7 @@ impl Printer3dEngine {
             .jobs
             .locked()
             .values_mut()
-            .filter(|j| j.machine == machine && j.state.active())
+            .filter(|j| j.machine == machine && (j.state.active() || j.starting))
         {
             j.state = WorkState::Cancelled;
             j.message =
@@ -4520,6 +4570,109 @@ mod tests {
         assert_eq!(st.state, WorkState::Cancelled, "{}", st.message);
         assert_eq!(st.message, "stopped");
         assert!(!e.busy("p1"));
+    }
+
+    /// A printer that does something in the middle of being told to start: `stop` runs the emergency stop of the engine, `late` gives no answer and takes the job a moment later.
+    struct MidStart {
+        engine: Arc<std::sync::OnceLock<std::sync::Weak<Printer3dEngine>>>,
+        stop: bool,
+        looks: Mutex<Option<u32>>,
+        cooled: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl PrinterDriver for MidStart {
+        fn state(&self) -> DriverResult<PrinterState> {
+            let mut looks = self.looks.lock().unwrap();
+            let printing = match looks.as_mut() {
+                Some(0) => true,
+                Some(n) => {
+                    *n -= 1;
+                    false
+                }
+                None => false,
+            };
+            Ok(PrinterState {
+                state: if printing { "printing" } else { "idle" },
+                raw: "mid".into(),
+                heaters: vec![],
+                job: PrinterJob::default(),
+                t_s: 0.0,
+            })
+        }
+        fn start_print(&self, _: &str, _: &str) -> DriverResult<()> {
+            if self.stop {
+                let engine = self
+                    .engine
+                    .get()
+                    .and_then(std::sync::Weak::upgrade)
+                    .unwrap();
+                engine
+                    .emergency_stop("p1", &PrinterConfig::default())
+                    .unwrap();
+                return Ok(());
+            }
+            *self.looks.lock().unwrap() = Some(2);
+            Err(DriverError::Disconnected("no answer in time".into()))
+        }
+        fn pause(&self) -> DriverResult<()> {
+            Ok(())
+        }
+        fn resume(&self) -> DriverResult<()> {
+            Ok(())
+        }
+        fn cancel(&self) -> DriverResult<()> {
+            Ok(())
+        }
+        fn set_target(&self, _: &str, _: f64) -> DriverResult<()> {
+            self.cooled
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+        fn emergency_stop(&self) -> DriverResult<()> {
+            Ok(())
+        }
+        fn gcode(&self, _: &str) -> DriverResult<()> {
+            Ok(())
+        }
+    }
+
+    fn mid_start(stop: bool) -> (Arc<Printer3dEngine>, Arc<std::sync::atomic::AtomicUsize>) {
+        let slot = Arc::new(std::sync::OnceLock::new());
+        let cooled = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (s, c) = (slot.clone(), cooled.clone());
+        let engine = Arc::new(Printer3dEngine::with_factory(Box::new(move |_| {
+            Ok(Arc::new(MidStart {
+                engine: s.clone(),
+                stop,
+                looks: Mutex::new(None),
+                cooled: c.clone(),
+            }) as Arc<dyn PrinterDriver>)
+        })));
+        let _ = slot.set(Arc::downgrade(&engine));
+        (engine, cooled)
+    }
+
+    #[test]
+    fn an_emergency_stop_while_a_job_starts_cancels_it() {
+        let (e, _) = mid_start(true);
+        let cfg = PrinterConfig::default();
+        let p = e.prepare("p1", &cfg, &print(PART)).unwrap();
+        let refused = e.start("p1", &cfg, &p.native_id).unwrap_err();
+        assert_eq!(refused.code(), "printer_latched");
+        let st = e.status("p1", &cfg, &p.native_id).unwrap();
+        assert_eq!(st.state, WorkState::Cancelled, "{}", st.message);
+        assert!(!e.busy("p1"));
+    }
+
+    #[test]
+    fn a_start_with_no_answer_that_the_printer_takes_late_keeps_its_heaters() {
+        let (e, cooled) = mid_start(false);
+        let cfg = PrinterConfig::default();
+        let p = e.prepare("p1", &cfg, &print(PART)).unwrap();
+        assert!(e.start("p1", &cfg, &p.native_id).is_err());
+        assert_eq!(cooled.load(std::sync::atomic::Ordering::SeqCst), 0);
+        let st = e.status("p1", &cfg, &p.native_id).unwrap();
+        assert!(st.message.contains("left on"), "{}", st.message);
     }
 
     /// A printer that counts the lines of G-code it is given, slowly, so that requests at once can meet.
