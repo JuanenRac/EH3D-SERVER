@@ -158,7 +158,7 @@ pub struct Ran {
 }
 
 /// Reads a pipe to its end, keeping the first `max` bytes and dropping the rest (the program is never blocked on a full pipe). Whether something was dropped.
-fn drain<R: Read + Send + 'static>(
+pub(crate) fn drain<R: Read + Send + 'static>(
     pipe: Option<R>,
     max: usize,
 ) -> std::thread::JoinHandle<(Vec<u8>, bool)> {

@@ -223,6 +223,7 @@ A node is `id`, `kind`, `name`, `address`, `token` (`********` or empty; the tok
 | `PUT /printers/:id` | admin | change what the server keeps of it |
 | `DELETE /printers/:id` | admin | remove it from the list |
 | `GET /printers/:id/access?lang=` | viewer | the contract `eh3d.printers.access/1`: the state, the progress and each alert in plain words in one of the eight languages (`en`, `es`, `de`, `fr`, `it`, `ja`, `zh`, `pt-PT`; English when left out; another tag is `400 bad_request`) |
+| `GET /printers/:id/access/voice?lang=` | viewer | the `speak` text of the route above read aloud by the voice program of the server (`voice_program`), as `audio/wav`; `204` while nothing urgent needs saying; `409 voice_off` while the switch `voice_engine` is off (the default) or no program is set; `502 voice_failed` when the program fails. `GET /printers/:id/access` says in `voice.offered` whether it is on. |
 | `GET /printers/:id/history?limit=` | viewer | the contract `eh3d.printers.history/1`: when each print of a printer of the list started, paused, went on and how it ended, the newest first (1 to 200, 50 when left out) |
 
 **In plain words, for people who need it clear.** `GET /printers/:id/access` says in one sentence what the printer is doing (state, percent, time left) and explains each alert in a few general words: for the health codes of a Bambu printer (HMS) the part of the printer the code names and how serious it is, never a cause, always sending the person to the screen of the printer for the exact message. It gives `urgency` (`none`, `info`, `attention`, `urgent`), a `sound` a client may play (`none`, `soft`, `alarm`), a `speak` text for a voice (empty while nothing needs attention) and a `large_text` hint (true while something is urgent); the server plays and speaks nothing, the clients decide. What is not current (a printer that has not answered in time, or one that is not being read) is never described as current, and has no alerts. The texts have not been reviewed by a native speaker (`translations_reviewed` is `false`), and the numbers of the parts of the printer come from public descriptions of the codes and were not checked on a printer.
@@ -588,6 +589,8 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `upload_conflict` | 409 | A part carries other bytes than the ones already received at the same place. |
 | `upload_incomplete` | 409 | Parts are still missing: the upload cannot be completed. |
 | `user_exists` | 409 | A user with this name already exists. |
+| `voice_failed` | 502 | The voice program of the server did not start, took longer than voice_timeout_s, failed or did not write a WAV file. |
+| `voice_off` | 409 | The server has no voice: the switch voice_engine is off or voice_program is not set. |
 | `weak_confirm_required` | 409 | The new value of the switch of security is looser than recommended: send confirm_weak: true to apply it. |
 | `weak_password` | 422 | The password is not from 8 to 128 characters. |
 | `wrong_machine` | 422 | The job is of a kind the machine does not take. |

@@ -37,6 +37,15 @@ update_upload_max_mb = 64
 app_update_offer = false
 # The folder where the update helper leaves that app; the server only reads it. It must be the one of the helper.
 app_update_dir = /opt/eh3d-android
+# ---- the voice of the notices of a printer (GET /api/v1/printers/{id}/access/voice)
+# Whether the server turns the urgent notice of a printer into speech with the program below. Off by default; a switch of the security page.
+voice_engine = false
+# The full path of a program that reads the text on its standard input and writes a WAV to its standard output (never looked up in the search path). Empty: no voice.
+voice_program =
+# Its arguments, separated by spaces, no shell; {lang} is the language of the notice in lower case (en, es, de, fr, it, ja, zh, pt-pt).
+voice_args =
+# The program is stopped after this many seconds (1 to 60).
+voice_timeout_s = 15
 # Whether the logins survive the restart of an update of the server. Off by default: the restart logs everybody out (unless persist_sessions is on; persist_sessions is also a switch of the security page of Studio that takes effect at once). On, the server keeps the SHA-256
 # of each login (never the token) in the data folder when an update of the server is asked for, and takes them up again only if it starts within update_keep_logins_s seconds. A switch of the security page of Studio.
 update_keep_logins = false

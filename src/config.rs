@@ -28,6 +28,15 @@ pub struct ServerConfig {
     pub update_allow_upload: bool,
     /// The most megabytes of the package of an uploaded release (1 to 256).
     pub update_upload_max_mb: u64,
+    /// Whether the server speaks the urgent notices of a printer with a voice engine of this computer (`GET /api/v1/printers/{id}/access/voice`). Off by default. A switch
+    /// of the security page that takes effect at once; it needs `voice_program` as well.
+    pub voice_engine: bool,
+    /// The explicit path of the program that turns a text into speech (a WAV on its standard output, the text on its standard input). Empty: no voice. Never looked up in the search path.
+    pub voice_program: Option<PathBuf>,
+    /// The arguments of `voice_program`, separated by spaces; `{lang}` is replaced by the language of the notice in lower case (`en`, `pt-pt`). No shell reads them.
+    pub voice_args: String,
+    /// The longest a run of the voice program may take, in seconds (1 to 60); past it the program is stopped.
+    pub voice_timeout_s: u64,
     /// Whether the server offers the Android app that an administrator installed from an upload to the phones that are signed in. Off by default. A switch of the
     /// security page that takes effect at once. The phone installs nothing unless its user accepts.
     pub app_update_offer: bool,
@@ -376,6 +385,10 @@ impl Default for ServerConfig {
             update_allow_unsigned: false,
             update_allow_upload: false,
             update_upload_max_mb: 64,
+            voice_engine: false,
+            voice_program: None,
+            voice_args: String::new(),
+            voice_timeout_s: 15,
             app_update_offer: false,
             app_update_dir: PathBuf::from("/opt/eh3d-android"),
             update_keep_logins: false,
@@ -879,6 +892,29 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
             "update_keep_logins_s" => {
                 c.update_keep_logins_s = number(&key, value, 30, 900).map_err(at)?
             }
+            "voice_engine" => c.voice_engine = flag(&key, value).map_err(at)?,
+            "voice_program" => {
+                c.voice_program = if value.is_empty() {
+                    None
+                } else {
+                    let path = PathBuf::from(value);
+                    if !path.is_absolute() {
+                        return Err(at(
+                            "voice_program must be the full path of the program (it is never looked up in the search path)".into(),
+                        ));
+                    }
+                    Some(path)
+                }
+            }
+            "voice_args" => {
+                if value.chars().count() > 200 || value.chars().any(char::is_control) {
+                    return Err(at(
+                        "voice_args is up to 200 characters with no control characters".into(),
+                    ));
+                }
+                c.voice_args = value.to_string()
+            }
+            "voice_timeout_s" => c.voice_timeout_s = number(&key, value, 1, 60).map_err(at)?,
             "design_run" => c.design_run = flag(&key, value).map_err(at)?,
             "design_program" => {
                 c.design_program = if value.is_empty() {
@@ -1585,6 +1621,28 @@ audit_denials = no
 "
         )
         .is_err());
+    }
+
+    #[test]
+    fn the_settings_of_the_voice_are_off_and_checked() {
+        let c = parse("").unwrap();
+        assert!(!c.voice_engine && c.voice_program.is_none() && c.voice_args.is_empty());
+        assert_eq!(c.voice_timeout_s, 15);
+        let program = std::env::temp_dir().join("speak");
+        let set = parse(&format!(
+            "voice_engine = on\nvoice_program = {}\nvoice_args = -v {{lang}} --stdout\nvoice_timeout_s = 30\n",
+            program.display()
+        ))
+        .unwrap();
+        assert!(set.voice_engine);
+        assert_eq!(set.voice_program, Some(program));
+        assert_eq!(set.voice_args, "-v {lang} --stdout");
+        assert_eq!(set.voice_timeout_s, 30);
+        // a bare name would be looked up in the search path of the system: refused
+        assert!(parse("voice_program = espeak-ng").is_err());
+        assert!(parse("voice_timeout_s = 0").is_err());
+        assert!(parse("voice_timeout_s = 61").is_err());
+        assert!(parse(&format!("voice_args = {}", "a".repeat(201))).is_err());
     }
 
     #[test]

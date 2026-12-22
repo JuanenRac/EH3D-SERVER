@@ -187,6 +187,10 @@ Seven keys are new in the contract: the switches `bambu_write_enabled`, `bambu_w
 
 `capabilities.writes` of the plugin is now `limited` (with `writes_default: off`) and `read_only` is `false`; `writes` and `read_only` of a machine say what is open at that moment. This replaces what the section on the reading of Bambu printers says about controls.
 
+## The voice of the notices of a printer
+
+Four keys are new in the contract (the switch `voice_engine`, `write.via = "policy"`, off by default and looser when on, and `voice_program`, `voice_args` and `voice_timeout_s`, `write.via = "file"`, all in the group `printer_status`: a client shows them and says where they are set) and two codes in `docs/error-codes.json` (`voice_off`, `voice_failed`; each needs its sentence in the eight languages). `GET /printers/{id}/access` carries `voice.offered`; a client that wants the server's voice asks `GET /printers/{id}/access/voice?lang=` only while it is true, plays the `audio/wav` it gets (`204` means nothing to say) and falls back on the sound and the text when it gets `409` or `502`. A client never turns the switch on without the confirmation of a looser value and never sets the program, its arguments or its time limit.
+
 ## Tabs, perforation and the adjustment of a laser job that runs
 
 Four keys are new in the contract (`laser_vector_bridges`, `laser_live_adjust`, `laser_live_adjust_power_max_pct` and `laser_live_adjust_speed_min_pct`, all with `write.via = "file"`, in the group `machines`, so a client shows them and says where they are set) and two codes in `docs/error-codes.json`: `laser_adjust_off` (409) and `laser_adjust_limit` (422), which each client gives their sentence in the eight languages. A client copies the new `docs/settings-contract.json` and `docs/error-codes.json` (`tools/sync_settings_contract.py --write` and `tools/sync_api_examples.py` of the client) and regenerates its client of `docs/openapi.json`. Then:

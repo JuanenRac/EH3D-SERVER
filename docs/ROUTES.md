@@ -109,6 +109,7 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/printers/:id` | PUT | admin + `machines:manage` | Change a printer of the list |
 | `/api/v1/printers/:id` | DELETE | admin + `machines:manage` | Remove a printer from the list |
 | `/api/v1/printers/:id/access` | GET | viewer + `machines:view` | Read the state of a printer in plain words |
+| `/api/v1/printers/:id/access/voice` | GET | viewer + `machines:view` | Hear the notice of a printer |
 | `/api/v1/printers/:id/history` | GET | viewer + `machines:view` | Read how the prints of a printer went |
 | `/api/v1/projects` | GET | viewer + `projects:read` | List the projects the caller sees |
 | `/api/v1/projects` | POST | operator + `projects:write` | Make a project |

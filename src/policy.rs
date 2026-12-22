@@ -35,6 +35,8 @@ pub struct Hot {
     pub update_allow_upload: bool,
     /// Whether the installed Android app is offered to the phones that are signed in.
     pub app_update_offer: bool,
+    /// Whether the server speaks the urgent notices of a printer with the voice program of this computer (needs `voice_program`).
+    pub voice_engine: bool,
     pub update_keep_logins: bool,
     /// Whether the server announces itself on the local network (mDNS). Read each half second by the announcer.
     pub mdns_announce: bool,
@@ -82,6 +84,7 @@ pub const KEYS: &[&str] = &[
     "update_allow_unsigned",
     "update_allow_upload",
     "app_update_offer",
+    "voice_engine",
     "update_keep_logins",
     "mdns_announce",
     "compat_api",
@@ -150,6 +153,7 @@ impl Hot {
             update_allow_unsigned: c.update_allow_unsigned,
             update_allow_upload: c.update_allow_upload,
             app_update_offer: c.app_update_offer,
+            voice_engine: c.voice_engine,
             update_keep_logins: c.update_keep_logins,
             mdns_announce: c.mdns_announce,
             compat_api: c.compat_api,
@@ -187,6 +191,7 @@ impl Hot {
             "update_allow_unsigned" => json!(self.update_allow_unsigned),
             "update_allow_upload" => json!(self.update_allow_upload),
             "app_update_offer" => json!(self.app_update_offer),
+            "voice_engine" => json!(self.voice_engine),
             "update_keep_logins" => json!(self.update_keep_logins),
             "mdns_announce" => json!(self.mdns_announce),
             "compat_api" => json!(self.compat_api),
@@ -225,6 +230,7 @@ impl Hot {
             "update_allow_unsigned" => !self.update_allow_unsigned,
             "update_allow_upload" => !self.update_allow_upload,
             "app_update_offer" => !self.app_update_offer,
+            "voice_engine" => !self.voice_engine,
             "update_keep_logins" => !self.update_keep_logins,
             "mdns_announce" => !self.mdns_announce,
             "compat_api" => !self.compat_api,
@@ -263,6 +269,7 @@ impl Hot {
             "update_allow_unsigned" => self.update_allow_unsigned = flag(value, key)?,
             "update_allow_upload" => self.update_allow_upload = flag(value, key)?,
             "app_update_offer" => self.app_update_offer = flag(value, key)?,
+            "voice_engine" => self.voice_engine = flag(value, key)?,
             "update_keep_logins" => self.update_keep_logins = flag(value, key)?,
             "mdns_announce" => self.mdns_announce = flag(value, key)?,
             "compat_api" => self.compat_api = flag(value, key)?,

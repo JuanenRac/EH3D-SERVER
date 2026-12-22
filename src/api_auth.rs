@@ -490,6 +490,11 @@ async fn policy(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
             h.is_safe("app_update_offer"),
         ),
         switch(
+            "voice_engine",
+            json!(h.voice_engine),
+            h.is_safe("voice_engine"),
+        ),
+        switch(
             "update_keep_logins",
             json!(h.update_keep_logins),
             h.is_safe("update_keep_logins"),

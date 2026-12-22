@@ -4892,6 +4892,117 @@ paths:
               example:
                 error: printers_off
                 detail: ""
+  "/printers/{id}/access/voice":
+    get:
+      operationId: get_printers_id_access_voice
+      tags:
+        - printers
+      summary: Hear the notice of a printer
+      description: "The `speak` text of `GET /printers/{id}/access`, read aloud by the voice program of the server (`voice_program`) and given as a WAV; `204` with no body while nothing urgent needs saying. Off until the switch `voice_engine` of the security page is on and a program is set (`409 voice_off`); the server speaks nothing by itself. A client may also use the sound and the text, or its own voice. Role viewer or higher. Scope `machines:view` if the token is limited by scopes."
+      x-role: viewer
+      x-scope: "machines:view"
+      x-error-codes:
+        - bad_request
+        - forbidden_scope
+        - printers_off
+        - queue_full
+        - unauthorized
+        - unknown_printer
+        - voice_failed
+        - voice_off
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says)."
+          schema:
+            type: string
+        - name: lang
+          in: query
+          required: false
+          description: "One of `en`, `es`, `de`, `fr`, `it`, `ja`, `zh`, `pt-PT` (English when left out)."
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Done.
+          content:
+            audio/wav:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: "Refused with `bad_request`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bad_request
+                detail: ""
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `forbidden_scope`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: forbidden_scope
+                detail: ""
+        "404":
+          description: "Refused with `unknown_printer`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unknown_printer
+                detail: ""
+        "409":
+          description: "Refused with `voice_off`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: voice_off
+                detail: ""
+        "429":
+          description: "Refused with `queue_full`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: queue_full
+                detail: ""
+        "501":
+          description: "Refused with `printers_off`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: printers_off
+                detail: ""
+        "502":
+          description: "Refused with `voice_failed`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: voice_failed
+                detail: ""
   "/printers/{id}/history":
     get:
       operationId: get_printers_id_history
@@ -16726,6 +16837,15 @@ components:
         large_text:
           type: boolean
           description: A hint to show the text large.
+        voice:
+          type: object
+          properties:
+            offered:
+              type: boolean
+              description: "True while the switch `voice_engine` is on and `voice_program` is set: `GET /printers/{id}/access/voice` then gives `speak` as speech."
+          required:
+            - offered
+          additionalProperties: false
         alerts:
           type: array
           items:

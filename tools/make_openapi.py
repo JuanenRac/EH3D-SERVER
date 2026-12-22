@@ -530,6 +530,7 @@ SCHEMAS.update({
         "urgency": {"type": "string", "enum": ["none", "info", "attention", "urgent"]},
         "sound": {"type": "string", "enum": ["none", "soft", "alarm"], "description": "The sound a client may play. The server plays nothing."},
         "speak": s("What a voice may read; empty while nothing needs attention."), "large_text": {"type": "boolean", "description": "A hint to show the text large."},
+        "voice": obj({"offered": {"type": "boolean", "description": "True while the switch `voice_engine` is on and `voice_program` is set: `GET /printers/{id}/access/voice` then gives `speak` as speech."}}, ["offered"]),
         "alerts": arr(obj({
             "source": S, "code": S, "severity": {"type": "string", "enum": ["error", "warning", "info"]},
             "urgency": {"type": "string", "enum": ["none", "info", "attention", "urgent"]}, "sound": {"type": "string", "enum": ["none", "soft", "alarm"]},
@@ -548,6 +549,9 @@ SCHEMAS.update({
 op("GET", "/printers/{id}/access", "printers", "viewer", "Read the state of a printer in plain words", scope="machines:view", ok=(200, "PrinterAccess", "application/json"),
    errors=PRINTERS_OFF + ["bad_request", "unknown_printer"], query=[q("lang", S, "One of `en`, `es`, `de`, `fr`, `it`, `ja`, `zh`, `pt-PT` (English when left out).")],
    desc="The state, the progress and each alert in plain words, how urgent it is, and the sound and the voice a client may use. Nothing is asked of the printer.")
+op("GET", "/printers/{id}/access/voice", "printers", "viewer", "Hear the notice of a printer", scope="machines:view", ok=(200, {"type": "string", "format": "binary"}, "audio/wav"),
+   errors=PRINTERS_OFF + ["bad_request", "unknown_printer", "voice_off", "voice_failed", "queue_full"], query=[q("lang", S, "One of `en`, `es`, `de`, `fr`, `it`, `ja`, `zh`, `pt-PT` (English when left out).")],
+   desc="The `speak` text of `GET /printers/{id}/access`, read aloud by the voice program of the server (`voice_program`) and given as a WAV; `204` with no body while nothing urgent needs saying. Off until the switch `voice_engine` of the security page is on and a program is set (`409 voice_off`); the server speaks nothing by itself. A client may also use the sound and the text, or its own voice.")
 op("GET", "/printers/{id}/history", "printers", "viewer", "Read how the prints of a printer went", scope="machines:view", ok=(200, "PrinterHistory", "application/json"),
    errors=PRINTERS_OFF + ["unknown_printer"], query=[q("limit", I, "1 to 200; 50 when left out.")],
    desc="When each print started, paused, went on and how it ended, the newest first, written by the server from what the printer said. Only the printers of the list have one.")

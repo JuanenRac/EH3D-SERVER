@@ -995,6 +995,16 @@
     "status": 409
   },
   {
+    "code": "voice_failed",
+    "description": "The voice program of the server did not start, took longer than voice_timeout_s, failed or did not write a WAV file.",
+    "status": 502
+  },
+  {
+    "code": "voice_off",
+    "description": "The server has no voice: the switch voice_engine is off or voice_program is not set.",
+    "status": 409
+  },
+  {
     "code": "weak_confirm_required",
     "description": "The new value of the switch of security is looser than recommended: send confirm_weak: true to apply it.",
     "status": 409

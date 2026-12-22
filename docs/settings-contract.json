@@ -4525,6 +4525,208 @@
       }
     },
     {
+      "key": "voice_engine",
+      "group": "printer_status",
+      "type": "boolean",
+      "default": false,
+      "apply": "now",
+      "write": {
+        "via": "policy",
+        "method": "PUT",
+        "path": "/api/v1/auth/policy",
+        "body": {
+          "key": "voice_engine",
+          "value": "<value>",
+          "confirm_weak": "<true when the new value is looser than recommended>"
+        }
+      },
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": true,
+      "secret": false,
+      "risk": "exposure",
+      "label": {
+        "en": "Speak the notices of a printer",
+        "es": "Decir en voz alta los avisos de una impresora",
+        "de": "Meldungen eines Druckers vorlesen",
+        "fr": "Dire à voix haute les avis d'une imprimante",
+        "it": "Leggere ad alta voce gli avvisi di una stampante",
+        "ja": "プリンターの通知を音声で読み上げる",
+        "zh": "语音播报打印机通知",
+        "pt": "Dizer em voz alta os avisos de uma impressora"
+      },
+      "help": {
+        "en": "The server reads the urgent notice of a printer aloud with the voice program of this computer (voice_program) and gives it as a WAV; off: the route answers 409 and only the sound and the text are given.",
+        "es": "El servidor lee en voz alta el aviso urgente de una impresora con el programa de voz de este equipo (voice_program) y lo entrega como WAV; apagado: la ruta responde 409 y solo se dan el sonido y el texto.",
+        "de": "Der Server liest die dringende Meldung eines Druckers mit dem Sprachprogramm dieses Rechners (voice_program) vor und liefert sie als WAV; aus: die Route antwortet mit 409 und es gibt nur Ton und Text.",
+        "fr": "Le serveur lit à voix haute l'avis urgent d'une imprimante avec le programme de voix de cet ordinateur (voice_program) et le fournit en WAV ; désactivé : la route répond 409 et seuls le son et le texte sont donnés.",
+        "it": "Il server legge ad alta voce l'avviso urgente di una stampante con il programma vocale di questo computer (voice_program) e lo fornisce come WAV; spento: la route risponde 409 e si danno solo suono e testo.",
+        "ja": "サーバーがこのコンピューターの音声プログラム (voice_program) でプリンターの緊急通知を読み上げ、WAV として返します。オフなら、ルートは 409 を返し、音とテキストだけが提供されます。",
+        "zh": "服务器用本机的语音程序 (voice_program) 朗读打印机的紧急通知，并以 WAV 提供；关闭时路由返回 409，只提供提示音和文字。",
+        "pt": "O servidor lê em voz alta o aviso urgente de uma impressora com o programa de voz deste computador (voice_program) e entrega-o como WAV; desligado: a rota responde 409 e só são dados o som e o texto."
+      },
+      "warning": {
+        "en": "Takes effect at once. Turning it on makes the server, or a feature of it, reachable from outside or lets it run a program.",
+        "es": "Se aplica al instante. Activarlo hace accesible el servidor, o una función suya, desde fuera o le permite ejecutar un programa.",
+        "de": "Wirkt sofort. Aktiviert, ist der Server oder eine Funktion von außen erreichbar oder führt ein Programm aus.",
+        "fr": "Prend effet immédiatement. Activé, il rend le serveur, ou une fonction, joignable de l'extérieur ou lui fait exécuter un programme.",
+        "it": "Ha effetto subito. Attivandolo il server, o una sua funzione, diventa raggiungibile dall'esterno o può eseguire un programma.",
+        "ja": "すぐに反映されます。有効にすると、サーバーまたはその機能が外部から到達可能になるか、プログラムを実行します。",
+        "zh": "立即生效。开启后，服务器或其某项功能可从外部访问，或会运行外部程序。",
+        "pt": "Aplica-se de imediato. Ativado, torna o servidor, ou uma função dele, acessível a partir do exterior ou deixa-o executar um programa."
+      }
+    },
+    {
+      "key": "voice_program",
+      "group": "printer_status",
+      "type": "string",
+      "format": "path",
+      "default": "",
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "exposure",
+      "label": {
+        "en": "Voice program path",
+        "es": "Ruta del programa de voz",
+        "de": "Pfad des Sprachprogramms",
+        "fr": "Chemin du programme de voix",
+        "it": "Percorso del programma vocale",
+        "ja": "音声プログラムのパス",
+        "zh": "语音程序路径",
+        "pt": "Caminho do programa de voz"
+      },
+      "help": {
+        "en": "Full path of a program that reads the text on its standard input and writes a WAV to its standard output, never looked up in the search path; empty: no voice.",
+        "es": "Ruta completa de un programa que lee el texto por su entrada estándar y escribe un WAV por su salida estándar, nunca se busca en el PATH; vacío: sin voz.",
+        "de": "Voller Pfad eines Programms, das den Text von der Standardeingabe liest und ein WAV auf die Standardausgabe schreibt, nie im Suchpfad gesucht; leer: keine Stimme.",
+        "fr": "Chemin complet d'un programme qui lit le texte sur son entrée standard et écrit un WAV sur sa sortie standard, jamais cherché dans le PATH ; vide : pas de voix.",
+        "it": "Percorso completo di un programma che legge il testo dal suo input standard e scrive un WAV sul suo output standard, mai cercato nel PATH; vuoto: nessuna voce.",
+        "ja": "標準入力からテキストを読み、標準出力に WAV を書き出すプログラムのフルパス。検索パスでは探しません。空なら音声なし。",
+        "zh": "从标准输入读取文本并向标准输出写入 WAV 的程序的完整路径，从不在搜索路径中查找；留空表示没有语音。",
+        "pt": "Caminho completo de um programa que lê o texto pela sua entrada padrão e escreve um WAV na sua saída padrão, nunca procurado no PATH; vazio: sem voz."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts. Turning it on makes the server, or a feature of it, reachable from outside or lets it run a program.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Activarlo hace accesible el servidor, o una función suya, desde fuera o le permite ejecutar un programa.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Aktiviert, ist der Server oder eine Funktion von außen erreichbar oder führt ein Programm aus.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Activé, il rend le serveur, ou une fonction, joignable de l'extérieur ou lui fait exécuter un programme.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Attivandolo il server, o una sua funzione, diventa raggiungibile dall'esterno o può eseguire un programma.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。有効にすると、サーバーまたはその機能が外部から到達可能になるか、プログラムを実行します。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。开启后，服务器或其某项功能可从外部访问，或会运行外部程序。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Ativado, torna o servidor, ou uma função dele, acessível a partir do exterior ou deixa-o executar um programa."
+      }
+    },
+    {
+      "key": "voice_args",
+      "group": "printer_status",
+      "type": "string",
+      "format": "text",
+      "max_length": 200,
+      "default": "",
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "exposure",
+      "label": {
+        "en": "Voice program arguments",
+        "es": "Argumentos del programa de voz",
+        "de": "Argumente des Sprachprogramms",
+        "fr": "Arguments du programme de voix",
+        "it": "Argomenti del programma vocale",
+        "ja": "音声プログラムの引数",
+        "zh": "语音程序参数",
+        "pt": "Argumentos do programa de voz"
+      },
+      "help": {
+        "en": "Arguments of the voice program, separated by spaces and read by no shell; {lang} is the language of the notice in lower case (en, pt-pt). Up to 200 characters.",
+        "es": "Argumentos del programa de voz, separados por espacios y sin que los lea ningún shell; {lang} es el idioma del aviso en minúsculas (en, pt-pt). Hasta 200 caracteres.",
+        "de": "Argumente des Sprachprogramms, durch Leerzeichen getrennt und von keiner Shell gelesen; {lang} ist die Sprache der Meldung in Kleinbuchstaben (en, pt-pt). Bis zu 200 Zeichen.",
+        "fr": "Arguments du programme de voix, séparés par des espaces et lus par aucun shell ; {lang} est la langue de l'avis en minuscules (en, pt-pt). Jusqu'à 200 caractères.",
+        "it": "Argomenti del programma vocale, separati da spazi e non letti da alcuna shell; {lang} è la lingua dell'avviso in minuscolo (en, pt-pt). Fino a 200 caratteri.",
+        "ja": "音声プログラムの引数。スペース区切りで、シェルは通しません。{lang} は通知の言語を小文字にしたものです (en、pt-pt)。200 文字まで。",
+        "zh": "语音程序的参数，以空格分隔，不经过任何 shell；{lang} 为通知语言的小写形式（en、pt-pt）。最多 200 个字符。",
+        "pt": "Argumentos do programa de voz, separados por espaços e lidos por nenhuma shell; {lang} é o idioma do aviso em minúsculas (en, pt-pt). Até 200 carateres."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts. Turning it on makes the server, or a feature of it, reachable from outside or lets it run a program.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Activarlo hace accesible el servidor, o una función suya, desde fuera o le permite ejecutar un programa.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Aktiviert, ist der Server oder eine Funktion von außen erreichbar oder führt ein Programm aus.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Activé, il rend le serveur, ou une fonction, joignable de l'extérieur ou lui fait exécuter un programme.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Attivandolo il server, o una sua funzione, diventa raggiungibile dall'esterno o può eseguire un programma.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。有効にすると、サーバーまたはその機能が外部から到達可能になるか、プログラムを実行します。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。开启后，服务器或其某项功能可从外部访问，或会运行外部程序。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Ativado, torna o servidor, ou uma função dele, acessível a partir do exterior ou deixa-o executar um programa."
+      }
+    },
+    {
+      "key": "voice_timeout_s",
+      "group": "printer_status",
+      "type": "integer",
+      "min": 1,
+      "max": 60,
+      "default": 15,
+      "unit": "seconds",
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "capacity",
+      "label": {
+        "en": "Voice program time limit",
+        "es": "Tiempo máximo del programa de voz",
+        "de": "Zeitlimit des Sprachprogramms",
+        "fr": "Durée maximale du programme de voix",
+        "it": "Tempo massimo del programma vocale",
+        "ja": "音声プログラムの制限時間",
+        "zh": "语音程序时间上限",
+        "pt": "Tempo máximo do programa de voz"
+      },
+      "help": {
+        "en": "Seconds after which the voice program is stopped (1 to 60).",
+        "es": "Segundos tras los que se detiene el programa de voz (1 a 60).",
+        "de": "Sekunden, nach denen das Sprachprogramm gestoppt wird (1 bis 60).",
+        "fr": "Secondes après lesquelles le programme de voix est arrêté (1 à 60).",
+        "it": "Secondi dopo i quali il programma vocale viene fermato (da 1 a 60).",
+        "ja": "音声プログラムを停止するまでの秒数 (1〜60)。",
+        "zh": "语音程序被停止前的秒数（1 至 60）。",
+        "pt": "Segundos após os quais o programa de voz é parado (1 a 60)."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts. A value too low refuses honest work; one too high spends memory or disk.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Un valor demasiado bajo rechaza trabajo legítimo; uno demasiado alto consume memoria o disco.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Ein zu niedriger Wert weist rechtmäßige Arbeit ab, ein zu hoher verbraucht Speicher oder Platte.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Une valeur trop basse refuse du travail légitime ; trop haute, elle consomme mémoire ou disque.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Un valore troppo basso rifiuta lavoro legittimo; troppo alto consuma memoria o disco.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。低すぎると正当な作業が拒否され、高すぎるとメモリやディスクを消費します。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。过低会拒绝正常工作，过高会占用内存或磁盘。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Um valor demasiado baixo recusa trabalho legítimo; demasiado alto gasta memória ou disco."
+      }
+    },
+    {
       "key": "printers_machines_view",
       "group": "printer_status",
       "type": "boolean",

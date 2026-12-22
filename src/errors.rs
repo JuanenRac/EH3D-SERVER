@@ -211,6 +211,8 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("upload_conflict", 409, "A part carries other bytes than the ones already received at the same place."),
     ("upload_incomplete", 409, "Parts are still missing: the upload cannot be completed."),
     ("user_exists", 409, "A user with this name already exists."),
+    ("voice_failed", 502, "The voice program of the server did not start, took longer than voice_timeout_s, failed or did not write a WAV file."),
+    ("voice_off", 409, "The server has no voice: the switch voice_engine is off or voice_program is not set."),
     ("weak_confirm_required", 409, "The new value of the switch of security is looser than recommended: send confirm_weak: true to apply it."),
     ("weak_password", 422, "The password is not from 8 to 128 characters."),
     ("wrong_machine", 422, "The job is of a kind the machine does not take."),

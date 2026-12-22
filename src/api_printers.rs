@@ -29,6 +29,7 @@ pub fn routes() -> Router<Shared> {
             get(get_printer).put(change_printer).delete(remove_printer),
         )
         .route("/api/v1/printers/:id/access", get(printer_access))
+        .route("/api/v1/printers/:id/access/voice", get(printer_voice))
         .route("/api/v1/printers/:id/history", get(printer_history))
 }
 
@@ -65,8 +66,92 @@ async fn printer_access(
     };
     view(&s, &id)
         .or_else(|| machine(&s, &id))
-        .map(|found| axum::Json(crate::printer_access::access_document(&found, lang)))
+        .map(|found| {
+            let mut doc = crate::printer_access::access_document(&found, lang);
+            // whether the server can read the `speak` text aloud (`.../access/voice`); the text itself is always given
+            doc["voice"] = json!({ "offered": voice_offered(&s) });
+            axum::Json(doc)
+        })
         .ok_or_else(|| PrinterError::Unknown.into())
+}
+
+/// Whether the switch `voice_engine` is on and a voice program is set.
+fn voice_offered(s: &Shared) -> bool {
+    s.policy.get().voice_engine && s.cfg.voice_program.is_some()
+}
+
+/// The `speak` text of a printer read aloud by the voice program of the server, as a WAV (`audio/wav`); `204` when there is nothing urgent to say. Off until the switch
+/// `voice_engine` is on and `voice_program` is set (`409 voice_off`); a program that fails is `502 voice_failed`, and a third run at once `429 queue_full`.
+async fn printer_voice(
+    State(s): State<Shared>,
+    Authed(who, _): Authed,
+    Path(id): Path<String>,
+    Query(q): Query<AccessQuery>,
+) -> Result<axum::response::Response, ApiError> {
+    use axum::response::IntoResponse;
+    crate::api::need(&who, Role::Viewer)?;
+    crate::api::need_scope(&who, "machines:view")?;
+    on(&s)?;
+    let off = |why: &str| ApiError::new(StatusCode::CONFLICT, "voice_off", why.to_string());
+    if !s.policy.get().voice_engine {
+        return Err(off("the switch voice_engine is off"));
+    }
+    let program = s
+        .cfg
+        .voice_program
+        .clone()
+        .ok_or_else(|| off("voice_program is not set"))?;
+    let lang = match q.lang.as_deref() {
+        None | Some("") => 0,
+        Some(tag) => crate::printer_access::lang_index(tag).ok_or_else(|| {
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "bad_request",
+                "the language is not one of en, es, de, fr, it, ja, zh, pt-PT",
+            )
+        })?,
+    };
+    let found = view(&s, &id)
+        .or_else(|| machine(&s, &id))
+        .ok_or_else(|| ApiError::from(PrinterError::Unknown))?;
+    let doc = crate::printer_access::access_document(&found, lang);
+    let text = doc["speak"].as_str().unwrap_or("").to_string();
+    if text.is_empty() {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+    let tag = crate::printer_access::LANGS[lang.min(7)].to_string();
+    let args = s.cfg.voice_args.clone();
+    let timeout = std::time::Duration::from_secs(s.cfg.voice_timeout_s);
+    let audio = tokio::task::spawn_blocking(move || {
+        crate::voice::speak(&program, &args, &tag, &text, timeout)
+    })
+    .await
+    .map_err(|_| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "the voice task failed",
+        )
+    })?
+    .map_err(|e| match e {
+        crate::voice::VoiceError::Off | crate::voice::VoiceError::NotSet => off("the voice is off"),
+        crate::voice::VoiceError::Busy => ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "queue_full",
+            "as many voices are being made as the server allows",
+        ),
+        crate::voice::VoiceError::Failed(why) => {
+            ApiError::new(StatusCode::BAD_GATEWAY, "voice_failed", why)
+        }
+    })?;
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, "audio/wav"),
+            (axum::http::header::CACHE_CONTROL, "no-store"),
+        ],
+        audio,
+    )
+        .into_response())
 }
 
 /// How the prints of a printer of the list went (`eh3d.printers.history/1`), the newest first; `?limit=` takes 1 to 200 (50 when it is left out).

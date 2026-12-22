@@ -280,7 +280,8 @@ fn the_numbers_of_the_slicer_and_the_design_program_have_their_ranges() {
     bounds("design_max_parallel", 1, 64);
 }
 
-const SWITCHES: [&str; 29] = [
+const SWITCHES: [&str; 30] = [
+    "voice_engine",
     "exit_on_panic",
     "trust_forwarded_for",
     "persist_sessions",
@@ -347,6 +348,7 @@ fn the_switches_of_the_security_page_are_off_by_default_except_the_careful_ones(
         "update_allow_unsigned",
         "update_allow_upload",
         "app_update_offer",
+        "voice_engine",
         "compat_api",
         "slice_enabled",
         "design_run",
