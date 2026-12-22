@@ -205,6 +205,7 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("unknown_upload", 404, "There is no upload with this id, or it belongs to somebody else."),
     ("unknown_user", 404, "There is no user with this name."),
     ("unknown_version", 404, "The file has no such version (or it was dropped past project_versions_kept)."),
+    ("update_pending", 409, "An update that restarts the server is waiting or running: no job is prepared, resumed or started until it ends, because the restart would stop it."),
     ("update_refused", 409, "The update helper refused the request."),
     ("update_upload_off", 409, "Uploading the files of a release is off: the switch update_allow_upload of the security page."),
     ("updates_off", 501, "The updates are not set up on this server (updates_dir)."),

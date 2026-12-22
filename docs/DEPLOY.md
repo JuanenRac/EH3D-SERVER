@@ -236,7 +236,7 @@ The restart of an update of the server ends the logins unless `persist_sessions`
 
 The helper also refuses a release whose version is lower than the installed one (a signed old release published again as the latest would otherwise be installed): the key `{"settings": {"allow_downgrade": true}}` in the file of `--config`, or the option `--allow-downgrade`, allows going back on purpose. The same or a newer version, and an installed version that cannot be read, are installed as before. A signature covers the bytes of a package, not the release it is published under, so the helper also asks the package itself: its `version.json` (the pages), or else the name of the one folder it holds (`eh3d-server-VERSION-linux-ARCH`), must say the version the release announces, and a package that says another one, or none, is not installed. The releases published so far have it. A component of your own in `--config` needs the same in its packages.
 
-Even with the hash alone allowed, a `.sig` that the release does publish must verify: a signature by another key is refused. Only a release that publishes no `.sig` (or a machine with no signers file) falls back to the hash.
+Even with the hash alone allowed, a `.sig` that the release does publish must verify: a signature by another key is refused. Only a release that publishes no `.sig` (or a machine with no signers file) falls back to the hash, and only for a version that does not have to publish its record (see below): a later version with no record is refused whatever the switch says.
 
 ## The record of a release
 

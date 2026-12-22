@@ -415,7 +415,13 @@ fn dollar_command(code: &str) -> String {
 fn dollar_ok(code: &str) -> bool {
     let command = dollar_command(code);
     let rest = &command[1..];
+    // `$X` takes the lock of an alarm away and `$N0=...` writes a block that the controller runs at every start: neither is taken, whatever the switch says
+    let startup_block = rest
+        .strip_prefix('N')
+        .is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()));
     !rest.starts_with("RST")
+        && rest != "X"
+        && !startup_block
         && (rest == "$"
             || rest
                 .chars()
@@ -1055,12 +1061,26 @@ mod tests {
     #[test]
     fn a_machine_that_allows_dollar_lines_takes_them_but_never_the_wipe_or_the_realtime_characters()
     {
-        let text = "$H\nG21\n$X\n$G\n$J=G91 X1 F100\n$100=250.000\nG0 X1\n";
+        let text = "$H\nG21\n$G\n$J=G91 X1 F100\n$100=250.000\nG0 X1\n";
         let ok = parse_with(text, 0, false, true).unwrap();
-        assert_eq!(ok.entries.len(), 7);
+        assert_eq!(ok.entries.len(), 6);
         assert_eq!(ok.entries[0].text, "$H");
         assert_eq!(parse(text, 0, false).unwrap_err().code, "bad_gcode");
-        for bad in ["$RST=*", "$rst=$", "!", "~", "?", "$\"x\"", "$H\u{1}"] {
+        for bad in [
+            "$RST=*",
+            "$rst=$",
+            "!",
+            "~",
+            "?",
+            "$\"x\"",
+            "$H\u{1}",
+            "$X",
+            "$x",
+            "$ X",
+            "$N0=G54",
+            "$n1=G1 X1",
+            "$N 0=G0",
+        ] {
             assert_eq!(
                 parse_with(bad, 0, false, true).unwrap_err().code,
                 "bad_gcode",

@@ -40,6 +40,8 @@ struct Model {
     hold_first_ms: u64,
     /// The time the node says in its status, when it says one.
     link_lost_ms: Option<u64>,
+    /// The code the node gives to the read that needs the token, whatever the token (another device that only imitates the open status).
+    impostor_code: Option<u16>,
 }
 
 type Node = Arc<Mutex<Model>>;
@@ -59,6 +61,7 @@ fn model(kind: &'static str, token: &str) -> Node {
         status_with_token: 0,
         hold_first_ms: 0,
         link_lost_ms: None,
+        impostor_code: None,
     }))
 }
 
@@ -158,7 +161,9 @@ async fn start_node(node: Node) -> String {
                             (200, status_json(&m).to_string())
                         }
                     } else if path.starts_with("/api/feeder") || path.starts_with("/api/nozzle") {
-                        if authorised {
+                        if let Some(code) = m.impostor_code {
+                            (code, json!({"error": "not_found"}).to_string())
+                        } else if authorised {
                             (200, json!({"ok": true}).to_string())
                         } else {
                             (401, json!({"error": "unauthorized"}).to_string())
@@ -650,6 +655,40 @@ async fn a_node_that_refuses_the_token_says_something_that_is_not_its_contract_o
     assert_eq!(
         (v["health"].clone(), v["last_error"].clone()),
         (json!("unreachable"), json!("unreachable")),
+        "{v}"
+    );
+}
+
+#[tokio::test]
+async fn a_device_that_imitates_the_open_status_but_does_not_answer_the_read_of_the_token_is_not_ready(
+) {
+    let s = nodes_on("pnpn-impostor");
+    let boss = admin(&s).await;
+    let node = model("head", "right-token");
+    node.lock().unwrap().impostor_code = Some(404);
+    let a = start_node(node.clone()).await;
+    register(
+        &s,
+        &boss,
+        json!({"kind": "head", "name": "Head", "address": a, "token": "right-token"}),
+    )
+    .await;
+    // the status is the one of a sound node, but the read that needs the token is not answered as the contract says: it is not taken for the node
+    for code in [404u16, 500, 204] {
+        node.lock().unwrap().impostor_code = Some(code);
+        let v = poll(&s, &boss, "head-1").await;
+        assert_eq!(
+            (v["ready"].clone(), v["last_error"].clone()),
+            (json!(false), json!(format!("http_{code}"))),
+            "{v}"
+        );
+    }
+    // the node that answers as the contract says is ready again
+    node.lock().unwrap().impostor_code = None;
+    let v = poll(&s, &boss, "head-1").await;
+    assert_eq!(
+        (v["health"].clone(), v["ready"].clone()),
+        (json!("ok"), json!(true)),
         "{v}"
     );
 }

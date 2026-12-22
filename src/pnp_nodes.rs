@@ -795,10 +795,13 @@ pub async fn poll_node(st: &Arc<AppState>, id: &str) -> Option<(&'static str, &'
                         summary: Some(summary),
                         error: Some("token_rejected".into()),
                     },
-                    Ok(Ok(_)) => Outcome {
+                    // only the answer of the contract proves that the node knows the token: another device that answers the open status and anything else
+                    // to the read that needs the token is not the node
+                    Ok(Ok((200, _, _))) => Outcome {
                         summary: Some(summary),
                         error: None,
                     },
+                    Ok(Ok((status, _, _))) => Outcome::failed(&format!("http_{status}")),
                     _ => Outcome::failed("unreachable"),
                 }
             }

@@ -47,6 +47,8 @@ const INBOX_FILES: usize = 5;
 /// How long an upload that nobody installed is kept, and how long a file that is half written may stand still.
 const INBOX_STALE: Duration = Duration::from_secs(24 * 3600);
 const PART_STALE: Duration = Duration::from_secs(3600);
+/// How long a request or a status of the helper keeps the machines from starting a job before it is taken for a leftover.
+const RESTART_STALE: Duration = Duration::from_secs(30 * 60);
 /// The end of the name of a file that is still being written.
 const PART: &str = ".part";
 
@@ -237,6 +239,55 @@ impl Updates {
             .and_then(|s| s.get("state").and_then(Value::as_str).map(str::to_string))
             .is_some_and(|s| s == "checking" || s == "updating");
         working || self.dir.join("request.json").exists()
+    }
+
+    /// Whether a restart of the server is waiting or on its way: a request to install or undo that names the server, or the helper installing it. A job started now would
+    /// be stopped by the restart. A request or a status that nobody has touched for `RESTART_STALE` is a leftover and does not count, so a helper that died cannot
+    /// keep the machines from starting for good.
+    pub fn restart_pending(&self) -> bool {
+        let fresh = |path: &Path| {
+            std::fs::metadata(path)
+                .and_then(|m| m.modified())
+                .map_or(true, |at| {
+                    SystemTime::now()
+                        .duration_since(at)
+                        .map_or(true, |age| age < RESTART_STALE)
+                })
+        };
+        let request = self.dir.join("request.json");
+        if request.exists() && fresh(&request) {
+            let asked = read_json(&request).unwrap_or(Value::Null);
+            let action = asked.get("action").and_then(Value::as_str).unwrap_or("");
+            let names_server = asked
+                .get("components")
+                .and_then(Value::as_array)
+                .is_some_and(|c| c.iter().any(|x| x.as_str() == Some("server")));
+            // a request that cannot be read is taken as one that restarts
+            if asked.is_null()
+                || (["apply", "apply_upload", "undo"].contains(&action) && names_server)
+            {
+                return true;
+            }
+        }
+        let status = self.dir.join("status.json");
+        if !fresh(&status) {
+            return false;
+        }
+        let Some(status) = read_json(&status) else {
+            return false;
+        };
+        if status.get("state").and_then(Value::as_str) != Some("updating") {
+            return false;
+        }
+        // the steps say which components are being installed; with none written the server is assumed to be one
+        match status.get("steps").and_then(Value::as_array) {
+            Some(steps) if !steps.is_empty() => steps.iter().any(|s| {
+                s.get("id")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| id.starts_with("server."))
+            }),
+            _ => true,
+        }
     }
 
     fn inbox(&self, component: &str) -> PathBuf {
@@ -696,6 +747,46 @@ mod tests {
         assert!(u.request("check", &[]).is_err());
         std::fs::write(d.join("status.json"), r#"{"state":"done"}"#).unwrap();
         u.request("check", &[]).unwrap();
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_restart_is_pending_only_while_an_update_of_the_server_waits_or_runs() {
+        let d = dir("restart");
+        let u = Updates::new(d.clone(), "0.0.1", None);
+        assert!(!u.restart_pending());
+        // a check restarts nothing, and neither does the update of the pages
+        u.request("check", &[]).unwrap();
+        assert!(!u.restart_pending());
+        std::fs::remove_file(d.join("request.json")).unwrap();
+        u.request("apply", &["studio".to_string()]).unwrap();
+        assert!(!u.restart_pending());
+        std::fs::remove_file(d.join("request.json")).unwrap();
+        // the server in the request: pending
+        u.request("apply", &["server".to_string()]).unwrap();
+        assert!(u.restart_pending());
+        std::fs::remove_file(d.join("request.json")).unwrap();
+        assert!(!u.restart_pending());
+        // the helper working on the server, or on something not said: pending; on the pages only: not
+        std::fs::write(
+            d.join("status.json"),
+            r#"{"state":"updating","steps":[{"id":"server.download","state":"running"}]}"#,
+        )
+        .unwrap();
+        assert!(u.restart_pending());
+        std::fs::write(d.join("status.json"), r#"{"state":"updating"}"#).unwrap();
+        assert!(u.restart_pending());
+        std::fs::write(
+            d.join("status.json"),
+            r#"{"state":"updating","steps":[{"id":"studio.download","state":"running"}]}"#,
+        )
+        .unwrap();
+        assert!(!u.restart_pending());
+        std::fs::write(d.join("status.json"), r#"{"state":"done"}"#).unwrap();
+        assert!(!u.restart_pending());
+        // a request that cannot be read is taken as a restart
+        std::fs::write(d.join("request.json"), "not json").unwrap();
+        assert!(u.restart_pending());
         let _ = std::fs::remove_dir_all(&d);
     }
 

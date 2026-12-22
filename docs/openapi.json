@@ -3421,7 +3421,7 @@
           "jobs"
         ],
         "summary": "Plan a job and keep it ready",
-        "description": "A job never starts by itself: a person starts it with `POST /jobs/{id}/start`. A request of the second version (`request_version: 2`) may carry a `rack` that chains the changes of the tools (docs/ATC_CHAIN.md). Role operator or higher. Scope `jobs:prepare` if the token is limited by scopes.",
+        "description": "A job is not prepared while an update of the server waits or runs (`409 update_pending`: the restart would stop it). A job never starts by itself: a person starts it with `POST /jobs/{id}/start`. A request of the second version (`request_version: 2`) may carry a `rack` that chains the changes of the tools (docs/ATC_CHAIN.md). Role operator or higher. Scope `jobs:prepare` if the token is limited by scopes.",
         "x-role": "operator",
         "x-scope": "jobs:prepare",
         "x-error-codes": [
@@ -3447,6 +3447,7 @@
           "unauthorized",
           "unknown_machine",
           "unknown_tool",
+          "update_pending",
           "wrong_machine"
         ],
         "parameters": [
@@ -3532,6 +3533,20 @@
                 },
                 "example": {
                   "error": "unknown_machine",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `update_pending`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "update_pending",
                   "detail": ""
                 }
               }
@@ -3821,7 +3836,7 @@
           "jobs"
         ],
         "summary": "Plan again and run the job",
-        "description": "One job at a time on a machine. A person starts it; the machine's constants of this moment are used. A routing job whose paths would now be other ones than it shows is not started (`paths_changed`): it shows the new ones. Role operator or higher. Scope `jobs:start` if the token is limited by scopes.",
+        "description": "One job at a time on a machine, and none while an update of the server waits or runs (`409 update_pending`). A person starts it; the machine's constants of this moment are used. A routing job whose paths would now be other ones than it shows is not started (`paths_changed`): it shows the new ones. Role operator or higher. Scope `jobs:start` if the token is limited by scopes.",
         "x-role": "operator",
         "x-scope": "jobs:start",
         "x-error-codes": [
@@ -3849,6 +3864,7 @@
           "unauthorized",
           "unknown_job",
           "unknown_tool",
+          "update_pending",
           "wrong_machine"
         ],
         "parameters": [
@@ -3916,7 +3932,7 @@
             }
           },
           "409": {
-            "description": "Refused with `machine_busy`, `not_ready`.",
+            "description": "Refused with `machine_busy`, `not_ready`, `update_pending`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4505,7 +4521,8 @@
           "no_work",
           "not_stopped",
           "unauthorized",
-          "unknown_job"
+          "unknown_job",
+          "update_pending"
         ],
         "parameters": [
           {
@@ -4596,7 +4613,7 @@
             }
           },
           "409": {
-            "description": "Refused with `not_stopped`.",
+            "description": "Refused with `not_stopped`, `update_pending`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14030,7 +14047,7 @@
           "work"
         ],
         "summary": "Prepare a job on a machine of any plugin",
-        "description": "The plugin of the machine checks the request and makes the job ready (`queued`); nothing moves until a person starts it. At most `work_queue_max` jobs wait. A laser job is held to the power, the feed and the bed of its machine (`laser_power_limit`, `laser_feed_limit`, `outside_course`) and nothing is prepared on a laser that an emergency stop latched until an administrator releases it (`laser_estop_latched`); a placement job needs its parts in the feeders of the machine (`pnp_feeder_short`). Role operator or higher. Scope `jobs:prepare` if the token is limited by scopes.",
+        "description": "The plugin of the machine checks the request and makes the job ready (`queued`); nothing moves until a person starts it, and nothing is prepared while an update of the server waits or runs (`409 update_pending`). At most `work_queue_max` jobs wait. A laser job is held to the power, the feed and the bed of its machine (`laser_power_limit`, `laser_feed_limit`, `outside_course`) and nothing is prepared on a laser that an emergency stop latched until an administrator releases it (`laser_estop_latched`); a placement job needs its parts in the feeders of the machine (`pnp_feeder_short`). Role operator or higher. Scope `jobs:prepare` if the token is limited by scopes.",
         "x-role": "operator",
         "x-scope": "jobs:prepare",
         "x-error-codes": [
@@ -14071,7 +14088,8 @@
           "too_big",
           "unauthorized",
           "unit_unknown",
-          "unknown_machine"
+          "unknown_machine",
+          "update_pending"
         ],
         "requestBody": {
           "required": true,
@@ -14174,7 +14192,7 @@
             }
           },
           "409": {
-            "description": "Refused with `air_assist_off`, `enclosure_open`, `focus_not_checked`, `laser_estop_latched`, `machine_alarm`, `pnp_feeder_short`, `printer_latched`.",
+            "description": "Refused with `air_assist_off`, `enclosure_open`, `focus_not_checked`, `laser_estop_latched`, `machine_alarm`, `pnp_feeder_short`, `printer_latched`, `update_pending`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14853,7 +14871,7 @@
           "work"
         ],
         "summary": "Start a queued job",
-        "description": "One job at a time on a machine. A queue does not start by itself unless the machine is set to (`auto_start_queue` of a `printer3d` machine, off by default). Role operator or higher. Scope `jobs:start` if the token is limited by scopes.",
+        "description": "One job at a time on a machine, and none while an update of the server waits or runs (`409 update_pending`). A queue does not start by itself unless the machine is set to (`auto_start_queue` of a `printer3d` machine, off by default). Role operator or higher. Scope `jobs:start` if the token is limited by scopes.",
         "x-role": "operator",
         "x-scope": "jobs:start",
         "x-error-codes": [
@@ -14880,7 +14898,8 @@
           "stale_authorization",
           "unauthorized",
           "unknown_job",
-          "unknown_machine"
+          "unknown_machine",
+          "update_pending"
         ],
         "parameters": [
           {
@@ -14971,7 +14990,7 @@
             }
           },
           "409": {
-            "description": "Refused with `air_assist_off`, `authorization_required`, `bambu_lan_off`, `enclosure_open`, `focus_not_checked`, `laser_estop_latched`, `machine_alarm`, `machine_busy`, `not_ready`, `pnp_feeder_short`, `pnp_node_not_ready`, `printer_latched`, `stale_authorization`.",
+            "description": "Refused with `air_assist_off`, `authorization_required`, `bambu_lan_off`, `enclosure_open`, `focus_not_checked`, `laser_estop_latched`, `machine_alarm`, `machine_busy`, `not_ready`, `pnp_feeder_short`, `pnp_node_not_ready`, `printer_latched`, `stale_authorization`, `update_pending`.",
             "content": {
               "application/json": {
                 "schema": {

@@ -128,6 +128,8 @@ pub enum StartError {
     NotReady,
     /// Another job is running on this machine.
     MachineBusy,
+    /// An update that restarts the server is waiting or running: a job started now would be stopped by the restart.
+    UpdatePending,
     /// The job no longer plans with the machine's present constants.
     Plan(&'static str, String),
 }
@@ -347,6 +349,13 @@ impl AppState {
         crate::settings_write::write(path, &self.cfg, key, value)
     }
 
+    /// Whether an update that restarts the server is waiting or running (no job is started, prepared or resumed while it is: the restart would stop it).
+    pub fn update_restart_pending(&self) -> bool {
+        self.updates
+            .as_ref()
+            .is_some_and(crate::updates::Updates::restart_pending)
+    }
+
     /// Tells the clients that listen. Nobody listening is not a problem.
     pub fn publish(&self, value: serde_json::Value) {
         let _ = self.events.send(value.to_string());
@@ -366,6 +375,9 @@ impl AppState {
 
     /// Starts a ready job on its machine: plans it again with the machine's constants of this moment, opens the link and runs.
     pub fn start_job(self: &Arc<Self>, id: &str, by: &str) -> Result<(), StartError> {
+        if self.update_restart_pending() {
+            return Err(StartError::UpdatePending);
+        }
         let (machine_id, request) = {
             let jobs = self.jobs.locked();
             let job = jobs.get(id).ok_or(StartError::UnknownJob)?;

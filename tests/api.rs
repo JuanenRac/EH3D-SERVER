@@ -4223,3 +4223,102 @@ async fn a_deleted_machine_of_a_plugin_made_again_cannot_be_looser_than_it_was()
     let kept = s.state.work.machines.lock().unwrap().get("l1").cloned();
     assert_eq!(kept.expect("made").settings["power_limit_pct"], 20);
 }
+
+#[tokio::test]
+async fn no_job_is_prepared_or_started_while_an_update_of_the_server_waits_or_runs() {
+    let s = server("update-pending");
+    let folder = s.dir.join("meet");
+    std::fs::create_dir_all(&folder).unwrap();
+    // a server of the same folder with the updates on: the tests of the book reuse the helpers of this file
+    let cfg = ServerConfig {
+        data_dir: s.dir.join("data"),
+        updates_dir: Some(folder.clone()),
+        auth_start_needs_station: false,
+        ..ServerConfig::default()
+    };
+    let state = AppState::open(cfg).unwrap();
+    let on = Server {
+        app: router(state.clone()),
+        state,
+        dir: s.dir.join("on"),
+    };
+    let token = admin(&on).await;
+    demo_machine(&on, &token, "m1").await;
+    let (status, job) = call(
+        &on,
+        Method::POST,
+        "/api/v1/machines/m1/jobs",
+        Some(&token),
+        Some(drill_job()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{job}");
+    let id = job["id"].as_str().unwrap().to_string();
+    // the administrator asks for the update of the server: from then on nothing is prepared or started
+    let (status, _) = call(
+        &on,
+        Method::POST,
+        "/api/v1/updates/apply",
+        Some(&token),
+        Some(json!({"components": ["server"]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, body) = call(
+        &on,
+        Method::POST,
+        "/api/v1/machines/m1/jobs",
+        Some(&token),
+        Some(drill_job()),
+    )
+    .await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::CONFLICT, Some("update_pending")),
+        "{body}"
+    );
+    let (status, body) = call(
+        &on,
+        Method::POST,
+        &format!("/api/v1/jobs/{id}/start"),
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::CONFLICT, Some("update_pending")),
+        "{body}"
+    );
+    // the helper takes the request and works: still nothing
+    std::fs::remove_file(folder.join("request.json")).unwrap();
+    std::fs::write(
+        folder.join("status.json"),
+        r#"{"state":"updating","steps":[{"id":"server.download","state":"running"}]}"#,
+    )
+    .unwrap();
+    let (status, body) = call(
+        &on,
+        Method::POST,
+        &format!("/api/v1/jobs/{id}/start"),
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::CONFLICT, Some("update_pending")),
+        "{body}"
+    );
+    // it ends: the job starts as always
+    std::fs::write(folder.join("status.json"), r#"{"state":"done"}"#).unwrap();
+    let (status, body) = call(
+        &on,
+        Method::POST,
+        &format!("/api/v1/jobs/{id}/start"),
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}

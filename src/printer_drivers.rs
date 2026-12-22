@@ -15,6 +15,8 @@ use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
+use rand::RngCore;
+
 use serde_json::{json, Value};
 
 /// What a printer is doing, in the words the server uses for every kind of printer.
@@ -198,12 +200,65 @@ impl TcpHttp {
     }
 }
 
-fn encode(request: &HttpRequest, host: &str) -> Vec<u8> {
+/// Whether a text can stand in a header or in a field of a form as one token: nothing that ends a line or a quoted text, no other control character.
+fn plain_token(text: &str) -> bool {
+    !text
+        .chars()
+        .any(|c| c.is_control() || c == '"' || c == '\\')
+}
+
+/// A new boundary for one upload: 128 random bits, which nobody can write into a program in advance.
+fn fresh_boundary() -> String {
+    let mut bytes = [0u8; 16];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    let mut out = String::from("----eh3d");
+    for b in bytes {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
+/// A name for a file on the printer: letters, digits, `_`, `-` and `.`, as many as 80, and not a path (what the user typed in the name of a job never reaches the
+/// form of the upload as it is).
+pub fn safe_file_name(name: &str) -> String {
+    let mut out: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(80)
+        .collect();
+    // no name made only of dots (`..`), none that starts with one
+    out = out.trim_start_matches('.').to_string();
+    if out.is_empty() {
+        out = "job".into();
+    }
+    out
+}
+
+fn encode(request: &HttpRequest, host: &str) -> Result<Vec<u8>, String> {
+    // a header is a name and a value of one line: a key or an address with a line break would be two headers
+    if request.path.chars().any(|c| c.is_control() || c == ' ')
+        || host.chars().any(char::is_control)
+    {
+        return Err(
+            "the request has a character that ends a line in its path or its address".into(),
+        );
+    }
     let mut head = format!(
         "{} {} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nAccept: application/json\r\n",
         request.method, request.path, host
     );
     for (k, v) in &request.headers {
+        if k.chars().any(|c| c.is_control() || c == ':' || c == ' ')
+            || v.chars().any(char::is_control)
+        {
+            return Err("a header has a character that ends a line".into());
+        }
         head.push_str(&format!("{k}: {v}\r\n"));
     }
     let (kind, body): (Option<String>, Vec<u8>) = match &request.body {
@@ -215,7 +270,31 @@ fn encode(request: &HttpRequest, host: &str) -> Vec<u8> {
             bytes,
             fields,
         } => {
-            let boundary = "----eh3dserver7e5c1b0a";
+            // nothing of the form may carry a quote or a line break: they would close the name and open another part
+            let named = std::iter::once(*field)
+                .chain(std::iter::once(filename.as_str()))
+                .chain(fields.iter().flat_map(|(k, v)| [k.as_str(), v.as_str()]));
+            for text in named {
+                if !plain_token(text) {
+                    return Err(
+                        "a name or a field of the upload has a quote, a bar or a line break".into(),
+                    );
+                }
+            }
+            // a boundary that is not in the bytes of the program nor in the fields: drawn again in the (impossible) case that it is
+            let mut boundary = fresh_boundary();
+            for _ in 0..8 {
+                let inside = bytes
+                    .windows(boundary.len())
+                    .any(|w| w == boundary.as_bytes())
+                    || fields
+                        .iter()
+                        .any(|(k, v)| k.contains(&boundary) || v.contains(&boundary));
+                if !inside {
+                    break;
+                }
+                boundary = fresh_boundary();
+            }
             let mut out: Vec<u8> = Vec::new();
             for (k, v) in fields {
                 out.extend(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n").into_bytes());
@@ -237,7 +316,7 @@ fn encode(request: &HttpRequest, host: &str) -> Vec<u8> {
     head.push_str(&format!("Content-Length: {}\r\n\r\n", body.len()));
     let mut all = head.into_bytes();
     all.extend(body);
-    all
+    Ok(all)
 }
 
 /// Takes the chunks of a `Transfer-Encoding: chunked` body together.
@@ -320,8 +399,9 @@ impl Http for TcpHttp {
         stream
             .set_write_timeout(Some(self.timeout))
             .map_err(|e| e.to_string())?;
+        let sent = encode(request, &format!("{}:{}", self.host, self.port))?;
         stream
-            .write_all(&encode(request, &format!("{}:{}", self.host, self.port)))
+            .write_all(&sent)
             .map_err(|e| format!("cannot send: {e}"))?;
         let mut raw = Vec::new();
         let mut chunk = [0u8; 8192];
@@ -536,6 +616,8 @@ impl<H: Http> PrinterDriver for MoonrakerDriver<H> {
     }
 
     fn start_print(&self, name: &str, gcode: &str) -> DriverResult<()> {
+        // the name of the job is what a person typed: only a safe name reaches the form of the upload and the address
+        let name = &safe_file_name(name);
         let up = self.call(
             "POST",
             "/server/files/upload",
@@ -722,6 +804,8 @@ impl<H: Http> PrinterDriver for OctoPrintDriver<H> {
     }
 
     fn start_print(&self, name: &str, gcode: &str) -> DriverResult<()> {
+        // the name of the job is what a person typed: only a safe name reaches the form of the upload and the address
+        let name = &safe_file_name(name);
         let up = self.call(
             "POST",
             "/api/files/local",
@@ -1395,7 +1479,7 @@ mod tests {
             headers: vec![("X-Api-Key".into(), "k".into())],
             body: HttpBody::Json(json!({"command": "cancel"})),
         };
-        let text = String::from_utf8(encode(&json_req, "h:80")).unwrap();
+        let text = String::from_utf8(encode(&json_req, "h:80").unwrap()).unwrap();
         assert!(text.starts_with("POST /api/job HTTP/1.1\r\nHost: h:80\r\n"));
         assert!(
             text.contains("X-Api-Key: k\r\n")
@@ -1415,7 +1499,7 @@ mod tests {
                 fields: vec![("print".into(), "true".into())],
             },
         };
-        let text = String::from_utf8(encode(&up, "h:80")).unwrap();
+        let text = String::from_utf8(encode(&up, "h:80").unwrap()).unwrap();
         assert!(text.contains("multipart/form-data; boundary="));
         assert!(text.contains("name=\"print\"\r\n\r\ntrue\r\n"));
         assert!(
@@ -1528,5 +1612,103 @@ mod tests {
             assert!(moonraker_shape(&any)["result"]["status"]["print_stats"]["state"].is_string());
             assert!(octoprint_shape(&any)["printer"]["state"]["flags"].is_object());
         }
+    }
+
+    #[test]
+    fn a_program_that_carries_a_boundary_and_headers_stays_one_file_of_the_upload() {
+        let hostile = "G28\r\n------eh3dserver7e5c1b0a\r\nContent-Disposition: form-data; name=\"root\"\r\n\r\nconfig\r\n------eh3dserver7e5c1b0a\r\nContent-Disposition: form-data; name=\"file\"; filename=\"printer.cfg\"\r\n\r\n[stepper_x]\r\n";
+        let up = |bytes: &str| HttpRequest {
+            method: "POST",
+            path: "/server/files/upload".into(),
+            headers: Vec::new(),
+            body: HttpBody::Upload {
+                field: "file",
+                filename: "part.gcode".into(),
+                bytes: bytes.as_bytes().to_vec(),
+                fields: vec![("root".into(), "gcodes".into())],
+            },
+        };
+        let text = String::from_utf8(encode(&up(hostile), "h:80").unwrap()).unwrap();
+        let boundary = text
+            .split("boundary=")
+            .nth(1)
+            .and_then(|r| r.split("\r\n").next())
+            .unwrap()
+            .to_string();
+        // the boundary is new every time and nobody could write it in advance
+        assert_ne!(boundary, "----eh3dserver7e5c1b0a");
+        let again = String::from_utf8(encode(&up(hostile), "h:80").unwrap()).unwrap();
+        assert_ne!(
+            text.split("boundary=").nth(1),
+            again.split("boundary=").nth(1)
+        );
+        // what the receiver cuts at the boundary is the field, the file and the end: nothing else
+        let body = text
+            .split("\r\n\r\n")
+            .skip(1)
+            .collect::<Vec<_>>()
+            .join("\r\n\r\n");
+        let marker = format!("--{boundary}");
+        assert_eq!(body.matches(&marker).count(), 3, "{body}");
+        assert_eq!(text.matches("filename=\"printer.cfg\"").count(), 1);
+        assert_eq!(
+            text.matches("name=\"file\"; filename=\"part.gcode\"")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_name_a_field_or_a_header_with_a_quote_or_a_line_break_is_not_sent() {
+        let named = |filename: &str, field: (&str, &str)| HttpRequest {
+            method: "POST",
+            path: "/x".into(),
+            headers: Vec::new(),
+            body: HttpBody::Upload {
+                field: "file",
+                filename: filename.into(),
+                bytes: b"G28\n".to_vec(),
+                fields: vec![(field.0.into(), field.1.into())],
+            },
+        };
+        for (filename, field) in [
+            ("a\".gcode", ("root", "gcodes")),
+            ("a\r\nContent-Type: x.gcode", ("root", "gcodes")),
+            ("a.gcode", ("ro\"ot", "gcodes")),
+            ("a.gcode", ("root", "gcodes\r\n--x")),
+            ("a\\b.gcode", ("root", "gcodes")),
+        ] {
+            assert!(
+                encode(&named(filename, field), "h:80").is_err(),
+                "{filename:?} {field:?}"
+            );
+        }
+        assert!(encode(&named("a.gcode", ("root", "gcodes")), "h:80").is_ok());
+        let with_header = |k: &str, v: &str| HttpRequest {
+            method: "GET",
+            path: "/x".into(),
+            headers: vec![(k.into(), v.into())],
+            body: HttpBody::None,
+        };
+        assert!(encode(&with_header("X-Api-Key", "k\r\nX-Evil: 1"), "h:80").is_err());
+        assert!(encode(&with_header("X-Api\r\nKey", "k"), "h:80").is_err());
+        assert!(encode(&with_header("X-Api-Key", "k"), "h:80").is_ok());
+        let mut bad_path = with_header("X-Api-Key", "k");
+        bad_path.path = "/x HTTP/1.1\r\nX-Evil: 1".into();
+        assert!(encode(&bad_path, "h:80").is_err());
+    }
+
+    #[test]
+    fn the_name_of_a_file_on_the_printer_is_made_of_letters_digits_and_a_few_signs() {
+        assert_eq!(safe_file_name("part.gcode"), "part.gcode");
+        assert_eq!(safe_file_name("my part 1.gcode"), "my_part_1.gcode");
+        assert_eq!(
+            safe_file_name("../../config/printer.cfg"),
+            "_.._config_printer.cfg"
+        );
+        assert_eq!(safe_file_name("a\"\r\nb"), "a___b");
+        assert_eq!(safe_file_name(".."), "job");
+        assert_eq!(safe_file_name(""), "job");
+        assert_eq!(safe_file_name(&"x".repeat(200)).len(), 80);
     }
 }

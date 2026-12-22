@@ -441,11 +441,9 @@ def install(folder: Folder, comp_id: str, comp: dict, release: dict, get=http_ge
                 f"this machine has no file of allowed signers ({DEFAULT_SIGNERS}) and installs only what is signed: nothing was installed. "
                 "Put the file there, or allow the installation checked by the hash alone (update_allow_unsigned in the security page of Studio, require_signature in the settings of the helper)"
             )
-        published = RECORD in release["assets"] or RECORD_SIG in release["assets"]
         unsigned_allowed = hash_allowed
-        # a release with no signature at all, installed by the hash alone because that was allowed, has nothing a record could add
-        hash_alone = unsigned_allowed and not sig_url and not published
-        if not hash_alone and record_expected(comp["repo"], release):
+        # the record is judged before anything else is taken for good: the hash alone is never enough for a version that must have its record
+        if record_expected(comp["repo"], release):
             check_record(folder, comp_id, comp["repo"], release, name, archive, get, unsigned_allowed)
         folder.say("updating", f"{comp_id}: the hash is right, unpacking")
         folder.step(f"{comp_id}.verify", "done")

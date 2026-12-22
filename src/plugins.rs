@@ -404,7 +404,7 @@ fn start_error(e: StartError) -> PluginError {
         StartError::UnknownJob => PluginError::Bad("the job is not there".into()),
         StartError::UnknownMachine => PluginError::UnknownMachine,
         StartError::NotReady => PluginError::NotInState,
-        StartError::MachineBusy => PluginError::Busy,
+        StartError::MachineBusy | StartError::UpdatePending => PluginError::Busy,
         StartError::Plan(code, detail) => PluginError::Bad(format!("{code}: {detail}")),
     }
 }

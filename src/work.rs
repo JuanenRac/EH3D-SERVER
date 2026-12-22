@@ -57,6 +57,8 @@ pub enum WError {
     QueueFull,
     MachineBusy,
     NotInState,
+    /// An update that restarts the server is waiting or running: a job prepared or started now would be stopped by the restart.
+    UpdatePending,
     Storage,
 }
 
@@ -78,6 +80,7 @@ impl WError {
             WError::QueueFull => "queue_full",
             WError::MachineBusy => "machine_busy",
             WError::NotInState => "not_in_state",
+            WError::UpdatePending => "update_pending",
             WError::Storage => "storage",
         }
     }
@@ -831,6 +834,9 @@ impl AppState {
         held: bool,
         from_phone: bool,
     ) -> Result<WorkJob, Fail> {
+        if self.update_restart_pending() {
+            return Err(WError::UpdatePending.into());
+        }
         let plugin = self.work_find(machine).ok_or(WError::UnknownMachine)?;
         if self.work.jobs.locked().queued_count() >= self.cfg.work_queue_max {
             return Err(WError::QueueFull.into());
@@ -1180,6 +1186,9 @@ impl AppState {
         if job.state != WorkState::Queued {
             return Err(WError::NotReady.into());
         }
+        if self.update_restart_pending() {
+            return Err(WError::UpdatePending.into());
+        }
         if let Some(h) = hash {
             let authorized_other = job
                 .authorization
@@ -1368,6 +1377,9 @@ impl AppState {
 
     /// The machines whose plugin says that the queue starts by itself (a switch of the machine, off by default) take the oldest queued job when they are free.
     fn work_auto_start(self: &Arc<Self>) {
+        if self.update_restart_pending() {
+            return;
+        }
         let waiting: Vec<(String, String, String, String)> = {
             let book = self.work.jobs.locked();
             let mut seen: Vec<String> = Vec::new();

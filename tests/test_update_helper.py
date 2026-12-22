@@ -546,10 +546,19 @@ class UpdateHelper(unittest.TestCase):
         self.ask({"action": "apply", "components": ["studio"], "allow_unsigned": True})
         self.assertEqual(self.folder.read("status.json")["state"], "error")
         self.assertEqual((studio / "index.html").read_text(encoding="utf-8"), "old")
-        # a release with no signature at all is installed by the hash alone, as before
+        # a release with no signature and no record, of a version that must have its record, is refused although the hash alone is allowed
         self._drop("studio", "eh3d-release.json")
         self.ask({"action": "apply", "components": ["studio"], "allow_unsigned": True})
-        self.assertEqual(self.folder.read("status.json")["state"], "done", self.folder.read("status.json"))
+        status = self.folder.read("status.json")
+        self.assertEqual(status["state"], "error", status)
+        self.assertIn("has no eh3d-release.json", status["message"])
+        self.assertEqual((studio / "index.html").read_text(encoding="utf-8"), "old")
+
+    def test_the_hash_alone_installs_an_earlier_release_that_publishes_nothing_more(self):
+        studio = self._studio_with("old")
+        self.ask({"action": "apply", "components": ["studio"], "allow_unsigned": True})
+        status = self.folder.read("status.json")
+        self.assertEqual(status["state"], "done", status)
         self.assertEqual((studio / "index.html").read_text(encoding="utf-8"), "<html>new</html>")
 
     def test_a_name_that_only_starts_like_the_folder_is_outside_it(self):

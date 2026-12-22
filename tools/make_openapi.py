@@ -393,14 +393,14 @@ op("POST", "/machines/{id}/preview", "jobs", "operator", "Plan a job and show it
    example={"kind": "drill", "name": "board 1", "board_mm": 1.6, "tools": [{"number": 1, "feed_mm_min": 1000, "spindle_rpm": 24000}],
             "holes": [{"tool": 1, "x_mm": 10.0, "y_mm": 10.0}]})
 op("POST", "/machines/{id}/jobs", "jobs", "operator", "Plan a job and keep it ready", scope="jobs:prepare", body="JobRequest", ok=(200, "JobResponse", "application/json"),
-   errors=MACHINE_ERR + PLAN_ERR, desc="A job never starts by itself: a person starts it with `POST /jobs/{id}/start`. A request of the second version (`request_version: 2`) may carry a `rack` that chains the changes of the tools (docs/ATC_CHAIN.md).")
+   errors=MACHINE_ERR + PLAN_ERR + ["update_pending"], desc="A job is not prepared while an update of the server waits or runs (`409 update_pending`: the restart would stop it). A job never starts by itself: a person starts it with `POST /jobs/{id}/start`. A request of the second version (`request_version: 2`) may carry a `rack` that chains the changes of the tools (docs/ATC_CHAIN.md).")
 op("GET", "/jobs", "jobs", "viewer", "List the jobs, newest first", scope="machines:view", ok=(200, arr(ref("JobSummary")), "application/json"),
    query=[q("machine", S, "Only the jobs of this machine."), q("state", S, "Only the jobs in this state.")])
 op("GET", "/jobs/{id}", "jobs", "viewer", "Read a job with its view", scope="machines:view", ok=(200, "Job", "application/json"), errors=JOB_ERR)
 op("DELETE", "/jobs/{id}", "jobs", "operator", "Remove a job that is not running", scope="jobs:cancel", errors=JOB_ERR + ["job_active"])
 op("POST", "/jobs/{id}/start", "jobs", "operator", "Plan again and run the job", scope="jobs:start", ok=(200, "Job", "application/json"),
-   errors=JOB_ERR + ["not_ready", "machine_busy", "paths_changed"] + PLAN_ERR[1:],
-   desc="One job at a time on a machine. A person starts it; the machine's constants of this moment are used. A routing job whose paths would now be other ones than it shows is not started (`paths_changed`): it shows the new ones.")
+   errors=JOB_ERR + ["not_ready", "machine_busy", "paths_changed", "update_pending"] + PLAN_ERR[1:],
+   desc="One job at a time on a machine, and none while an update of the server waits or runs (`409 update_pending`). A person starts it; the machine's constants of this moment are used. A routing job whose paths would now be other ones than it shows is not started (`paths_changed`): it shows the new ones.")
 op("POST", "/jobs/{id}/confirm", "jobs", "operator", "Answer the dialog the job waits at", scope="jobs:confirm", body="Answer", body_required=False,
    errors=JOB_ERR + ["not_running", "question_changed", "question_required"])
 op("POST", "/jobs/{id}/cancel", "jobs", "operator", "Stop a running job or cancel a ready one", scope="jobs:cancel", errors=JOB_ERR + ["not_cancellable"])
@@ -411,7 +411,7 @@ op("POST", "/jobs/{id}/resume", "jobs", "operator", "Let a held job go on", scop
    desc="On a machine with `tool_head: laser` and `grbl_laser_pause_confirm` on, the first answer to a pause sends nothing to the machine: the job waits again with `pause.power_on` and a new question, and only an answer that names it switches the beam on again. A drilling or routing job whose pause stopped the spindle takes two answers that name their questions: one starts the spindle (`pause.power_on`), the next lets the head go on (`pause.plunge`).")
 op("GET", "/jobs/{id}/request", "jobs", "operator", "Read what was asked of the job, as it came", scope="machines:view", ok=(200, "JobRequestRecord", "application/json"), errors=JOB_ERR)
 op("POST", "/jobs/{id}/resume-from", "jobs", "operator", "Make a new ready job from a cancelled or failed one", scope="jobs:prepare", body="ResumeFrom", body_required=False,
-   ok=(200, "Job", "application/json"), errors=JOB_ERR + ["not_stopped", "no_work"],
+   ok=(200, "Job", "application/json"), errors=JOB_ERR + ["not_stopped", "no_work", "update_pending"],
    desc="The new job goes on from what the old one had done. It never moves the machine; a person starts it.")
 
 # -- the node of the drill head
@@ -875,8 +875,8 @@ op("POST", "/work/jobs", "work", "operator", "Prepare a job on a machine of any 
    errors=["unknown_machine", "bad_plugin_request", "bad_app", "queue_full", "plugin_failed", "bad_gcode", "no_work", "too_big", "outside_course",
            "laser_power_limit", "laser_feed_limit", "laser_estop_latched", "pnp_feeder_short", "out_of_travel", "machine_alarm", "spindle_limit",
            "bad_gerber", "bad_rules", "missing_layer", "unit_unknown", "input_too_large", "bad_params", "enclosure_open", "air_assist_off", "focus_not_checked",
-           "test_fire_refused", "bad_operation", "bad_placement_list", "temperature_over_limit", "program_over_limit", "printer_latched", "printer_disconnected", "bambu_read_only", "phone_start_refused"],
-   desc="The plugin of the machine checks the request and makes the job ready (`queued`); nothing moves until a person starts it. At most `work_queue_max` jobs wait. "
+           "test_fire_refused", "bad_operation", "bad_placement_list", "temperature_over_limit", "program_over_limit", "printer_latched", "printer_disconnected", "bambu_read_only", "phone_start_refused", "update_pending"],
+   desc="The plugin of the machine checks the request and makes the job ready (`queued`); nothing moves until a person starts it, and nothing is prepared while an update of the server waits or runs (`409 update_pending`). At most `work_queue_max` jobs wait. "
         "A laser job is held to the power, the feed and the bed of its machine (`laser_power_limit`, `laser_feed_limit`, `outside_course`) and nothing is prepared on a laser that an emergency stop latched until an administrator releases it (`laser_estop_latched`); "
         "a placement job needs its parts in the feeders of the machine (`pnp_feeder_short`).",
    example={"machine": "demo-1", "request": {"kind": "demo", "steps": 10}, "name": "test run", "app": "studio"})
@@ -896,8 +896,8 @@ op("POST", "/work/jobs/{id}/authorize", "work", "operator", "Authorize the hash 
    example={"toolpath_sha256": "3b1f0000000000000000000000000000000000000000000000000000000000aa"})
 op("POST", "/work/jobs/{id}/start", "work", "operator", "Start a queued job", scope="jobs:start", body="WorkJobHash", body_required=False, ok=(200, "WorkJob", "application/json"),
    errors=WJOB_ERR + ["not_ready", "stale_authorization", "authorization_required", "pnp_node_not_ready", "bad_request", "machine_busy", "unknown_machine", "bad_plugin_request", "laser_estop_latched", "pnp_feeder_short", "machine_alarm", "printer_latched",
-                                                    "printer_disconnected", "printer_untrusted", "bambu_lan_off", "enclosure_open", "air_assist_off", "focus_not_checked", "phone_start_refused"],
-   desc="One job at a time on a machine. A queue does not start by itself unless the machine is set to (`auto_start_queue` of a `printer3d` machine, off by default).")
+                                                    "printer_disconnected", "printer_untrusted", "bambu_lan_off", "enclosure_open", "air_assist_off", "focus_not_checked", "phone_start_refused", "update_pending"],
+   desc="One job at a time on a machine, and none while an update of the server waits or runs (`409 update_pending`). A queue does not start by itself unless the machine is set to (`auto_start_queue` of a `printer3d` machine, off by default).")
 op("POST", "/work/jobs/{id}/pause", "work", "operator", "Hold a running job", scope="jobs:start", ok=(200, "WorkJob", "application/json"),
    errors=WJOB_ERR + ["not_in_state", "not_supported"], desc="A drilling or routing job of a `bungard` machine holds at the end of the hole or path it is on: the answer still says `running`, and the job is `paused` once the machine holds.")
 op("POST", "/work/jobs/{id}/resume", "work", "operator", "Let a held job go on", scope="jobs:start", ok=(200, "WorkJob", "application/json"),

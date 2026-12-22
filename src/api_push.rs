@@ -57,7 +57,9 @@ async fn register(
         .add(&token, &who.name, now())
         .map_err(|_| internal())?
     {
-        return Err(bad("the server keeps no more phones"));
+        return Err(bad(
+            "the server keeps no more phones (for this person, or in all)",
+        ));
     }
     Ok(Json(
         json!({"registered": true, "enabled": s.policy.get().push_enabled}),

@@ -305,8 +305,15 @@ impl PrinterConfig {
             let key = || -> Result<Option<String>, String> {
                 match conn.get("api_key") {
                     None | Some(Value::Null) => Ok(None),
-                    Some(Value::String(k)) if k.len() <= 200 => Ok(Some(k.clone())),
-                    Some(_) => Err("api_key is a text of up to 200 characters".into()),
+                    // the key goes into a header of the request: printable ASCII with no space, nothing that ends a line
+                    Some(Value::String(k))
+                        if k.len() <= 200 && k.chars().all(|c| c.is_ascii_graphic()) =>
+                    {
+                        Ok(Some(k.clone()))
+                    }
+                    Some(_) => Err(
+                        "api_key is a text of up to 200 printable characters with no spaces".into(),
+                    ),
                 }
             };
             c.connection = match conn.get("kind").and_then(Value::as_str) {
@@ -423,6 +430,60 @@ pub struct Scan {
 /// The macros of Klipper that stop the printer or restart its software: not part of a program, as `M112` is not (the stop is a route).
 const MACROS_REFUSED: [&str; 4] = ["EMERGENCY_STOP", "FIRMWARE_RESTART", "RESTART", "SHUTDOWN"];
 
+/// The macros of Klipper that move the printer where the limits of the bed cannot follow, change its limits or its configuration, or run a program: they are refused as `G92`
+/// of the axes is (`SET_VELOCITY_LIMIT` is not here: its `VELOCITY` is judged against the feed the machine allows).
+const MACROS_UNJUDGED: [&str; 12] = [
+    "SET_KINEMATIC_POSITION",
+    "SET_GCODE_OFFSET",
+    "FORCE_MOVE",
+    "SET_STEPPER_ENABLE",
+    "STEPPER_BUZZ",
+    "SAVE_CONFIG",
+    "RUN_SHELL_COMMAND",
+    "Z_OFFSET_APPLY_PROBE",
+    "Z_OFFSET_APPLY_ENDSTOP",
+    "SET_TMC_CURRENT",
+    "SET_TMC_FIELD",
+    "SDCARD_RESET_FILE",
+];
+
+/// The codes of numbered commands that move the head with no plain line (`G5`, `G6`, `G53`, `G60`, `G61`, `G38.x`) or change what the firmware keeps (the offset of the
+/// origin, the end stops of the software, the steps per millimetre, the greatest feed, the cold extrusion, the saved settings): `(letter, number)` of the command, in tenths for `G`.
+fn unjudged_numbered(words: &[(char, f64)]) -> Option<String> {
+    for &(letter, value) in words {
+        let (tenths, whole) = ((value * 10.0).round() as i64, value.round() as i64);
+        match letter {
+            'G' if matches!(tenths, 50 | 60 | 530 | 600 | 610) || (380..390).contains(&tenths) => {
+                return Some(format!("G{}", num(value)));
+            }
+            'M' if matches!(
+                whole,
+                92 | 203 | 206 | 211 | 302 | 428 | 500..=504 | 665 | 666 | 851
+            ) =>
+            {
+                return Some(format!("M{whole}"));
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The first parameter of a macro that is written twice (the key in capitals), if any: the server reads the first one and Klipper takes the last.
+fn repeated_param(rest: &str) -> Option<String> {
+    let mut seen: Vec<String> = Vec::new();
+    for p in rest.split_whitespace() {
+        if let Some((k, _)) = p.split_once('=') {
+            let k = k.to_ascii_uppercase();
+            if seen.contains(&k) {
+                return Some(k);
+            }
+            seen.push(k);
+        }
+    }
+    None
+}
+
 /// The name of the macro a line calls (`SET_PRESSURE_ADVANCE ADVANCE=0.04`), and the rest of the line; `None` for a line of numbered codes (`G1 X1`, `M104 S200`).
 fn macro_call(code: &str) -> Option<(String, &str)> {
     let (first, rest) = match code.split_once(char::is_whitespace) {
@@ -515,6 +576,19 @@ pub fn scan_program(text: &str, cfg: &PrinterConfig) -> Result<Scan, Fault> {
         detail: e.detail,
     })?;
     let written: Vec<&str> = text.lines().collect();
+    // a line that looks like the boundary or a header of a form of an upload is no G-code: the program travels inside such a form
+    for (n, l) in written.iter().enumerate() {
+        let t = l.trim_start();
+        if t.starts_with("--")
+            || t.get(..8)
+                .is_some_and(|h| h.eq_ignore_ascii_case("content-"))
+        {
+            return fail(
+                "bad_gcode",
+                format!("line {}: a line that begins with -- or with Content- looks like a part of a form of an upload and is not accepted in a program", n + 1),
+            );
+        }
+    }
     let layers_marked: Vec<usize> = text
         .lines()
         .enumerate()
@@ -551,6 +625,43 @@ pub fn scan_program(text: &str, cfg: &PrinterConfig) -> Result<Scan, Fault> {
                     "bad_gcode",
                     format!("line {line}: {name} stops the printer or restarts its software and is not accepted in a program: the stop is a route"),
                 );
+            }
+            if let Some(key) = repeated_param(rest) {
+                return fail(
+                    "bad_gcode",
+                    format!("line {line}: {name} says {key} twice: the server reads the first and the firmware takes the last"),
+                );
+            }
+            if MACROS_UNJUDGED.contains(&name.as_str()) {
+                return fail(
+                    "bad_gcode",
+                    format!("line {line}: {name} moves the printer, changes its limits or its settings, or runs a program, which the server cannot judge"),
+                );
+            }
+            if name == "SET_VELOCITY_LIMIT" {
+                if let Some(v) = macro_param(rest, "VELOCITY") {
+                    match v.parse::<f64>() {
+                        Ok(v) if v.is_finite() && v <= cfg.max_feed_mm_s => {
+                            scan.max_feed_mm_s = scan.max_feed_mm_s.max(v);
+                        }
+                        Ok(v) if v.is_finite() => {
+                            return fail(
+                                "program_over_limit",
+                                format!(
+                                    "line {line}: the VELOCITY of {name} is {} mm/s, over the {} mm/s the machine allows",
+                                    num(v),
+                                    num(cfg.max_feed_mm_s)
+                                ),
+                            )
+                        }
+                        _ => {
+                            return fail(
+                                "bad_gcode",
+                                format!("line {line}: the VELOCITY of {name} is not a number"),
+                            )
+                        }
+                    }
+                }
             }
             if name == "SET_HEATER_TEMPERATURE" {
                 let heater = macro_param(rest, "HEATER")
@@ -615,10 +726,22 @@ pub fn scan_program(text: &str, cfg: &PrinterConfig) -> Result<Scan, Fault> {
                 format!("line {line}: M112 is the emergency stop of the printer and is not accepted in a program: the stop is a route"),
             );
         }
-        if let Some(m @ (23 | 28 | 29 | 32)) = m.filter(|_| g.is_none()) {
+        // the commands of the card, wherever they stand in the line: the firmware reads the first and what follows runs live
+        if let Some(m) = words
+            .iter()
+            .filter(|w| w.0 == 'M')
+            .map(|w| w.1 as i32)
+            .find(|m| matches!(m, 23 | 28 | 29 | 32))
+        {
             return fail(
                 "bad_gcode",
                 format!("line {line}: M{m} writes or starts a file of the card of the printer, which the server cannot judge"),
+            );
+        }
+        if let Some(what) = unjudged_numbered(&words) {
+            return fail(
+                "bad_gcode",
+                format!("line {line}: {what} moves the head where the limits cannot follow it or changes what the firmware keeps, which the server cannot judge"),
             );
         }
         // `R` of M109, M190 and M191 is a temperature too (wait until it is there, also when cooling)
@@ -1254,6 +1377,8 @@ struct PJob {
     started: Option<Instant>,
     seen_printing: bool,
     missed: u32,
+    /// A stop was asked and the printer did not take it (it did not answer): it is asked again at every look until it does.
+    stop_pending: bool,
     done: u64,
     total: u64,
 }
@@ -1349,12 +1474,19 @@ impl Printer3dEngine {
 
     /// Latches the machine, stops the printer and fails the job that was open on it.
     fn latch(&self, machine: &str, driver: &Arc<dyn PrinterDriver>, fault: &Fault) {
-        let _ = driver.emergency_stop();
+        // the latch says when the printer did not get the stop: it is not told it is stopped when it is not known
+        let reached = match driver.emergency_stop() {
+            Ok(()) => String::new(),
+            Err(e) => format!(
+                " (printer_not_reached: the printer did not take the stop, {}: look at it by hand)",
+                e.text()
+            ),
+        };
         self.rt
             .locked()
             .entry(machine.to_string())
             .or_default()
-            .latched = Some(format!("{}: {}", fault.code, fault.detail));
+            .latched = Some(format!("{}: {}{reached}", fault.code, fault.detail));
         for j in self
             .jobs
             .locked()
@@ -1600,6 +1732,7 @@ impl Printer3dEngine {
             started: None,
             seen_printing: false,
             missed: 0,
+            stop_pending: false,
             done: 0,
             total: 100,
         };
@@ -1837,15 +1970,34 @@ impl Printer3dEngine {
             }
         }
         let driver = self.driver(machine, cfg)?;
-        let result = driver.cancel();
-        for h in ["hotend", "bed", "chamber"] {
-            let _ = driver.set_target(h, 0.0);
-        }
+        let (result, reached) = Self::stop_printer(&driver);
         if let Some(j) = self.jobs.locked().get_mut(native_id) {
-            j.state = WorkState::Cancelled;
-            j.message = "stopped".into();
+            if reached {
+                j.state = WorkState::Cancelled;
+                j.stop_pending = false;
+                j.message = "stopped".into();
+            } else {
+                // the printer is not known to be stopped: the job stays open and the stop is asked again at every look
+                j.stop_pending = true;
+                j.message =
+                    "stop_not_confirmed: the printer did not answer the stop: it is asked again"
+                        .into();
+            }
         }
         result.map_err(from_driver)
+    }
+
+    /// Cancels the print and switches the heaters off. Gives the answer to the cancel and whether the printer was reached: only a printer that did not answer leaves
+    /// the stop unconfirmed (a printer that answers with a refusal, no print to cancel or no such heater, has heard).
+    fn stop_printer(driver: &Arc<dyn PrinterDriver>) -> (Result<(), DriverError>, bool) {
+        let cancel = driver.cancel();
+        let mut reached = !matches!(cancel, Err(DriverError::Disconnected(_)));
+        for h in ["hotend", "bed", "chamber"] {
+            if let Err(DriverError::Disconnected(_)) = driver.set_target(h, 0.0) {
+                reached = false;
+            }
+        }
+        (cancel, reached)
     }
 
     pub fn discard(&self, native_id: &str) {
@@ -1858,23 +2010,61 @@ impl Printer3dEngine {
         cfg: &PrinterConfig,
         native_id: &str,
     ) -> PluginResult<PluginStatus> {
-        let (state, kind, preheat, started) = {
+        let (state, kind, preheat, started, stop_pending) = {
             let jobs = self.jobs.locked();
             let j = jobs.get(native_id).ok_or_else(|| {
                 PluginError::Failed("the printer lost the job (the server restarted)".into())
             })?;
-            (j.state, j.kind, j.preheat.clone(), j.started)
+            (
+                j.state,
+                j.kind,
+                j.preheat.clone(),
+                j.started,
+                j.stop_pending,
+            )
         };
+        // a stop that the printer did not take is asked again before anything else
+        if state.active() && stop_pending {
+            let taken = self
+                .driver(machine, cfg)
+                .is_ok_and(|d| Self::stop_printer(&d).1);
+            if taken {
+                if let Some(j) = self.jobs.locked().get_mut(native_id) {
+                    j.state = WorkState::Cancelled;
+                    j.stop_pending = false;
+                    j.message = "stopped".into();
+                }
+            }
+        }
+        let state = self.jobs.locked().get(native_id).map_or(state, |j| j.state);
         if state.active() {
             match self.poll(machine, cfg) {
                 Err(_) => {
-                    if let Some(j) = self.jobs.locked().get_mut(native_id) {
-                        j.missed += 1;
-                        j.message = "no answer from the printer".into();
-                        if j.missed >= MISSED_POLLS && j.state.active() {
-                            j.state = WorkState::Failed;
-                            j.message =
-                                "printer_disconnected: the printer stopped answering".into();
+                    let give_up = {
+                        let mut jobs = self.jobs.locked();
+                        match jobs.get_mut(native_id) {
+                            Some(j) => {
+                                j.missed += 1;
+                                j.message = "no answer from the printer".into();
+                                j.missed >= MISSED_POLLS && j.state.active()
+                            }
+                            None => false,
+                        }
+                    };
+                    if give_up {
+                        // the job is given up, and the printer is told to stop once more: the answer says whether it heard
+                        let heard = self
+                            .driver(machine, cfg)
+                            .is_ok_and(|d| Self::stop_printer(&d).1);
+                        if let Some(j) = self.jobs.locked().get_mut(native_id) {
+                            if j.state.active() {
+                                j.state = WorkState::Failed;
+                                j.message = if heard {
+                                    "printer_disconnected: the printer stopped answering".into()
+                                } else {
+                                    "printer_disconnected: the printer stopped answering and the stop did not reach it: look at the printer".into()
+                                };
+                            }
                         }
                     }
                 }
@@ -1983,8 +2173,11 @@ impl Printer3dEngine {
 
     /// The emergency stop: heaters off and motors released at once, the job that was open ends, the machine is latched until an administrator releases it.
     pub fn emergency_stop(&self, machine: &str, cfg: &PrinterConfig) -> PluginResult<Value> {
-        let driver = self.driver(machine, cfg)?;
-        let reached = driver.emergency_stop();
+        // the machine is latched and the jobs end whatever happens to the link: a driver that cannot be made (the address, the certificate) is a printer not reached
+        let reached: Result<(), String> = match self.driver(machine, cfg) {
+            Ok(driver) => driver.emergency_stop().map_err(|e| e.text().to_string()),
+            Err(e) => Err(e.detail()),
+        };
         let mut stopped = false;
         for j in self
             .jobs
@@ -2004,8 +2197,8 @@ impl Printer3dEngine {
             .latched = Some("emergency stop".into());
         match reached {
             Ok(()) => Ok(json!({"stopped": stopped, "latched": true, "printer_reached": true})),
-            Err(e) => Ok(
-                json!({"stopped": stopped, "latched": true, "printer_reached": false, "why": e.text()}),
+            Err(why) => Ok(
+                json!({"stopped": stopped, "latched": true, "printer_reached": false, "why": why}),
             ),
         }
     }
@@ -3025,6 +3218,7 @@ mod tests {
             started: Some(Instant::now()),
             seen_printing: false,
             missed: 0,
+            stop_pending: false,
             done: 0,
             total: 100,
         };
@@ -3243,5 +3437,252 @@ mod tests {
             PrinterConfig::from_settings(&json!({"model": "bambu_a1_mini", "bed_max_c": 151}))
                 .is_err()
         );
+    }
+
+    // ---- hostile programs and a printer that does not hear the stop ----
+
+    fn judged(text: &str) -> Result<Scan, Fault> {
+        scan_program(text, &PrinterConfig::default())
+    }
+
+    #[test]
+    fn a_macro_that_says_a_parameter_twice_is_refused_whatever_the_order() {
+        for text in [
+            "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=0 TARGET=999\n",
+            "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=999 target=0\n",
+            "SET_HEATER_TEMPERATURE HEATER=extruder HEATER=heater_bed TARGET=60\n",
+            "SET_PRESSURE_ADVANCE ADVANCE=0.04 ADVANCE=0.5\n",
+        ] {
+            let e = judged(text).unwrap_err();
+            assert_eq!(e.code, "bad_gcode", "{text}");
+            assert!(e.detail.contains("twice"), "{}", e.detail);
+        }
+        assert!(judged("SET_HEATER_TEMPERATURE HEATER=extruder TARGET=200\nG1 X10 F600\n").is_ok());
+    }
+
+    #[test]
+    fn the_commands_that_move_or_change_limits_or_settings_are_refused() {
+        for text in [
+            "SET_KINEMATIC_POSITION X=0 Y=0 Z=0\n",
+            "SET_GCODE_OFFSET Z=-5\n",
+            "FORCE_MOVE STEPPER=stepper_x DISTANCE=500 VELOCITY=50\n",
+            "SET_STEPPER_ENABLE STEPPER=stepper_x ENABLE=0\n",
+            "SAVE_CONFIG\n",
+            "RUN_SHELL_COMMAND CMD=anything\n",
+            "set_gcode_offset z=1\n",
+            "G5 X10 Y10 I1 J1 P1 Q1\n",
+            "G6 X10\n",
+            "G53 G0 X10\n",
+            "G61 X1\n",
+            "G38.2 Z-10 F100\n",
+            "M92 X1000\n",
+            "M203 X99999\n",
+            "M206 X-500\n",
+            "M211 S0\n",
+            "M302 S1\n",
+            "M500\n",
+            "M502\n",
+            "M851 Z-10\n",
+            // the first word does not hide the second
+            "G91 G5 X10 Y10\n",
+            "G1 X10 F600 M211 S0\n",
+        ] {
+            let e = judged(text).unwrap_err();
+            assert_eq!(e.code, "bad_gcode", "{text}");
+        }
+        // the card commands are refused wherever they stand in the line
+        for text in ["M29 G1 X1\n", "G1 X1 M28 a.gco\n", "M23 a.gco M24\n"] {
+            assert_eq!(judged(text).unwrap_err().code, "bad_gcode", "{text}");
+        }
+    }
+
+    #[test]
+    fn the_velocity_limit_of_klipper_is_judged_against_the_feed_of_the_machine() {
+        let cfg = PrinterConfig::default();
+        let over = scan_program("SET_VELOCITY_LIMIT VELOCITY=100000\n", &cfg).unwrap_err();
+        assert_eq!(over.code, "program_over_limit");
+        assert_eq!(
+            scan_program("SET_VELOCITY_LIMIT VELOCITY=abc\n", &cfg)
+                .unwrap_err()
+                .code,
+            "bad_gcode"
+        );
+        let ok = scan_program(
+            "SET_VELOCITY_LIMIT VELOCITY=100 ACCEL=3000\nG1 X10 F600\n",
+            &cfg,
+        )
+        .unwrap();
+        assert!(ok.max_feed_mm_s >= 100.0 - 1e-9);
+        // the acceleration alone asks nothing that is limited
+        assert!(scan_program("SET_VELOCITY_LIMIT ACCEL=3000\nG1 X10 F600\n", &cfg).is_ok());
+    }
+
+    #[test]
+    fn a_line_that_imitates_the_boundary_or_a_header_of_a_form_is_no_program() {
+        for text in [
+            "G28\r\n------eh3dserver7e5c1b0a\r\nG1 X1 F600\r\n",
+            "G28\n--boundary\nG1 X1 F600\n",
+            "G28\nContent-Disposition: form-data; name=\"root\"\nG1 X1 F600\n",
+            "G28\n  content-type: text/plain\nG1 X1 F600\n",
+        ] {
+            let e = judged(text).unwrap_err();
+            assert_eq!(e.code, "bad_gcode", "{text:?}");
+        }
+        assert!(judged("; -- a comment\nG28\nG1 X1 F600\n").is_ok());
+    }
+
+    /// A printer that takes everything until `deaf` is set, and then answers nothing.
+    struct Deaf(Arc<std::sync::atomic::AtomicBool>, Arc<Mutex<u32>>);
+
+    impl Deaf {
+        fn gone(&self) -> DriverResult<()> {
+            if self.0.load(std::sync::atomic::Ordering::SeqCst) {
+                *self.1.lock().unwrap() += 1;
+                Err(DriverError::Disconnected("no answer".into()))
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    impl PrinterDriver for Deaf {
+        fn state(&self) -> DriverResult<PrinterState> {
+            self.gone()?;
+            Ok(PrinterState {
+                state: "printing",
+                raw: "deaf".into(),
+                heaters: vec![],
+                job: PrinterJob::default(),
+                t_s: 0.0,
+            })
+        }
+        fn start_print(&self, _: &str, _: &str) -> DriverResult<()> {
+            self.gone()
+        }
+        fn pause(&self) -> DriverResult<()> {
+            self.gone()
+        }
+        fn resume(&self) -> DriverResult<()> {
+            self.gone()
+        }
+        fn cancel(&self) -> DriverResult<()> {
+            self.gone()
+        }
+        fn set_target(&self, _: &str, _: f64) -> DriverResult<()> {
+            self.gone()
+        }
+        fn emergency_stop(&self) -> DriverResult<()> {
+            self.gone()
+        }
+        fn gcode(&self, _: &str) -> DriverResult<()> {
+            self.gone()
+        }
+    }
+
+    fn deaf_engine() -> (
+        Printer3dEngine,
+        Arc<std::sync::atomic::AtomicBool>,
+        Arc<Mutex<u32>>,
+    ) {
+        let flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let asked = Arc::new(Mutex::new(0u32));
+        let (f, a) = (flag.clone(), asked.clone());
+        (
+            Printer3dEngine::with_factory(Box::new(move |_| {
+                Ok(Arc::new(Deaf(f.clone(), a.clone())) as Arc<dyn PrinterDriver>)
+            })),
+            flag,
+            asked,
+        )
+    }
+
+    #[test]
+    fn a_stop_the_printer_did_not_hear_leaves_the_job_open_and_is_asked_again() {
+        let (e, deaf, _) = deaf_engine();
+        let cfg = PrinterConfig::default();
+        let p = e.prepare("p1", &cfg, &print(PART)).unwrap();
+        e.start("p1", &cfg, &p.native_id).unwrap();
+        deaf.store(true, std::sync::atomic::Ordering::SeqCst);
+        // the stop does not reach the printer: an error, the job is not told to be stopped and the machine stays busy
+        assert!(e.stop("p1", &cfg, &p.native_id).is_err());
+        assert!(e.busy("p1"));
+        let st = e.status("p1", &cfg, &p.native_id).unwrap();
+        assert!(st.state.active(), "{}", st.message);
+        // the printer hears again: the next look asks for the stop again, and now it is stopped
+        deaf.store(false, std::sync::atomic::Ordering::SeqCst);
+        let st = e.status("p1", &cfg, &p.native_id).unwrap();
+        assert_eq!(st.state, WorkState::Cancelled, "{}", st.message);
+        assert_eq!(st.message, "stopped");
+        assert!(!e.busy("p1"));
+    }
+
+    #[test]
+    fn a_job_given_up_for_silence_says_when_the_stop_did_not_reach_the_printer() {
+        let (e, deaf, asked) = deaf_engine();
+        let cfg = PrinterConfig::default();
+        let p = e.prepare("p1", &cfg, &print(PART)).unwrap();
+        e.start("p1", &cfg, &p.native_id).unwrap();
+        deaf.store(true, std::sync::atomic::Ordering::SeqCst);
+        for _ in 0..2 {
+            e.status("p1", &cfg, &p.native_id).unwrap();
+        }
+        let st = e.status("p1", &cfg, &p.native_id).unwrap();
+        assert_eq!(st.state, WorkState::Failed);
+        assert!(
+            st.message.contains("the stop did not reach it"),
+            "{}",
+            st.message
+        );
+        assert!(
+            *asked.lock().unwrap() > 0,
+            "the printer was told to stop once more"
+        );
+    }
+
+    #[test]
+    fn the_emergency_stop_latches_the_machine_when_the_driver_cannot_be_made_or_does_not_answer() {
+        let e = Printer3dEngine::with_factory(Box::new(|_| {
+            Err(PluginError::Failed(
+                "the certificate no longer matches".into(),
+            ))
+        }));
+        let cfg = PrinterConfig::default();
+        let out = e.emergency_stop("p1", &cfg).unwrap();
+        assert_eq!(
+            (out["latched"].clone(), out["printer_reached"].clone()),
+            (json!(true), json!(false)),
+            "{out}"
+        );
+        assert!(out["why"].as_str().unwrap().contains("certificate"));
+        assert!(e.latched("p1").is_some());
+        // and a latch that the printer did not hear says so
+        let (e, deaf, _) = deaf_engine();
+        let p = e.prepare("p2", &cfg, &print(PART)).unwrap();
+        e.start("p2", &cfg, &p.native_id).unwrap();
+        deaf.store(true, std::sync::atomic::Ordering::SeqCst);
+        let driver = e.driver("p2", &cfg).unwrap();
+        e.latch(
+            "p2",
+            &driver,
+            &Fault {
+                code: "thermal_runaway",
+                detail: "x".into(),
+            },
+        );
+        assert!(e.latched("p2").unwrap().contains("printer_not_reached"));
+    }
+
+    #[test]
+    fn a_key_with_a_line_break_or_a_space_is_no_api_key() {
+        for key in ["abc\r\nX-Evil: 1", "a b", "k\n", "tab\tkey", "ñandú"] {
+            let r = PrinterConfig::from_settings(
+                &json!({"connection": {"kind": "moonraker", "url": "http://printer:7125", "api_key": key}}),
+            );
+            assert!(r.is_err(), "{key:?}");
+        }
+        assert!(PrinterConfig::from_settings(
+            &json!({"connection": {"kind": "moonraker", "url": "http://printer:7125", "api_key": "AbC123-_.xyz"}})
+        )
+        .is_ok());
     }
 }

@@ -917,6 +917,15 @@ struct ApplyBody {
     components: Vec<String>,
 }
 
+/// The refusal of a job (to prepare, to resume or to start) while an update that restarts the server waits or runs.
+pub(crate) fn update_pending() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "update_pending",
+        "an update is waiting or running: it restarts the server and would stop the job",
+    )
+}
+
 /// The update and its undoing restart the server, which stops every running job: neither is done while one runs.
 fn no_job_running(s: &Shared) -> Result<(), ApiError> {
     if s.jobs.locked().list().iter().any(|j| j.state.active()) {
@@ -1802,6 +1811,9 @@ async fn make_job(
     resumed_from: String,
     resume_at_mm: Option<[f64; 3]>,
 ) -> Result<Value, ApiError> {
+    if s.update_restart_pending() {
+        return Err(update_pending());
+    }
     let request = request_of(&body)?;
     let name = request.name().map(str::to_string);
     let id = machine.id.clone();
@@ -2180,6 +2192,7 @@ async fn start_job(
             "machine_busy",
             "another job is running on this machine",
         )),
+        Err(StartError::UpdatePending) => Err(update_pending()),
         Err(StartError::Plan(code, detail)) => Err(ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             code,

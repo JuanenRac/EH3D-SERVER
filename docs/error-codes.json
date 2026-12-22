@@ -965,6 +965,11 @@
     "status": 404
   },
   {
+    "code": "update_pending",
+    "description": "An update that restarts the server is waiting or running: no job is prepared, resumed or started until it ends, because the restart would stop it.",
+    "status": 409
+  },
+  {
     "code": "update_refused",
     "description": "The update helper refused the request.",
     "status": 409

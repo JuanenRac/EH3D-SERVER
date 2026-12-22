@@ -26,6 +26,8 @@ use crate::sync::Locked;
 
 /// The phones the server keeps.
 pub const MAX_DEVICES: usize = 100;
+/// The phones one person may register: the rest of the list is for the others, whom the notices also have to reach.
+pub const MAX_DEVICES_PER_USER: usize = 5;
 /// The longest registration token that is taken.
 pub const MAX_TOKEN: usize = 4096;
 const SCOPE: &str = "https://www.googleapis.com/auth/firebase.messaging";
@@ -67,10 +69,14 @@ impl Devices {
     /// Adds a phone, or moves it to the person who registers it now. False when the list is full.
     pub fn add(&self, token: &str, user: &str, now: u64) -> std::io::Result<bool> {
         let mut list = self.list.locked();
-        list.retain(|d| d.token != token);
-        if list.len() >= MAX_DEVICES {
+        // judged before anything is taken away: a refused phone leaves the list as it was, and the phone that was moved stays with its person
+        let others = list.iter().filter(|d| d.token != token);
+        if others.clone().count() >= MAX_DEVICES
+            || others.filter(|d| d.user == user).count() >= MAX_DEVICES_PER_USER
+        {
             return Ok(false);
         }
+        list.retain(|d| d.token != token);
         list.push(Device {
             token: token.to_string(),
             user: user.to_string(),
@@ -516,11 +522,26 @@ mod tests {
         assert!(devices.add("one", "luis", 2).unwrap());
         assert_eq!(devices.all().len(), 1);
         assert_eq!(devices.all()[0].user, "luis");
-        for i in 1..MAX_DEVICES {
-            assert!(devices.add(&format!("t{i}"), "ana", 3).unwrap());
+        // a person has as many phones as the server gives to one, and the others still find room
+        for i in 1..MAX_DEVICES_PER_USER {
+            assert!(devices.add(&format!("a{i}"), "luis", 3).unwrap());
         }
-        assert!(!devices.add("one-more", "ana", 4).unwrap());
+        assert!(!devices.add("one-more", "luis", 4).unwrap());
+        assert!(!devices.add("one-more", "luis", 4).unwrap());
+        assert!(devices.add("another", "ana", 4).unwrap());
+        // moving a phone to the person who has the most is also refused, and the phone stays with its person
+        assert!(!devices.add("another", "luis", 5).unwrap());
+        assert!(devices
+            .all()
+            .iter()
+            .any(|d| d.token == "another" && d.user == "ana"));
+        for i in 0..40 {
+            for k in 0..MAX_DEVICES_PER_USER {
+                let _ = devices.add(&format!("u{i}-{k}"), &format!("user{i}"), 6);
+            }
+        }
         assert_eq!(Devices::open(&dir).all().len(), MAX_DEVICES);
+        assert!(!devices.add("late", "newcomer", 7).unwrap());
         assert!(devices.remove("one").unwrap());
         assert!(!devices.remove("one").unwrap());
         std::fs::remove_dir_all(&dir).unwrap();

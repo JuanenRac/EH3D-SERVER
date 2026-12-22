@@ -247,10 +247,11 @@ impl<L: SerialLink> PrinterDriver for MarlinDriver<L> {
         }
         let (marks, lines) = layer_marks(gcode);
         self.ask(&format!("M28 {file}"))?;
-        for line in &lines {
-            self.ask(line)?;
-        }
-        self.ask("M29")?;
+        // the file of the card is closed whatever happens to a line: a write left open takes the next lines in
+        let written = lines.iter().try_for_each(|line| self.ask(line).map(|_| ()));
+        let closed = self.ask("M29");
+        written?;
+        closed?;
         self.ask(&format!("M23 {file}"))?;
         self.ask("M24")?;
         *self.track.locked() = MarlinTrack {
@@ -681,6 +682,39 @@ mod tests {
         );
         assert_eq!(s.job.name, "part.gco");
         assert!(d.start_print("bad name", PROGRAM).is_err());
+    }
+
+    /// A line that notes what it was told and fails on the line that says `fail_on`.
+    struct Noting {
+        told: Mutex<Vec<String>>,
+        fail_on: &'static str,
+    }
+
+    impl SerialLink for Noting {
+        fn exchange(&self, line: &str) -> Result<Vec<String>, String> {
+            self.told.locked().push(line.to_string());
+            if line.starts_with(self.fail_on) {
+                Err("the line broke".into())
+            } else {
+                Ok(vec!["ok".into()])
+            }
+        }
+    }
+
+    #[test]
+    fn the_file_of_the_card_is_closed_when_a_line_fails_in_the_middle_of_the_write() {
+        let d = MarlinDriver::new(Noting {
+            told: Mutex::new(Vec::new()),
+            fail_on: "G1 X2",
+        });
+        assert!(d
+            .start_print("part.gco", "G28\nG1 X1 E1\nG1 X2 E1\nG1 X3 E1\n")
+            .is_err());
+        let told = d.link.told.locked().clone();
+        assert_eq!(told.first().map(String::as_str), Some("M28 part.gco"));
+        assert_eq!(told.last().map(String::as_str), Some("M29"), "{told:?}");
+        // and nothing was started
+        assert!(!told.iter().any(|l| l.starts_with("M23") || l == "M24"));
     }
 
     #[test]
