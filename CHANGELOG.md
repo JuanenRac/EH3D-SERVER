@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **A CNC program has a ceiling for its feed, and a full circle that names no axis is held to the travel (safety; new setting of the `cnc` machines; tested in unit tests, nothing was tried on a machine):** `feed_max_mm_min` (1 to 30000, 30000 by default) refuses a program with a faster `F` (`422 bad_gcode`). An arc written with `I`, `J` or `R` alone (`G2 I-40`) was skipped by the look at the travel and at the estimate, so a circle leaving the machine was accepted; it is now refused like any other move. `docs/settings-contract.json` and `docs/MACHINE_PLUGINS.md` have the setting. **Clients:** the setting is new in the contract copy.
+
+- **A CAM job says whether its program was held to a travel (tested in unit tests):** the view of `drill`, `outline`, `isolate`, `stencil` and `autolevel` has `travel_check`: `on` (`travel_x_mm` and `travel_y_mm` are set), `partial` (one of them) or `off` (none: the program may reach any X and Y). **Clients:** show `off` and `partial` as a warning (no client does yet).
+
+- **A board report says when the request loosened the rules (tested in unit tests and through the router):** `rules_check` of the board stations and the checks of the gerber worker answer `rules_source` (`station` or `request`) and `rules_looser`, the rules that ask less than the ones of the machine. A request may still put its own rules; the verdict does not change. **Clients:** show a `pass` with a non-empty `rules_looser` as a pass by the rules of the request (no client does yet).
+
 ## [0.3.6] - Folder projects, trusted proxy list and bounded requests
 
 - **A list of trusted addresses skips the limit of wrong passwords per address (new setting of the file only, empty by default; tested in the unit tests of the logins and of the settings):** `login_ip_trusted` holds up to 16 addresses of the socket (the reverse proxy of this computer, a station of the workshop) that `login_ip_limit` never counts or blocks, so that everybody behind a proxy is not locked out by one person's mistakes; the limit of each user name still holds for them. It is in the settings contract and in `server.cfg.example`. **Clients:** the new setting is in the contract copy.

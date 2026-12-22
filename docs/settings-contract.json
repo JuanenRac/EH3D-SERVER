@@ -9825,6 +9825,36 @@
             }
           },
           {
+            "key": "feed_max_mm_min",
+            "secret": false,
+            "type": "number",
+            "min": 1,
+            "max": 30000,
+            "default": 30000,
+            "unit": "mm/min",
+            "stricter": "lower",
+            "label": {
+              "en": "Fastest programmed feed",
+              "es": "Avance máximo de programa",
+              "de": "Höchster Programmvorschub",
+              "fr": "Avance maximale de programme",
+              "it": "Avanzamento massimo di programma",
+              "ja": "プログラムの最大送り速度",
+              "zh": "程序最大进给速度",
+              "pt": "Avanço máximo do programa"
+            },
+            "help": {
+              "en": "The fastest feed (F) a program may ask of the machine.",
+              "es": "El avance (F) más rápido que puede pedir un programa.",
+              "de": "Schnellster Vorschub (F), den ein Programm verlangen darf.",
+              "fr": "L'avance (F) la plus rapide qu'un programme peut demander.",
+              "it": "L'avanzamento (F) più veloce che un programma può chiedere.",
+              "ja": "プログラムが指定できる最も速い送り(F)。",
+              "zh": "程序可要求的最快进给（F）。",
+              "pt": "O avanço (F) mais rápido que um programa pode pedir."
+            }
+          },
+          {
             "key": "rapid_mm_min",
             "secret": false,
             "type": "number",

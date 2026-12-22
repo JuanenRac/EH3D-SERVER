@@ -77,6 +77,7 @@ PLUGINS = {
         "jog_max_mm": number(0.01, 500, 50, "mm", LOWER),
         "jog_max_feed": number(1, 30000, 1000, "mm/min", LOWER),
         "spindle_max_rpm": number(0, 65535, 12000, "rpm", LOWER),
+        "feed_max_mm_min": number(1, 30000, 30000, "mm/min", LOWER),
         "rapid_mm_min": number(1, 100000, 3000, "mm/min"),
         "latch_on_stop": flag(True, True),
         "step_ms": number(0, 3600000, 20, "ms"),
@@ -525,6 +526,9 @@ TEXTS = {
     "source": (
         ["Source of the messages", "Origen de los mensajes", "Quelle der Nachrichten", "Source des messages", "Origine dei messaggi", "メッセージの取得元", "消息来源", "Origem das mensagens"],
         ["simulated, a capture file, or the real network link, which only reads.", "Simulado, un fichero de captura o la red real, que solo lee.", "Simuliert, Aufzeichnung oder echtes Netz, das nur liest.", "Simulé, fichier de capture ou réseau réel, en lecture seule.", "Simulato, file di cattura o rete reale, in sola lettura.", "模擬、キャプチャ、または読み取り専用の実ネットワーク。", "模拟、抓取记录或只读的真实网络连接。", "Simulado, ficheiro de captura ou a ligação real, que só lê."]),
+    "feed_max_mm_min": (
+        ["Fastest programmed feed", "Avance máximo de programa", "Höchster Programmvorschub", "Avance maximale de programme", "Avanzamento massimo di programma", "プログラムの最大送り速度", "程序最大进给速度", "Avanço máximo do programa"],
+        ["The fastest feed (F) a program may ask of the machine.", "El avance (F) más rápido que puede pedir un programa.", "Schnellster Vorschub (F), den ein Programm verlangen darf.", "L'avance (F) la plus rapide qu'un programme peut demander.", "L'avanzamento (F) più veloce che un programma può chiedere.", "プログラムが指定できる最も速い送り(F)。", "程序可要求的最快进给（F）。", "O avanço (F) mais rápido que um programa pode pedir."]),
     "spindle_max_rpm": (
         ["Most spindle turns", "Revoluciones máximas del husillo", "Höchste Spindeldrehzahl", "Vitesse de broche maximale", "Giri massimi del mandrino", "主軸の最高回転数", "主轴最高转速", "Rotações máximas da árvore"],
         ["The most turns a program may ask of the spindle.", "Las revoluciones que como mucho puede pedir un programa.", "Höchste Drehzahl, die ein Programm verlangen darf.", "Le régime maximal qu'un programme peut demander.", "I giri massimi che un programma può chiedere.", "プログラムが指定できる最高回転数。", "程序可要求的主轴最高转速。", "As rotações máximas que um programa pode pedir."]),

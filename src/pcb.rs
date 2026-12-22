@@ -216,6 +216,20 @@ fn rules_of(request: &Value, cfg: &PcbConfig) -> PluginResult<PcbConfig> {
     Ok(rules)
 }
 
+/// The rules of `rules` that ask less of a board than the ones of the station: a "pass" got with them is not a pass of the station.
+fn looser_than(rules: &PcbConfig, station: &PcbConfig) -> Vec<&'static str> {
+    [
+        ("min_track_mm", rules.min_track < station.min_track),
+        ("min_gap_mm", rules.min_gap < station.min_gap),
+        ("min_drill_mm", rules.min_drill < station.min_drill),
+        ("max_drill_mm", rules.max_drill > station.max_drill),
+        ("min_edge_mm", rules.min_edge < station.min_edge),
+    ]
+    .into_iter()
+    .filter_map(|(name, looser)| looser.then_some(name))
+    .collect()
+}
+
 struct Violations {
     errors: usize,
     warnings: usize,
@@ -406,7 +420,10 @@ pub fn rules_check(request: &Value, cfg: &PcbConfig) -> PluginResult<Report> {
         );
     }
     let verdict = if v.errors == 0 { "pass" } else { "fail" };
+    let looser = looser_than(&rules, cfg);
     let body = json!({
+        "rules_source": if request.get("rules").is_some() { "request" } else { "station" },
+        "rules_looser": looser,
         "kind": "rules_check", "verdict": verdict, "errors": v.errors, "warnings": v.warnings,
         "checked": { "tracks": tracks.len(), "clearances": gaps.len(), "drills": drills.len() },
         "rules": {
@@ -980,6 +997,17 @@ mod tests {
         .unwrap();
         assert_eq!(loose.verdict, Some("pass"));
         assert_eq!(loose.body["rules"]["min_track_mm"], 0.1);
+        // a pass got with rules looser than the station's says so
+        assert_eq!(loose.body["rules_source"], "request");
+        assert_eq!(loose.body["rules_looser"], json!(["min_track_mm"]));
+        assert_eq!(strict.body["rules_source"], "station");
+        assert_eq!(strict.body["rules_looser"], json!([]));
+        let tighter = rules_check(
+            &json!({"board": board, "rules": {"min_track_mm": 1.0, "max_drill_mm": 5.0}}),
+            &cfg(),
+        )
+        .unwrap();
+        assert_eq!(tighter.body["rules_looser"], json!([]));
         for bad in [
             json!({"board": board, "rules": {"min_track": 1}}),
             json!({"board": board, "rules": {"min_track_mm": 9}}),

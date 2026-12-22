@@ -135,7 +135,7 @@ The simulated head takes the part off its feeder when it picks, so a feeder that
 
 Board stations that make reports and checks and move nothing. A **simulator** of the time a station takes; the reports themselves are made from the data the job brings. The machines are made with `POST /work/machines` (`"plugin": "pcb"`). Settings: the rules of the maker `min_track_mm`, `min_gap_mm`, `min_drill_mm`, `max_drill_mm` and `min_edge_mm`, `drill_hit_s`, `max_items`, `fail_on_violation`, `item_ms` and `sim_rate`.
 
-* `rules_check`: `{"board": {"outline": {"width_mm", "height_mm"}, "tracks": [{"width_mm"}], "clearances": [{"gap_mm"}], "drills": [{"dia_mm", "x", "y"}]}, "rules": {...}}` against the rules (the request may put its own over the ones of the station). It lists every `track_width`, `clearance`, `drill_small`, `drill_outside` and `drill_edge` error and every `drill_large`, `drill_duplicate` and `no_outline` warning with the item, the value and the limit, and gives the verdict `pass` or `fail`.
+* `rules_check`: `{"board": {"outline": {"width_mm", "height_mm"}, "tracks": [{"width_mm"}], "clearances": [{"gap_mm"}], "drills": [{"dia_mm", "x", "y"}]}, "rules": {...}}` against the rules (the request may put its own over the ones of the station; the report says `rules_source`, `station` or `request`, and in `rules_looser` the rules that ask less than the station's, which a client has to show next to a `pass`). It lists every `track_width`, `clearance`, `drill_small`, `drill_outside` and `drill_edge` error and every `drill_large`, `drill_duplicate` and `no_outline` warning with the item, the value and the limit, and gives the verdict `pass` or `fail`.
 * `drill_report`: the tools (holes of the same size), how many hits and how many are plated, the travel and an estimate of the time.
 * `bom_report`: the parts grouped by value and footprint, the references that repeat (error) and the parts with no value or footprint (warning).
 * `inspect`: `{"measurements": [{"name", "nominal", "tolerance", "value"}]}` each judged against its tolerance.
@@ -156,6 +156,7 @@ CNC machines: routers, mills and engravers driven by G-code. A **simulator**: th
 | `jog_max_mm` | the longest jog, 0.01 to 500 (50 by default) |
 | `jog_max_feed` | the fastest jog feed in mm/min, 1 to 30000 (1000 by default) |
 | `spindle_max_rpm` | the most turns a program may ask of the spindle, 0 to 65535 (12000 by default) |
+| `feed_max_mm_min` | the fastest feed (F) a program may ask in mm/min, 1 to 30000 (30000 by default); a faster one is `422 bad_gcode` |
 | `rapid_mm_min` | the speed of a rapid move for the estimate, 1 to 100000 (3000 by default) |
 | `latch_on_stop` | an emergency stop latches the machine until an administrator releases it (true by default) |
 | `step_ms` | the milliseconds one line takes in the simulator, 0 to 3600000 (20 by default; 0 ends a job as soon as it runs) |
@@ -203,7 +204,7 @@ Workers that read Gerber and drill files and check a board; they move nothing. A
 The files come in the request (`"files": [{"name": "board.gtl", "text": "..."}]`, up to 64) or are one artifact (`"artifact"`). The readers are small: RS-274X with its format, units, apertures (`C`, `R`, `O`, `P`), draws, flashes, regions and `%TF.FileFunction`, and Excellon with its tools and hits; the function of a file comes from its attribute or from its name (`.gtl`, `-F_Cu.gbr`, `-Edge_Cuts.gbr`, `.drl`...). An arc is taken as the straight line between its ends and an aperture made by a macro has no size, so the checks that need a size skip it. A file that does not read is `422 bad_gerber` with its name, one that uses coordinates before it says its units is `422 unit_unknown`, and a check with no copper layer or a job with no file is `422 missing_layer`.
 
 * `{"kind": "load", ...}` lists the layers (function, units, box, apertures, tracks, pads, regions, holes, tools) and the size of the board.
-* `{"kind": "drc", ..., "rules": {...}}` goes over the rules (the request may put its own over the worker's; one out of its range is `422 bad_rules`): `track_width`, `clearance` (between pads of one layer), `track_clearance` (between two tracks of one layer, from the copper edge of one to the copper edge of the other; tracks that touch or cross are taken as one net, because the check has no nets, and a layer with more than 2500 tracks gets the warning `track_clearance_skipped` instead), `hole_small`, `hole_outside`, `hole_edge`, `annular_ring` (against the pad at the same place), `copper_edge`, and the warnings `no_outline` and `clearance_skipped`. The verdict is `pass` or `fail`; findings past `max_findings` are counted and the list says it is cut.
+* `{"kind": "drc", ..., "rules": {...}}` goes over the rules (the request may put its own over the worker's; one out of its range is `422 bad_rules`; the answer says `rules_source` and in `rules_looser` the rules that ask less than the worker's): `track_width`, `clearance` (between pads of one layer), `track_clearance` (between two tracks of one layer, from the copper edge of one to the copper edge of the other; tracks that touch or cross are taken as one net, because the check has no nets, and a layer with more than 2500 tracks gets the warning `track_clearance_skipped` instead), `hole_small`, `hole_outside`, `hole_edge`, `annular_ring` (against the pad at the same place), `copper_edge`, and the warnings `no_outline` and `clearance_skipped`. The verdict is `pass` or `fail`; findings past `max_findings` are counted and the list says it is cut.
 * `{"kind": "report", ..., "format": "text" | "json"}` is both, with the text or the data of the report in the `view`.
 
 Progress counts the checks done (one for `load`, six for the others), each taking `item_ms`. The result is in the `view` of the job; the files are not kept.
@@ -221,7 +222,7 @@ Workers that make G-code and check a program; they move nothing. The machines ar
 | `max_spindle_rpm` | the most turns a job may ask, 0 to 65535 (30000 by default) |
 | `max_safe_z_mm` | the highest safe height a job may ask, 0.1 to 100 (50 by default) |
 | `travel_x_mm` | the travel of X, 0 to 5000: the work has to fit 0 to this (not set: not checked) |
-| `travel_y_mm` | the travel of Y, 0 to 5000 (not set: not checked) |
+| `travel_y_mm` | the travel of Y, 0 to 5000 (not set: not checked; the answer of a job that makes a program says `travel_check`: `on`, `partial` or `off`) |
 | `max_gcode_lines` | the most lines of G-code a job may make or check, 100 to 1000000 (200000 by default) |
 | `max_grid_cells` | the most cells of the grid of an isolation, 10000 to 20000000 (4000000 by default) |
 | `max_input_mib` | the most text a job may bring, 1 to 64 MiB (64 by default) |
