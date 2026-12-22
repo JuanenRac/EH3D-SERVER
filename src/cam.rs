@@ -133,6 +133,40 @@ impl CamConfig {
     }
 }
 
+/// The longest a CAM job may compute, in milliseconds: a job runs on a worker thread that nothing can cancel, so each loop that grows with the input looks at the clock.
+const CAM_MAX_MS: u64 = 20_000;
+
+/// The smallest peck of a drill, in millimetres: a peck of a thousandth of a millimetre would ask for millions of moves for one hole.
+const MIN_PECK_MM: f64 = 0.05;
+
+/// Refuses the job when it has computed for longer than `CAM_MAX_MS`.
+fn on_time(started: &std::time::Instant) -> PluginResult<()> {
+    if started.elapsed().as_millis() > u128::from(CAM_MAX_MS) {
+        return Err(PluginError::Coded(
+            "too_big",
+            format!(
+                "the job took longer than {} s to compute: it was stopped",
+                CAM_MAX_MS / 1000
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Refuses the job when its program already has more lines than the settings allow, before the rest of it is made.
+fn within_lines(lines: usize, cfg: &CamConfig) -> PluginResult<()> {
+    if lines > cfg.max_lines {
+        return Err(PluginError::Coded(
+            "too_big",
+            format!(
+                "the program would have more than {} lines, the most is {} (max_gcode_lines)",
+                lines, cfg.max_lines
+            ),
+        ));
+    }
+    Ok(())
+}
+
 fn bad(why: impl Into<String>) -> PluginError {
     PluginError::Coded("bad_params", why.into())
 }
@@ -234,6 +268,12 @@ fn footer(c: &Cut) -> Vec<String> {
 fn make_drill(layers: &[Layer], params: &Value, cfg: &CamConfig) -> PluginResult<Made> {
     let cut = cut_params(params, cfg, 1.8)?;
     let peck = param(params, "peck_mm", 0.0, 0.0, cfg.max_depth)?;
+    if peck > 0.0 && peck < MIN_PECK_MM {
+        return Err(bad(format!(
+            "peck_mm is 0 (no pecking) or at least {MIN_PECK_MM} mm"
+        )));
+    }
+    let started = std::time::Instant::now();
     let (dx, dy) = (
         param(params, "offset_x_mm", 0.0, -5000.0, 5000.0)?,
         param(params, "offset_y_mm", 0.0, -5000.0, 5000.0)?,
@@ -268,6 +308,8 @@ fn make_drill(layers: &[Layer], params: &Value, cfg: &CamConfig) -> PluginResult
         ));
     }
     check_travel(cfg, &holes.iter().map(|h| h.1).collect::<Vec<_>>())?;
+    // every hole is at least three lines: a job with more holes than the program may have lines is refused before it is worked out
+    within_lines(holes.len().saturating_mul(3), cfg)?;
     holes.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut lines = header(&cut, "drill");
     let (mut here, mut sizes, mut count) = ((0.0, 0.0), Vec::new(), 0usize);
@@ -299,10 +341,13 @@ fn make_drill(layers: &[Layer], params: &Value, cfg: &CamConfig) -> PluginResult
                 .map_or(0, |(k, _)| k);
             let at = group.swap_remove(k);
             here = at;
+            on_time(&started)?;
+            within_lines(lines.len(), cfg)?;
             lines.push(format!("G0 X{} Y{}", num(at.0), num(at.1)));
             if peck > 0.0 {
                 let mut z = 0.0;
                 while z < cut.depth - 1e-9 {
+                    within_lines(lines.len(), cfg)?;
                     z = (z + peck).min(cut.depth);
                     lines.push(format!("G1 Z{} F{}", num(-z), num(cut.feed)));
                     lines.push(format!("G0 Z{}", num(cut.safe_z)));
@@ -452,6 +497,7 @@ fn rasterize(
     reach: f64,
     res: f64,
     max_cells: usize,
+    started: &std::time::Instant,
 ) -> PluginResult<(Grid, Vec<bool>)> {
     if layer.regions > 0 {
         return Err(bad(
@@ -490,6 +536,7 @@ fn rasterize(
         (a.min(n - 1), b)
     };
     for t in &layer.tracks {
+        on_time(started)?;
         let r = t.width / 2.0;
         let (i0, i1) = cell_range(
             t.from.0.min(t.to.0) - r - res,
@@ -512,6 +559,7 @@ fn rasterize(
         }
     }
     for f in &layer.flashes {
+        on_time(started)?;
         let (sw, sh) = f.shape.size().unwrap_or((0.0, 0.0));
         let (i0, i1) = cell_range(f.at.0 - sw / 2.0 - res, f.at.0 + sw / 2.0 + res, x0, w);
         let (j0, j1) = cell_range(f.at.1 - sh / 2.0 - res, f.at.1 + sh / 2.0 + res, y0, h);
@@ -535,10 +583,16 @@ fn rasterize(
 }
 
 /// The cells within `radius` of a copper cell.
-fn dilate(grid: &Grid, copper: &[bool], radius: f64) -> Vec<bool> {
+fn dilate(
+    grid: &Grid,
+    copper: &[bool],
+    radius: f64,
+    started: &std::time::Instant,
+) -> PluginResult<Vec<bool>> {
     let rc = (radius / grid.res).ceil() as i64;
     let mut disc: Vec<(i64, i64)> = Vec::new();
     for dj in -rc..=rc {
+        on_time(started)?;
         for di in -rc..=rc {
             if ((di * di + dj * dj) as f64).sqrt() * grid.res <= radius {
                 disc.push((di, dj));
@@ -551,6 +605,7 @@ fn dilate(grid: &Grid, copper: &[bool], radius: f64) -> Vec<bool> {
             if !copper[grid.at(i, j)] {
                 continue;
             }
+            on_time(started)?;
             for &(di, dj) in &disc {
                 let (ni, nj) = (i as i64 + di, j as i64 + dj);
                 if ni >= 0 && nj >= 0 && (ni as usize) < grid.w && (nj as usize) < grid.h {
@@ -559,7 +614,7 @@ fn dilate(grid: &Grid, copper: &[bool], radius: f64) -> Vec<bool> {
             }
         }
     }
-    out
+    Ok(out)
 }
 
 /// The loops that run along the edge of the cells of `mask`, the inside on the left.
@@ -615,22 +670,26 @@ fn loops_of(grid: &Grid, mask: &[bool]) -> Vec<Vec<(i64, i64)>> {
 
 /// Takes out the points of a closed loop that a straight line through their neighbours stays within `tol` of.
 fn simplify(points: &[(f64, f64)], tol: f64) -> Vec<(f64, f64)> {
-    fn rec(p: &[(f64, f64)], lo: usize, hi: usize, tol: f64, keep: &mut Vec<bool>) {
-        if hi <= lo + 1 {
-            return;
-        }
-        let (mut far, mut at) = (0.0, lo);
-        for k in lo + 1..hi {
-            let d = dist_to_segment(p[k], p[lo], p[hi]);
-            if d > far {
-                far = d;
-                at = k;
+    // a list of the stretches still to look at, not a recursion: a loop of millions of points must not run the thread out of stack
+    fn rec(p: &[(f64, f64)], lo: usize, hi: usize, tol: f64, keep: &mut [bool]) {
+        let mut todo = vec![(lo, hi)];
+        while let Some((lo, hi)) = todo.pop() {
+            if hi <= lo + 1 {
+                continue;
             }
-        }
-        if far > tol {
-            keep[at] = true;
-            rec(p, lo, at, tol, keep);
-            rec(p, at, hi, tol, keep);
+            let (mut far, mut at) = (0.0, lo);
+            for k in lo + 1..hi {
+                let d = dist_to_segment(p[k], p[lo], p[hi]);
+                if d > far {
+                    far = d;
+                    at = k;
+                }
+            }
+            if far > tol {
+                keep[at] = true;
+                todo.push((lo, at));
+                todo.push((at, hi));
+            }
         }
     }
     let mut closed: Vec<(f64, f64)> = points.to_vec();
@@ -689,7 +748,8 @@ fn make_isolate(
                 "the job needs a copper layer (name it in `layer` if there are several)".into(),
             )
         })?;
-    let (grid, copper) = rasterize(layer, tool, reach, res, cfg.max_cells)?;
+    let started = std::time::Instant::now();
+    let (grid, copper) = rasterize(layer, tool, reach, res, cfg.max_cells, &started)?;
     let mut lines = header(&cut, "isolate");
     let (mut length, mut loops_total) = (0.0, 0usize);
     let mut here = (0.0, 0.0);
@@ -702,8 +762,10 @@ fn make_isolate(
             &grid,
             &copper,
             radius + grid.res * (2.0 * std::f64::consts::FRAC_1_SQRT_2 + 0.25),
-        );
+            &started,
+        )?;
         for l in loops_of(&grid, &grown) {
+            on_time(&started)?;
             let pts: Vec<(f64, f64)> = l
                 .iter()
                 .map(|&(i, j)| (grid.x0 + i as f64 * grid.res, grid.y0 + j as f64 * grid.res))
@@ -713,6 +775,8 @@ fn make_isolate(
     }
     check_travel(cfg, &all.iter().flatten().copied().collect::<Vec<_>>())?;
     while !all.is_empty() {
+        on_time(&started)?;
+        within_lines(lines.len(), cfg)?;
         let k = all
             .iter()
             .enumerate()
@@ -1001,7 +1065,11 @@ fn make_stencil(
     let mut lines = header(&cut, "stencil");
     let (mut here, mut length) = ((0.0, 0.0), 0.0);
     let total = pads.len();
+    // every aperture is at least five lines: more pads than the program may have lines are refused before the order is worked out
+    within_lines(total.saturating_mul(5), cfg)?;
+    let started = std::time::Instant::now();
     while !pads.is_empty() {
+        on_time(&started)?;
         let k = pads
             .iter()
             .enumerate()
@@ -1726,6 +1794,29 @@ mod tests {
         let p = run(json!({"kind": "drill", "files": [{"name": "a.drl", "text": DRILL}], "params": {"peck_mm": 0.9, "depth_mm": 1.8}})).unwrap();
         let g = gcode_of(&p);
         assert!(g.contains("G1 Z-0.9 F100") && g.contains("G1 Z-1.8 F100"));
+    }
+
+    #[test]
+    fn a_tiny_peck_is_refused_and_a_job_over_the_lines_stops_while_it_is_made() {
+        let files = json!([{"name": "a.drl", "text": DRILL}]);
+        for peck in [1e-9, 1e-300, 0.01] {
+            let e = run(json!({"kind": "drill", "files": files, "params": {"peck_mm": peck, "depth_mm": 1.8}}))
+                .err()
+                .unwrap();
+            assert_eq!(e.code(), "bad_params", "{peck}");
+        }
+        // the smallest peck allowed makes hundreds of lines for one hole: with room for few lines the job stops at once, before the end
+        let started = std::time::Instant::now();
+        let cfg = CamConfig {
+            max_lines: 100,
+            ..CamConfig::default()
+        };
+        let e = CamEngine::default()
+            .prepare("w1", &cfg, &json!({"kind": "drill", "files": files, "params": {"peck_mm": 0.05, "depth_mm": 3.0}}))
+            .err()
+            .unwrap();
+        assert_eq!(e.code(), "too_big");
+        assert!(started.elapsed().as_secs() < 5);
     }
 
     #[test]
