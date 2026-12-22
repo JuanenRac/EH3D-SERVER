@@ -241,6 +241,15 @@ fn check_travel(cfg: &CamConfig, points: &[(f64, f64)]) -> PluginResult<()> {
     Ok(())
 }
 
+/// Whether the work was compared with the travel of both axes (`on`), of one (`partial`) or of none (`off`).
+fn travel_check(cfg: &CamConfig) -> &'static str {
+    match cfg.travel {
+        [Some(_), Some(_)] => "on",
+        [None, None] => "off",
+        _ => "partial",
+    }
+}
+
 /// The finished program and what a client reads of it.
 struct Made {
     lines: Vec<String>,
@@ -1483,6 +1492,10 @@ impl CamEngine {
             ));
         }
         let mut view = json!({"kind": kind, "result": made.note, "lines": made.lines.len()});
+        // a program made with no travel set was never compared with the size of a machine: the answer says so
+        if !matches!(kind, "verify" | "inspect") {
+            view["travel_check"] = json!(travel_check(cfg));
+        }
         // a program is in the view when the job made one (`verify`, `inspect` and a probe map only report)
         if !matches!(kind, "verify" | "inspect") && !made.lines.is_empty() {
             view["gcode"] = json!(made.lines.join("\n") + "\n");
@@ -1513,6 +1526,23 @@ mod tests {
 
     fn gcode_of(p: &Prepared) -> String {
         p.view["gcode"].as_str().unwrap().to_string()
+    }
+
+    #[test]
+    fn a_program_made_with_no_travel_set_says_that_it_was_not_checked() {
+        let request = json!({"kind": "drill", "files": [{"name": "a.drl", "text": DRILL}]});
+        for (travel, word) in [
+            ([None, None], "off"),
+            ([Some(500.0), None], "partial"),
+            ([Some(500.0), Some(500.0)], "on"),
+        ] {
+            let cfg = CamConfig {
+                travel,
+                ..CamConfig::default()
+            };
+            let p = CamEngine::default().prepare("w1", &cfg, &request).unwrap();
+            assert_eq!(p.view["travel_check"], word);
+        }
     }
 
     #[test]

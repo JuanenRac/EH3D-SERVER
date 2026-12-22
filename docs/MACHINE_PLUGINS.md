@@ -221,7 +221,7 @@ Workers that make G-code and check a program; they move nothing. The machines ar
 | `max_spindle_rpm` | the most turns a job may ask, 0 to 65535 (30000 by default) |
 | `max_safe_z_mm` | the highest safe height a job may ask, 0.1 to 100 (50 by default) |
 | `travel_x_mm` | the travel of X, 0 to 5000: the work has to fit 0 to this (not set: not checked) |
-| `travel_y_mm` | the travel of Y, 0 to 5000 (not set: not checked) |
+| `travel_y_mm` | the travel of Y, 0 to 5000 (not set: not checked; the answer of a job that makes a program says `travel_check`: `on`, `partial` or `off`) |
 | `max_gcode_lines` | the most lines of G-code a job may make or check, 100 to 1000000 (200000 by default) |
 | `max_grid_cells` | the most cells of the grid of an isolation, 10000 to 20000000 (4000000 by default) |
 | `max_input_mib` | the most text a job may bring, 1 to 64 MiB (64 by default) |
