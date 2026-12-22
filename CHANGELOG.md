@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **A project file that cannot be read gives its code and a fixed sentence (safety; tested through the router):** the message was the one of the reader, with the names of entries the author of the file chose and, when it was cut before the path was taken out, part of a path of the disk.
+
 - **The link to Moonraker and OctoPrint is bounded (safety; tested in unit tests, no real printer was used):** a link-local, unspecified, multicast or broadcast address is refused when the printer is talked to, what a printer says is wrong is cut to 200 characters, and the whole send of a program has a time limit (it had one for each write only). Public addresses are still accepted.
 
 - **A print that does not start leaves no heater on (safety; tested with a model of a printer, nothing was tried on a printer):** the targets of the preheat were set before the program was sent, and when the printer refused it the job went back to waiting with the hotend and the bed hot and nothing watching them. The heaters are now switched off, unless the printer says it is printing.
