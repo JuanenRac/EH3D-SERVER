@@ -499,13 +499,18 @@ pub fn drill_report(request: &Value, cfg: &PcbConfig) -> PluginResult<Report> {
     })
 }
 
+/// The most parts all the quantities of one list may add up to.
+const MAX_BOM_PARTS: usize = 10_000_000;
+
 /// `bom_report`: the parts grouped by value and footprint.
 pub fn bom_report(request: &Value, cfg: &PcbConfig) -> PluginResult<Report> {
     let parts = list(request, "components", cfg)?;
     if parts.is_empty() {
         return bad("a bom_report request has the list `components`");
     }
-    let mut groups: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+    // by value and footprint: the number of parts and the references of the lines
+    type BomGroup = (usize, Vec<String>);
+    let mut groups: BTreeMap<(String, String), BomGroup> = BTreeMap::new();
     let mut seen: HashMap<String, usize> = HashMap::new();
     let (mut errors, mut warnings) = (0usize, 0usize);
     let mut issues: Vec<Value> = Vec::new();
@@ -557,27 +562,23 @@ pub fn bom_report(request: &Value, cfg: &PcbConfig) -> PluginResult<Report> {
                 issues.push(json!({"severity": "warning", "rule": "no_value", "item": reference, "message": format!("{reference} has no value")}));
             }
         }
-        total += qty;
-        groups
-            .entry((value, footprint))
-            .or_default()
-            .push(reference.to_string());
-        if qty > 1 {
-            // a line with a quantity stands for several parts of the same kind: they count, their reference is the one of the line
-            let group = groups
-                .entry((text("value"), text("footprint")))
-                .or_default();
-            for _ in 1..qty {
-                group.push(format!("{reference}*"));
-            }
+        total = total.saturating_add(qty);
+        if total > MAX_BOM_PARTS {
+            return bad(format!(
+                "the quantities of the list add up to more than {MAX_BOM_PARTS} parts"
+            ));
         }
+        // a line with a quantity stands for several parts of the same kind: they are counted, not written out, and their reference is the one of the line
+        let group = groups.entry((value, footprint)).or_default();
+        group.0 += qty;
+        group.1.push(reference.to_string());
     }
     let rows: Vec<Value> = groups
         .iter()
-        .map(|((value, footprint), refs)| {
+        .map(|((value, footprint), (count, refs))| {
             let mut sorted = refs.clone();
             sorted.sort();
-            json!({ "value": value, "footprint": footprint, "qty": refs.len(), "refs": sorted })
+            json!({ "value": value, "footprint": footprint, "qty": count, "refs": sorted })
         })
         .collect();
     let verdict = if errors == 0 { "pass" } else { "fail" };
@@ -1062,6 +1063,25 @@ mod tests {
         ] {
             assert!(drill_report(&bad, &cfg()).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_bom_counts_big_quantities_without_writing_them_out() {
+        let started = std::time::Instant::now();
+        let lines: Vec<Value> = (0..30_000)
+            .map(|i| json!({"ref": format!("R{i}"), "value": "1k", "footprint": "0603", "qty": 100_000}))
+            .collect();
+        let e = bom_report(&json!({"components": lines}), &cfg());
+        assert!(e.is_err());
+        assert!(started.elapsed().as_secs() < 10);
+        let ok = bom_report(
+            &json!({"components": [{"ref": "R1", "value": "1k", "footprint": "0603", "qty": 100_000}, {"ref": "R2", "value": "1k", "footprint": "0603", "qty": 7}]}),
+            &cfg(),
+        )
+        .unwrap();
+        assert_eq!(ok.body["parts"], 100_007);
+        assert_eq!(ok.body["groups"][0]["qty"], 100_007);
+        assert_eq!(ok.body["groups"][0]["refs"], json!(["R1", "R2"]));
     }
 
     #[test]
