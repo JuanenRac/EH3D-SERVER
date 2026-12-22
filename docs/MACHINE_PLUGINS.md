@@ -156,6 +156,7 @@ CNC machines: routers, mills and engravers driven by G-code. A **simulator**: th
 | `jog_max_mm` | the longest jog, 0.01 to 500 (50 by default) |
 | `jog_max_feed` | the fastest jog feed in mm/min, 1 to 30000 (1000 by default) |
 | `spindle_max_rpm` | the most turns a program may ask of the spindle, 0 to 65535 (12000 by default) |
+| `feed_max_mm_min` | the fastest feed (F) a program may ask in mm/min, 1 to 30000 (30000 by default); a faster one is `422 bad_gcode` |
 | `rapid_mm_min` | the speed of a rapid move for the estimate, 1 to 100000 (3000 by default) |
 | `latch_on_stop` | an emergency stop latches the machine until an administrator releases it (true by default) |
 | `step_ms` | the milliseconds one line takes in the simulator, 0 to 3600000 (20 by default; 0 ends a job as soon as it runs) |

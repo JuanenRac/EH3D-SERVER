@@ -30,6 +30,7 @@ pub const SETTINGS_HELP: &[(&str, &str)] = &[
     ("jog_max_mm", "the longest jog, 0.01 to 500 (50 by default)"),
     ("jog_max_feed", "the fastest jog feed in mm/min, 1 to 30000 (1000 by default)"),
     ("spindle_max_rpm", "the most turns a program may ask of the spindle, 0 to 65535 (12000 by default)"),
+    ("feed_max_mm_min", "the fastest feed (F) a program may ask in mm/min, 1 to 30000 (30000 by default)"),
     ("rapid_mm_min", "the speed of a rapid move for the estimate, 1 to 100000 (3000 by default)"),
     ("latch_on_stop", "an emergency stop latches the machine until an administrator releases it (true by default)"),
     ("step_ms", "the milliseconds one line takes in the simulator, 0 to 3600000 (20 by default; 0 ends a job as soon as it runs)"),
@@ -54,6 +55,7 @@ pub struct CncConfig {
     pub jog_max_mm: f64,
     pub jog_max_feed: f64,
     pub spindle_max_rpm: f64,
+    pub feed_max_mm_min: f64,
     pub rapid_mm_min: f64,
     pub latch_on_stop: bool,
     pub step_ms: f64,
@@ -107,6 +109,7 @@ impl Default for CncConfig {
             jog_max_mm: 50.0,
             jog_max_feed: 1000.0,
             spindle_max_rpm: 12000.0,
+            feed_max_mm_min: 30000.0,
             rapid_mm_min: 3000.0,
             latch_on_stop: true,
             step_ms: 20.0,
@@ -138,6 +141,9 @@ impl CncConfig {
         }
         if let Some(n) = number_in(settings, "spindle_max_rpm", 0.0, 65535.0)? {
             cfg.spindle_max_rpm = n;
+        }
+        if let Some(n) = number_in(settings, "feed_max_mm_min", 1.0, 30000.0)? {
+            cfg.feed_max_mm_min = n;
         }
         if let Some(n) = number_in(settings, "rapid_mm_min", 1.0, 100_000.0)? {
             cfg.rapid_mm_min = n;
@@ -454,6 +460,16 @@ pub fn analyze(entries: &[Entry], start: [f64; 3], cfg: &CncConfig) -> Result<An
                 'F' => {
                     feed = v * scale;
                     a.max_feed = a.max_feed.max(feed);
+                    if feed > cfg.feed_max_mm_min + EDGE_EPS {
+                        return fail(
+                            "bad_gcode",
+                            format!(
+                                "line {line_no}: F{} is over the {} mm/min a program may ask of the machine (setting feed_max_mm_min)",
+                                num(v),
+                                num(cfg.feed_max_mm_min)
+                            ),
+                        );
+                    }
                 }
                 'S' => {
                     rpm = v;
@@ -656,7 +672,9 @@ pub fn analyze(entries: &[Entry], start: [f64; 3], cfg: &CncConfig) -> Result<An
             a.after.push((pos, rpm));
             continue;
         }
-        if moved {
+        // a full circle may name no axis at all (G2 I10): it moves the head, so it is looked at like any other move
+        let circle = motion >= 2 && (ij.0.is_some() || ij.1.is_some() || radius.is_some());
+        if moved || circle {
             let mut seen: Vec<[f64; 3]> = vec![to];
             if motion >= 2 {
                 if !flat {
@@ -1321,6 +1339,30 @@ mod tests {
 
     fn request(text: &str) -> Value {
         json!({"kind": "gcode", "text": text})
+    }
+
+    #[test]
+    fn a_feed_over_the_ceiling_and_a_full_circle_out_of_the_travel_are_refused() {
+        let run = |text: &str, cfg: &CncConfig| {
+            let program = crate::gcode::parse(text, 0, false).unwrap();
+            analyze(&program.entries, [0.0; 3], cfg)
+        };
+        let cfg = CncConfig::from_settings(
+            &json!({"feed_max_mm_min": 500, "travel_x_mm": 100, "travel_y_mm": 100}),
+        )
+        .unwrap();
+        assert!(run("G21\nG1 X10 F500\nM2\n", &cfg).is_ok());
+        let e = run("G21\nG1 X10 F501\nM2\n", &cfg).unwrap_err();
+        assert!(
+            e.code == "bad_gcode" && e.detail.contains("feed_max_mm_min"),
+            "{e:?}"
+        );
+        // inches are converted before they are judged
+        assert!(run("G20\nG1 X1 F30\nM2\n", &cfg).is_err());
+        // a full circle with I alone starting at X5 Y50: centred at X45 it stays inside, centred at X-35 it leaves the bed
+        assert!(run("G21\nG0 X5 Y50\nG2 I40 F100\nM2\n", &cfg).is_ok());
+        let e = run("G21\nG0 X5 Y50\nG2 I-40 F100\nM2\n", &cfg).unwrap_err();
+        assert_eq!(e.code, "out_of_travel", "{e:?}");
     }
 
     #[test]

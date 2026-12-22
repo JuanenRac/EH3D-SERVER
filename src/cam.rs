@@ -840,6 +840,7 @@ fn make_verify(text: &str, params: &Value, cfg: &CamConfig) -> PluginResult<Made
         travel: [cfg.travel[0], cfg.travel[1], None],
         reject_out_of_travel: false,
         spindle_max_rpm: cfg.max_rpm.max(65535.0),
+        feed_max_mm_min: f64::MAX,
         ..CncConfig::default()
     };
     let a = analyze(&program.entries, [0.0; 3], &cnc)
@@ -1350,6 +1351,7 @@ fn make_inspect(text: &str, cfg: &CamConfig) -> PluginResult<Made> {
         travel: [None, None, None],
         reject_out_of_travel: false,
         spindle_max_rpm: 65535.0,
+        feed_max_mm_min: f64::MAX,
         ..CncConfig::default()
     };
     let a = analyze(&program.entries, [0.0; 3], &cnc)
