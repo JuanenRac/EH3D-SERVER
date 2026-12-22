@@ -15,7 +15,10 @@ use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+use crate::sync::Locked;
 
 /// The longest text that is spoken, in characters (a notice is a few sentences).
 pub const MAX_TEXT_CHARS: usize = 1_000;
@@ -25,6 +28,16 @@ pub const MAX_AUDIO_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_PARALLEL: usize = 2;
 
 static RUNNING: AtomicUsize = AtomicUsize::new(0);
+
+/// How long a notice that was spoken is given again without running the program.
+const KEPT_FOR: Duration = Duration::from_secs(30);
+/// The most spoken notices kept.
+const MOST_KEPT: usize = 8;
+
+/// What was asked of the program and the WAV it wrote.
+type Spoken = (String, Instant, Vec<u8>);
+
+static SPOKEN: Mutex<Vec<Spoken>> = Mutex::new(Vec::new());
 
 /// Why a voice was not made.
 #[derive(Debug, PartialEq)]
@@ -83,6 +96,20 @@ pub fn speak(
     timeout: Duration,
 ) -> Result<Vec<u8>, VoiceError> {
     let text: String = text.chars().take(MAX_TEXT_CHARS).collect();
+    // the same notice asked again and again (anybody who sees the machines may) does not run the engine each time
+    let asked = format!("{program:?}\n{args_template}\n{lang}\n{text}");
+    {
+        let mut kept = SPOKEN.locked();
+        kept.retain(|k| k.1.elapsed() < KEPT_FOR);
+        if let Some(k) = kept.iter().find(|k| k.0 == asked) {
+            return Ok(k.2.clone());
+        }
+    }
+    if crate::design::too_many_lingering() {
+        return Err(VoiceError::Failed(
+            "earlier runs of the voice program left something running: look at the computer".into(),
+        ));
+    }
     let _place = Place::take().ok_or(VoiceError::Busy)?;
     let mut command = Command::new(program);
     command
@@ -97,12 +124,14 @@ pub fn speak(
             command.env("SystemRoot", root);
         }
     }
+    crate::design::own_group(&mut command);
     let mut child = command.spawn().map_err(|e| {
         VoiceError::Failed(format!("the voice program did not start ({:?})", e.kind()))
     })?;
     // the text is written apart so that a program that answers before it has read everything cannot block the server
     let input = child.stdin.take();
-    let writer = std::thread::spawn(move || {
+    // not waited for: something the program started may hold the pipe and never read it
+    std::thread::spawn(move || {
         if let Some(mut pipe) = input {
             let _ = pipe.write_all(text.as_bytes());
         }
@@ -116,24 +145,28 @@ pub fn speak(
             Ok(None) => {
                 if started.elapsed() >= timeout {
                     timed_out = true;
-                    let _ = child.kill();
+                    crate::design::kill_tree(&mut child);
                     break child.wait().ok();
                 }
                 std::thread::sleep(Duration::from_millis(20));
             }
             Err(_) => {
-                let _ = child.kill();
+                crate::design::kill_tree(&mut child);
                 break child.wait().ok();
             }
         }
     };
-    let _ = writer.join();
-    let (audio, cut) = output.join().unwrap_or_default();
+    let output = crate::design::collect(output, child.id(), crate::design::PIPE_WAIT);
     if timed_out {
         return Err(VoiceError::Failed(
             "the voice program took longer than voice_timeout_s".into(),
         ));
     }
+    let Some((audio, cut)) = output else {
+        return Err(VoiceError::Failed(
+            "the voice program left something running that holds its output".into(),
+        ));
+    };
     if !status.map(|s| s.success()).unwrap_or(false) {
         return Err(VoiceError::Failed("the voice program failed".into()));
     }
@@ -147,6 +180,11 @@ pub fn speak(
             "the voice program did not write a WAV file".into(),
         ));
     }
+    let mut kept = SPOKEN.locked();
+    if kept.len() >= MOST_KEPT {
+        kept.remove(0);
+    }
+    kept.push((asked, Instant::now(), audio.clone()));
     Ok(audio)
 }
 

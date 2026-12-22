@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **The voice and design programs can no longer hang a request for ever (safety; tested with a pipe that never ends, no real engine was run):** after the time limit only the program itself was stopped, and the server then waited for its output to end, which something it had started could hold open for ever: two such requests switched the voice off until a restart. The whole group (tree on Windows) is stopped now and the output is waited for two seconds at most; on Windows something left running by a program that already ended cannot be found, so it is left behind, and after eight of them no new program is run. A notice already spoken is given again for thirty seconds without running the engine.
+
 - **A collaborator of a project can no longer pass on an artifact that was only shared with them for reading (safety; tested through the router):** adding a revision asked only that the caller see the artifact, so a person with write access to a project could put into it a file of somebody else, which everybody who saw the project could then read, with no way back. Only the owner of the artifact or an administrator may add it now (`403 forbidden`), unless the project shows it already (a revision, or made for it).
 
 - **A slow printer no longer holds back the stop of another (safety; tested with a model of a printer that does not answer, nothing was tried on a printer):** when a printer said a target past its limit, the server told it to switch the heater off while it held the lock of every 3D printer machine, so that the emergency stop of another machine could wait for as long as that printer took. It is now told after the lock is released and after the machine is latched.

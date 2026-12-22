@@ -173,6 +173,81 @@ pub(crate) fn drain<R: Read + Send + 'static>(
     })
 }
 
+/// How long the reader of a pipe is waited for once the program has ended: something it started may hold the pipe open for ever.
+pub(crate) const PIPE_WAIT: Duration = Duration::from_secs(2);
+/// The most readers left behind (their pipe still open) before no new program is run.
+const MOST_LINGERING: usize = 8;
+
+type Reader = std::thread::JoinHandle<(Vec<u8>, bool)>;
+
+static LINGERING: std::sync::Mutex<Vec<Reader>> = std::sync::Mutex::new(Vec::new());
+
+/// Whether so many readers were left behind that running one more program would only add to them.
+pub(crate) fn too_many_lingering() -> bool {
+    let mut left = LINGERING.locked();
+    left.retain(|r| !r.is_finished());
+    left.len() >= MOST_LINGERING
+}
+
+/// Makes the program the leader of a group of its own, so that what it starts can be stopped with it (not on Windows, where the tree is found by its parent).
+pub(crate) fn own_group(command: &mut Command) {
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(command, 0);
+    #[cfg(not(unix))]
+    let _ = command;
+}
+
+/// Stops what the program of process `id` started: its group, or on Windows its tree (which is found only while the program itself still runs).
+fn stop_started(id: u32) {
+    #[cfg(unix)]
+    let mut stopper = {
+        let mut c = Command::new("/bin/kill");
+        c.args(["-KILL", "--", &format!("-{id}")]);
+        c
+    };
+    #[cfg(windows)]
+    let mut stopper = {
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        let mut c = Command::new(Path::new(&root).join("System32").join("taskkill.exe"));
+        c.args(["/T", "/F", "/PID", &id.to_string()]);
+        c
+    };
+    let _ = stopper
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+/// Stops the program and what it started.
+pub(crate) fn kill_tree(child: &mut std::process::Child) {
+    stop_started(child.id());
+    let _ = child.kill();
+}
+
+/// What a reader read, waiting no longer than `wait`. When the pipe is still held by something the program started, that is stopped where it can be; a reader that
+/// still does not end is left behind and `None` is given.
+pub(crate) fn collect(reader: Reader, id: u32, wait: Duration) -> Option<(Vec<u8>, bool)> {
+    let done = |reader: &Reader, wait: Duration| {
+        let started = Instant::now();
+        while !reader.is_finished() && started.elapsed() < wait {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        reader.is_finished()
+    };
+    if !done(&reader, wait) {
+        // the group outlives its leader; a tree of Windows does not, and the number of an ended process may be of another by now
+        if cfg!(unix) {
+            stop_started(id);
+        }
+        if !done(&reader, Duration::from_millis(500)) {
+            LINGERING.locked().push(reader);
+            return None;
+        }
+    }
+    reader.join().ok()
+}
+
 /// Runs `program` with `args` in `dir`: no shell, an empty environment, no input, and stopped when it takes longer than `timeout` or writes more than `max` bytes to either
 /// output (the rest is dropped). The error is the reason it did not start.
 pub fn run_limited(
@@ -196,6 +271,13 @@ pub fn run_limited(
             command.env("SystemRoot", root);
         }
     }
+    if too_many_lingering() {
+        return Err(
+            "earlier runs of the design program left something running: look at the computer"
+                .into(),
+        );
+    }
+    own_group(&mut command);
     let mut child = command
         .spawn()
         .map_err(|e| format!("the design program did not start ({:?})", e.kind()))?;
@@ -209,19 +291,24 @@ pub fn run_limited(
             Ok(None) => {
                 if started.elapsed() >= timeout {
                     timed_out = true;
-                    let _ = child.kill();
+                    kill_tree(&mut child);
                     break child.wait().ok();
                 }
                 std::thread::sleep(Duration::from_millis(25));
             }
             Err(_) => {
-                let _ = child.kill();
+                kill_tree(&mut child);
                 break child.wait().ok();
             }
         }
     };
-    let (stdout, cut_out) = out.join().unwrap_or_default();
-    let (stderr, cut_err) = err.join().unwrap_or_default();
+    let id = child.id();
+    let out = collect(out, id, PIPE_WAIT);
+    let err = collect(err, id, PIPE_WAIT);
+    // an output that never ends is a run that did not end in time
+    let timed_out = timed_out || out.is_none() || err.is_none();
+    let (stdout, cut_out) = out.unwrap_or_default();
+    let (stderr, cut_err) = err.unwrap_or_default();
     Ok(Ran {
         code: status.and_then(|s| s.code()),
         stdout,
@@ -560,6 +647,31 @@ async fn create_job(
 
 #[cfg(test)]
 mod tests {
+    /// A pipe that something else holds open: it gives nothing and does not end until it is told to.
+    struct Held(std::sync::mpsc::Receiver<()>);
+
+    impl std::io::Read for Held {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            let _ = self.0.recv();
+            Ok(0)
+        }
+    }
+
+    #[test]
+    fn a_pipe_that_never_ends_is_left_behind_and_not_waited_for() {
+        let (end, held) = std::sync::mpsc::channel();
+        let reader = super::drain(Some(Held(held)), 16);
+        // no process has this number: nothing is stopped
+        let got = super::collect(reader, u32::MAX - 1, std::time::Duration::from_millis(100));
+        assert!(got.is_none());
+        drop(end);
+        let (end, held) = std::sync::mpsc::channel::<()>();
+        drop(end);
+        let reader = super::drain(Some(Held(held)), 16);
+        let got = super::collect(reader, u32::MAX - 1, std::time::Duration::from_secs(10));
+        assert_eq!(got, Some((Vec::new(), false)));
+    }
+
     use super::*;
 
     fn running(server: &Path) -> usize {
