@@ -319,6 +319,10 @@ design_max_parallel = 1
 # The full path of the folder whose .eh3d files the server lists with their branches (the files directly in it: no sub-folder, no link; nothing of their content leaves the server). Empty: no list (the route answers 409). The server only reads the folder.
 project_folder =
 
+# ---- the addresses of the 3D printers
+# The link to a printer (Moonraker, OctoPrint) reaches private networks, a VPN (100.64.0.0/10, fc00::/7) and this computer. On: an address on the Internet too (the key of the printer and the programs travel with no encryption).
+printer_public_addresses = false
+
 # ---- the certificate in front of the server
 # The certificate (PEM) the reverse proxy shows, so that GET /api/v1/auth/keys can tell its SHA-256 fingerprint. The server does not terminate TLS itself. Empty: none.
 tls_cert_file =

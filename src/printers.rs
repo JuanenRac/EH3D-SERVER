@@ -57,6 +57,7 @@ pub struct Limits {
     pub timeout_s: u64,
     pub bambu_port: u16,
     pub bambu_timeout_s: u64,
+    pub public_addresses: bool,
 }
 
 impl Limits {
@@ -69,6 +70,7 @@ impl Limits {
             timeout_s: c.printer_timeout_s,
             bambu_port: c.bambu_lan_port,
             bambu_timeout_s: c.bambu_lan_timeout_s,
+            public_addresses: c.printer_public_addresses,
         }
     }
 
@@ -264,7 +266,10 @@ fn make_reader(r: &PrinterRecord, secret: &str, limits: &Limits) -> Box<dyn Stat
     }
     let url = format!("{host}:{}", port.unwrap_or(MOONRAKER_PORT));
     match TcpHttp::new(&url, Duration::from_secs(limits.timeout_s)) {
-        Ok(http) => Box::new(MoonrakerReader::new(http, Some(secret.to_string()))),
+        Ok(http) => Box::new(MoonrakerReader::new(
+            http.public_addresses(limits.public_addresses),
+            Some(secret.to_string()),
+        )),
         // an address that does not read never gets this far; if it did, the printer is only unreachable
         Err(_) => Box::new(NoReader),
     }

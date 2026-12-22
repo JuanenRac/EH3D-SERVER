@@ -759,15 +759,32 @@ impl AppState {
         )
     }
 
+    /// An artifact made for a project is seen by everybody who sees the project: only somebody who may write to it may say so. For anybody else the project is left
+    /// out of the description.
+    fn keep_own_origin(&self, who: &Identity, meta: &mut NewArtifact) {
+        if let Some(id) = meta.origin.project.as_deref() {
+            let refused = self
+                .projects
+                .book
+                .locked()
+                .get(id)
+                .is_some_and(|p| p.access_of(who) != Some(crate::projects::Access::Write));
+            if refused {
+                meta.origin.project = None;
+            }
+        }
+    }
+
     /// Makes an artifact for a caller: its description is checked, the inputs it names must be artifacts the caller can see and must carry the hash declared, the bytes must
     /// fit the limits.
     pub fn add_artifact(
         &self,
         who: &Identity,
-        meta: NewArtifact,
+        mut meta: NewArtifact,
         bytes: &[u8],
     ) -> Result<ArtifactRecord, ArtifactError> {
         check_new(&meta).map_err(ArtifactError::Bad)?;
+        self.keep_own_origin(who, &mut meta);
         {
             let store = self.artifacts.store.locked();
             for i in &meta.inputs {
@@ -936,9 +953,10 @@ impl AppState {
         &self,
         who: &Identity,
         id: &str,
-        meta: NewArtifact,
+        mut meta: NewArtifact,
     ) -> Result<ArtifactRecord, ArtifactError> {
         check_new(&meta).map_err(ArtifactError::Bad)?;
+        self.keep_own_origin(who, &mut meta);
         let mut store = self.artifacts.store.locked();
         Self::own_upload(&store, who, id)?;
         for i in &meta.inputs {

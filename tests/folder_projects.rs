@@ -207,6 +207,10 @@ async fn a_file_that_cannot_be_read_is_a_row_with_its_code_and_the_rest_is_liste
         let code = row["error"]["code"].as_str().unwrap();
         assert!(code.starts_with("EH3D-"), "{name}: {row}");
         assert!(row.get("branches").is_none(), "{row}");
+        assert_eq!(
+            row["error"]["message"], "the file could not be read as a project",
+            "{row}"
+        );
         assert!(
             !row.to_string().contains(dir.to_string_lossy().as_ref()),
             "{row}"

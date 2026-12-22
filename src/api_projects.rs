@@ -151,17 +151,37 @@ async fn add_revision(
     crate::api::need(&who, Role::Operator)?;
     crate::api::need_scope(&who, "projects:write")?;
     // the artifact has to be one the caller sees (the store is looked at before the projects: the order of the locks)
-    let seen = s
+    let (owns, made_for_it) = s
         .artifacts
         .store
         .locked()
         .get(&b.artifact_id)
-        .is_some_and(|r| s.artifact_visible(r, &who));
-    if !seen {
-        return Err(ProjectError::UnknownArtifact.into());
-    }
+        .filter(|r| s.artifact_visible(r, &who))
+        .map(|r| {
+            (
+                artifact_manager(r, &who),
+                r.origin.project.as_deref() == Some(id.as_str()),
+            )
+        })
+        .ok_or(ProjectError::UnknownArtifact)?;
     let (revision, people) = {
         let mut book = s.projects.book.locked();
+        // a revision shows the artifact to everybody who sees the project: only its owner or an administrator may do that, unless the project shows it already
+        let project = book.visible(&id, &who)?;
+        if project.access_of(&who) == Some(Access::Write)
+            && !owns
+            && !made_for_it
+            && !project
+                .revisions
+                .iter()
+                .any(|r| r.artifact_id == b.artifact_id)
+        {
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "forbidden",
+                "only the owner of an artifact or an administrator may add it to a project: it was shared with you for reading",
+            ));
+        }
         let revision = book.add_revision(&who, &id, &b.artifact_id, b.parent)?;
         let people = book.get(&id).map(audience).ok_or(ProjectError::Unknown)?;
         (revision, people)

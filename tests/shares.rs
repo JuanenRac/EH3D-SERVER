@@ -547,6 +547,115 @@ async fn sharing_gives_exactly_the_access_asked_for_and_can_be_taken_back() {
 }
 
 #[tokio::test]
+async fn an_artifact_that_was_only_shared_for_reading_cannot_be_passed_on_through_a_project() {
+    let s = server("share-pass-on");
+    let a = admin(&s).await;
+    let (_, ana) = token(&s, &a, "ana", "operator").await;
+    let (_, dana) = token(&s, &a, "dana", "operator").await;
+    let (bob_id, bob) = token(&s, &a, "bob", "operator").await;
+    let (carol_id, carol) = token(&s, &a, "carol", "operator").await;
+    let private = put(&s, &dana, "private", b"dana's bytes").await;
+    let aid = private["artifact_id"].as_str().unwrap();
+    let (st, b) = call(
+        &s,
+        Method::POST,
+        &format!("/api/v1/artifacts/{aid}/shares"),
+        Some(&dana),
+        Some(json!({"token": carol_id, "access": "read"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    let (_, p) = call(
+        &s,
+        Method::POST,
+        "/api/v1/projects",
+        Some(&ana),
+        Some(json!({"name": "ana's"})),
+    )
+    .await;
+    let pid = p["id"].as_str().unwrap();
+    for (who, access) in [(&carol_id, "write"), (&bob_id, "read")] {
+        let (st, b) = call(
+            &s,
+            Method::POST,
+            &format!("/api/v1/projects/{pid}/shares"),
+            Some(&ana),
+            Some(json!({"token": who, "access": access})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{b}");
+    }
+    let (st, b) = call(
+        &s,
+        Method::POST,
+        &format!("/api/v1/projects/{pid}/revisions"),
+        Some(&carol),
+        Some(json!({"artifact_id": aid, "parent": 0})),
+    )
+    .await;
+    assert_eq!((st, code(&b)), (StatusCode::FORBIDDEN, Some("forbidden")));
+    let (st, _) = raw(
+        &s,
+        Method::GET,
+        &format!("/api/v1/artifacts/{aid}"),
+        Some(&bob),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn nobody_plants_a_file_in_the_project_of_another_by_saying_it_was_made_for_it() {
+    let s = server("share-plant");
+    let a = admin(&s).await;
+    let (_, ana) = token(&s, &a, "ana", "operator").await;
+    let (_, eve) = token(&s, &a, "eve", "operator").await;
+    let (bob_id, bob) = token(&s, &a, "bob", "operator").await;
+    let (_, p) = call(
+        &s,
+        Method::POST,
+        "/api/v1/projects",
+        Some(&ana),
+        Some(json!({"name": "ana's"})),
+    )
+    .await;
+    let pid = p["id"].as_str().unwrap();
+    let (st, b) = call(
+        &s,
+        Method::POST,
+        &format!("/api/v1/projects/{pid}/shares"),
+        Some(&ana),
+        Some(json!({"token": bob_id, "access": "read"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    let body = json!({"name": "trap", "format": "text/plain", "origin": {"project": pid}, "data_base64": ""});
+    // bob reads the project: he sees what was made for it by who may write to it, and nothing else
+    for (who, seen) in [(&eve, StatusCode::NOT_FOUND), (&ana, StatusCode::OK)] {
+        let (st, made) = call(
+            &s,
+            Method::POST,
+            "/api/v1/artifacts",
+            Some(who),
+            Some(body.clone()),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED, "{made}");
+        let id = made["artifact_id"].as_str().unwrap();
+        let (st, _) = raw(
+            &s,
+            Method::GET,
+            &format!("/api/v1/artifacts/{id}"),
+            Some(&bob),
+            None,
+        )
+        .await;
+        assert_eq!(st, seen);
+    }
+}
+
+#[tokio::test]
 async fn a_share_is_checked_and_can_be_switched_off() {
     let s = server("share-bad");
     let a = admin(&s).await;
