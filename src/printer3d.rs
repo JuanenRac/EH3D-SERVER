@@ -524,6 +524,47 @@ fn asks_something_limited(words: &[(char, f64)]) -> bool {
     })
 }
 
+/// A number glued to a letter that one firmware takes as part of the number and the server takes as the next word: `0x118` is 280 to a `strtof` that reads
+/// hexadecimal, and `1e2` is 100 to one that reads exponents. Gives the text as it is written.
+fn glued_number(code: &str) -> Option<String> {
+    let chars: Vec<char> = code.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if !chars[i].is_ascii_alphabetic() {
+            i += 1;
+            continue;
+        }
+        let letter = i;
+        i += 1;
+        while chars.get(i).is_some_and(|c| c.is_whitespace()) {
+            i += 1;
+        }
+        let start = i;
+        while chars
+            .get(i)
+            .is_some_and(|&c| c.is_ascii_digit() || matches!(c, '.' | '+' | '-'))
+        {
+            i += 1;
+        }
+        let number: String = chars[start..i].iter().collect();
+        let (Some(&next), Some(&after)) = (chars.get(i), chars.get(i + 1)) else {
+            continue;
+        };
+        let hex = matches!(next, 'x' | 'X')
+            && number.trim_start_matches(['+', '-']) == "0"
+            && (after.is_ascii_hexdigit() || after == '.');
+        let exponent = matches!(next, 'e' | 'E')
+            && number.chars().any(|c| c.is_ascii_digit())
+            && (after.is_ascii_digit()
+                || (matches!(after, '+' | '-')
+                    && chars.get(i + 2).is_some_and(char::is_ascii_digit)));
+        if hex || exponent {
+            return Some(chars[letter..=i + 1].iter().collect());
+        }
+    }
+    None
+}
+
 /// The words of a line as the firmware of a printer reads them. A line that moves, heats or sets a speed is refused, with the reason, when it cannot be
 /// read whole, when it says a word twice or when it has parentheses (a firmware need not take them for a comment, and the program is given to the
 /// printer as it is). Other lines (texts, commands of one firmware with names and strings) are taken as they are.
@@ -546,6 +587,9 @@ fn printer_words(written: &str, code: &str) -> Result<Vec<(char, f64)>, String> 
         .is_some_and(|w| TEXT_COMMANDS.iter().any(|&m| f64::from(m) == w.1));
     if !classic || text_command {
         return Ok(words);
+    }
+    if let Some(what) = glued_number(code) {
+        return Err(format!("`{what}...` can be read as one number (hexadecimal or with an exponent) or as two words: write a space between them"));
     }
     if !asks_something_limited(&words) && !asks_something_limited(&gcode::words(code)) {
         return Ok(words);
@@ -3009,6 +3053,40 @@ mod tests {
             })),
             shared,
         )
+    }
+
+    #[test]
+    fn a_number_that_a_firmware_may_read_as_hexadecimal_or_with_an_exponent_is_refused() {
+        let cfg = PrinterConfig::default();
+        for hostile in [
+            "M104 S0x118",
+            "M104 S0X118",
+            "M109 R0x118",
+            "M104 S 0x118",
+            "M140 S1e2",
+            "M104 S2.9e2",
+            "M104 S2.9E+2",
+            "M104 S2900e-1",
+            "G1 X10 F1e6",
+            "M220 S0x1F4",
+            "G1 Y0X10",
+        ] {
+            assert_eq!(
+                scan_program(hostile, &cfg).unwrap_err().code,
+                "bad_gcode",
+                "{hostile}"
+            );
+        }
+        for plain in [
+            "M104 S200",
+            "G0 X0 Y0",
+            "G1 X10 E2.5 F600",
+            "G1X10Y0E.5",
+            "G92 E0",
+            "M117 0x1e2 done",
+        ] {
+            assert!(scan_program(plain, &cfg).is_ok(), "{plain}");
+        }
     }
 
     #[test]

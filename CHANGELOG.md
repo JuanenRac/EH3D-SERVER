@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **A number that a printer may read in another way is refused (safety; tested with hostile lines, nothing was tried on a printer):** `M104 S0x118` was judged as `S0` and a `strtof` that reads hexadecimal takes it as 280, and `S2.9e2` as 2.9 where one that reads exponents takes it as 290. In a numbered line of a 3D printer program (texts such as `M117` apart) a number glued to `x` after a zero, or to `e` before a digit or a sign, refuses the program with `bad_gcode`; a compact program that writes `X10E2` with no space now needs the space.
+
 ## [0.3.6] - Folder projects, trusted proxy list and bounded requests
 
 - **A list of trusted addresses skips the limit of wrong passwords per address (new setting of the file only, empty by default; tested in the unit tests of the logins and of the settings):** `login_ip_trusted` holds up to 16 addresses of the socket (the reverse proxy of this computer, a station of the workshop) that `login_ip_limit` never counts or blocks, so that everybody behind a proxy is not locked out by one person's mistakes; the limit of each user name still holds for them. It is in the settings contract and in `server.cfg.example`. **Clients:** the new setting is in the contract copy.
