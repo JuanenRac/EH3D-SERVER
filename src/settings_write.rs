@@ -112,6 +112,7 @@ pub const FILE_ONLY: &[&str] = &[
     "design_program",
     "project_folder",
     "login_ip_trusted",
+    "printer_public_addresses",
     // users, logins, sharing, records and this route itself
     "session_hours",
     "token_default_days",

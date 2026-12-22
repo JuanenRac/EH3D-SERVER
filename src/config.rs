@@ -203,6 +203,9 @@ pub struct ServerConfig {
     /// The addresses of the socket that the limit `login_ip_limit` never blocks, up to 16 (the address of a reverse proxy that is on this computer, or of a station of the workshop). Empty by
     /// default: no address is exempt. A setting of the file only; the limit of each user name still holds.
     pub login_ip_trusted: Vec<std::net::IpAddr>,
+    /// Let the link to a 3D printer (Moonraker, OctoPrint) reach an address on the Internet. Off: only private networks, a VPN and this computer. A setting of the
+    /// file only, read when the server starts.
+    pub printer_public_addresses: bool,
     /// Accept the token of the session in the address (`?token=`) of the camera and of the websocket, as the first versions of the clients sent it. Off: only a ticket.
     pub url_token: bool,
     /// Let a sign-in that asks for it keep its token in a cookie (HttpOnly, SameSite=Strict, `Secure` with TLS) that the browser sends by itself, so that Studio does not keep the token where a script can read it. A request with the cookie also needs the header `X-EH3D-Client` and, when it names an origin, the one of the server. The token in `Authorization` keeps working for every client. Off by default.
@@ -465,6 +468,7 @@ impl Default for ServerConfig {
             push_service_account_file: PathBuf::from("push-service-account.json"),
             login_ip_limit: 10,
             login_ip_trusted: Vec::new(),
+            printer_public_addresses: false,
             url_token: false,
             auth_remember_cookie: false,
             local_until_setup: false,
@@ -641,6 +645,9 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
             "auth_remember_cookie" => c.auth_remember_cookie = flag(&key, value).map_err(at)?,
             "login_ip_limit" => {
                 c.login_ip_limit = number(&key, value, 0, 1_000).map_err(at)? as u32
+            }
+            "printer_public_addresses" => {
+                c.printer_public_addresses = flag(&key, value).map_err(at)?
             }
             "login_ip_trusted" => {
                 let mut list = Vec::new();

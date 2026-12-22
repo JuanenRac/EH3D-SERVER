@@ -48,6 +48,7 @@ impl Printer3dPlugin {
             port: st.cfg.bambu_lan_port,
             timeout_s: st.cfg.bambu_lan_timeout_s,
         };
+        cfg.public_addresses = st.cfg.printer_public_addresses;
         Ok(cfg)
     }
 }

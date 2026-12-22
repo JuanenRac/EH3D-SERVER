@@ -6866,6 +6866,54 @@
       }
     },
     {
+      "key": "printer_public_addresses",
+      "group": "network",
+      "type": "boolean",
+      "default": false,
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "exposure",
+      "label": {
+        "en": "Printers on the Internet",
+        "es": "Impresoras en Internet",
+        "de": "Drucker im Internet",
+        "fr": "Imprimantes sur Internet",
+        "it": "Stampanti su Internet",
+        "ja": "インターネット上のプリンター",
+        "zh": "互联网上的打印机",
+        "pt": "Impressoras na Internet"
+      },
+      "help": {
+        "en": "Off: a 3D printer (Moonraker, OctoPrint) is reached only on private networks, a VPN and this computer. On: also at an address on the Internet; its key and the programs travel unencrypted.",
+        "es": "Apagado: una impresora 3D (Moonraker, OctoPrint) solo se alcanza en redes privadas, una VPN y este equipo. Encendido: también en una dirección de Internet; su clave y los programas viajan sin cifrar.",
+        "de": "Aus: ein 3D-Drucker (Moonraker, OctoPrint) wird nur in privaten Netzen, über ein VPN und auf diesem Rechner erreicht. Ein: auch unter einer Internetadresse; sein Schlüssel und die Programme werden unverschlüsselt übertragen.",
+        "fr": "Désactivé : une imprimante 3D (Moonraker, OctoPrint) n'est jointe que sur les réseaux privés, un VPN et cet ordinateur. Activé : aussi à une adresse Internet ; sa clé et les programmes circulent sans chiffrement.",
+        "it": "Spento: una stampante 3D (Moonraker, OctoPrint) è raggiunta solo su reti private, una VPN e questo computer. Acceso: anche a un indirizzo Internet; la sua chiave e i programmi viaggiano senza cifratura.",
+        "ja": "オフ：3D プリンター（Moonraker、OctoPrint）はプライベートネットワーク、VPN、このコンピューターでのみ接続します。オン：インターネット上のアドレスにも接続します。キーとプログラムは暗号化されずに送られます。",
+        "zh": "关闭：3D 打印机（Moonraker、OctoPrint）只能通过私有网络、VPN 和本机访问。开启：也可访问互联网地址；其密钥和程序以未加密方式传输。",
+        "pt": "Desligado: uma impressora 3D (Moonraker, OctoPrint) só é alcançada em redes privadas, numa VPN e neste computador. Ligado: também num endereço da Internet; a chave e os programas viajam sem cifra."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts. Turning it on makes the server, or a feature of it, reachable from outside or lets it run a program.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Activarlo hace accesible el servidor, o una función suya, desde fuera o le permite ejecutar un programa.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Aktiviert, ist der Server oder eine Funktion von außen erreichbar oder führt ein Programm aus.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Activé, il rend le serveur, ou une fonction, joignable de l'extérieur ou lui fait exécuter un programme.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Attivandolo il server, o una sua funzione, diventa raggiungibile dall'esterno o può eseguire un programma.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。有効にすると、サーバーまたはその機能が外部から到達可能になるか、プログラムを実行します。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。开启后，服务器或其某项功能可从外部访问，或会运行外部程序。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Ativado, torna o servidor, ou uma função dele, acessível a partir do exterior ou deixa-o executar um programa."
+      }
+    },
+    {
       "key": "project_folder",
       "group": "projects",
       "type": "string",
@@ -12224,6 +12272,126 @@
               "ja": "印刷プログラムが指定できる最高速度。",
               "zh": "打印程序可要求的最大速度。",
               "pt": "A velocidade máxima que um programa de impressão pode pedir."
+            }
+          },
+          {
+            "key": "max_accel_mm_s2",
+            "secret": false,
+            "type": "number",
+            "min": 100,
+            "max": 50000,
+            "default": 10000,
+            "unit": "mm/s²",
+            "stricter": "lower",
+            "label": {
+              "en": "Highest acceleration",
+              "es": "Aceleración máxima",
+              "de": "Höchste Beschleunigung",
+              "fr": "Accélération maximale",
+              "it": "Accelerazione massima",
+              "ja": "最大加速度",
+              "zh": "最大加速度",
+              "pt": "Aceleração máxima"
+            },
+            "help": {
+              "en": "The greatest acceleration a printer program may ask (M204 and SET_VELOCITY_LIMIT).",
+              "es": "La mayor aceleración que puede pedir un programa de impresora (M204 y SET_VELOCITY_LIMIT).",
+              "de": "Die größte Beschleunigung, die ein Druckprogramm verlangen darf (M204 und SET_VELOCITY_LIMIT).",
+              "fr": "La plus grande accélération qu'un programme d'impression peut demander (M204 et SET_VELOCITY_LIMIT).",
+              "it": "La massima accelerazione che un programma di stampa può chiedere (M204 e SET_VELOCITY_LIMIT).",
+              "ja": "印刷プログラムが指定できる最大加速度（M204 と SET_VELOCITY_LIMIT）。",
+              "zh": "打印程序可以要求的最大加速度（M204 和 SET_VELOCITY_LIMIT）。",
+              "pt": "A maior aceleração que um programa de impressão pode pedir (M204 e SET_VELOCITY_LIMIT)."
+            }
+          },
+          {
+            "key": "max_jerk_mm_s",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 100,
+            "default": 20,
+            "unit": "mm/s",
+            "stricter": "lower",
+            "label": {
+              "en": "Highest jerk",
+              "es": "Jerk máximo",
+              "de": "Höchster Jerk",
+              "fr": "Jerk maximal",
+              "it": "Jerk massimo",
+              "ja": "最大ジャーク",
+              "zh": "最大抖动速度",
+              "pt": "Jerk máximo"
+            },
+            "help": {
+              "en": "The greatest jerk a printer program may ask (M205 and SQUARE_CORNER_VELOCITY).",
+              "es": "El mayor jerk que puede pedir un programa de impresora (M205 y SQUARE_CORNER_VELOCITY).",
+              "de": "Der größte Jerk, den ein Druckprogramm verlangen darf (M205 und SQUARE_CORNER_VELOCITY).",
+              "fr": "Le plus grand jerk qu'un programme d'impression peut demander (M205 et SQUARE_CORNER_VELOCITY).",
+              "it": "Il massimo jerk che un programma di stampa può chiedere (M205 e SQUARE_CORNER_VELOCITY).",
+              "ja": "印刷プログラムが指定できる最大ジャーク（M205 と SQUARE_CORNER_VELOCITY）。",
+              "zh": "打印程序可以要求的最大抖动速度（M205 和 SQUARE_CORNER_VELOCITY）。",
+              "pt": "O maior jerk que um programa de impressão pode pedir (M205 e SQUARE_CORNER_VELOCITY)."
+            }
+          },
+          {
+            "key": "max_pressure_advance",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 10,
+            "default": 2,
+            "unit": null,
+            "stricter": "lower",
+            "label": {
+              "en": "Highest pressure advance",
+              "es": "Avance de presión máximo",
+              "de": "Höchster Pressure Advance",
+              "fr": "Avance de pression maximale",
+              "it": "Pressure advance massimo",
+              "ja": "プレッシャーアドバンスの上限",
+              "zh": "最大压力提前值",
+              "pt": "Avanço de pressão máximo"
+            },
+            "help": {
+              "en": "The greatest pressure advance a printer program may ask (M900, M572 and SET_PRESSURE_ADVANCE).",
+              "es": "El mayor avance de presión que puede pedir un programa de impresora (M900, M572 y SET_PRESSURE_ADVANCE).",
+              "de": "Der größte Pressure Advance, den ein Druckprogramm verlangen darf (M900, M572 und SET_PRESSURE_ADVANCE).",
+              "fr": "La plus grande avance de pression qu'un programme d'impression peut demander (M900, M572 et SET_PRESSURE_ADVANCE).",
+              "it": "Il massimo pressure advance che un programma di stampa può chiedere (M900, M572 e SET_PRESSURE_ADVANCE).",
+              "ja": "印刷プログラムが指定できるプレッシャーアドバンスの上限（M900、M572、SET_PRESSURE_ADVANCE）。",
+              "zh": "打印程序可以要求的最大压力提前值（M900、M572 和 SET_PRESSURE_ADVANCE）。",
+              "pt": "O maior avanço de pressão que um programa de impressão pode pedir (M900, M572 e SET_PRESSURE_ADVANCE)."
+            }
+          },
+          {
+            "key": "max_filament_change_mm",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 2000,
+            "default": 600,
+            "unit": "mm",
+            "stricter": "lower",
+            "label": {
+              "en": "Longest filament of a change",
+              "es": "Filamento máximo en un cambio",
+              "de": "Längstes Filament beim Wechsel",
+              "fr": "Longueur maximale au changement de filament",
+              "it": "Filamento massimo in un cambio",
+              "ja": "フィラメント交換の最大長",
+              "zh": "换料最大耗材长度",
+              "pt": "Filamento máximo numa troca"
+            },
+            "help": {
+              "en": "The longest filament a change of filament (M600) may pull back or load.",
+              "es": "El filamento más largo que un cambio de filamento (M600) puede retraer o cargar.",
+              "de": "Die größte Filamentlänge, die ein Filamentwechsel (M600) zurückziehen oder laden darf.",
+              "fr": "La plus grande longueur de filament qu'un changement (M600) peut rétracter ou charger.",
+              "it": "La massima lunghezza di filamento che un cambio (M600) può ritrarre o caricare.",
+              "ja": "フィラメント交換（M600）で引き戻しや送り込みができる最大の長さ。",
+              "zh": "换料（M600）时可回抽或装入的最大耗材长度。",
+              "pt": "O maior comprimento de filamento que uma troca (M600) pode recolher ou carregar."
             }
           },
           {

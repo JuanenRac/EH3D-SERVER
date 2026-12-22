@@ -178,6 +178,44 @@ fn can_be_a_printer(ip: std::net::IpAddr) -> bool {
     }
 }
 
+/// Whether an address is on a private network (the three ranges of IPv4 and the unique local one of IPv6), on a VPN that uses the shared range of carriers
+/// (100.64.0.0/10, the one of Tailscale) or on this computer.
+fn is_private_address(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
+            v4.is_loopback() || v4.is_private() || (a == 100 && (64..128).contains(&b))
+        }
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => is_private_address(IpAddr::V4(v4)),
+            None => v6.is_loopback() || (v6.segments()[0] & 0xfe00) == 0xfc00,
+        },
+    }
+}
+
+/// The address a printer is reached at, of the ones its name has: the first it may be. With `public` off, only a private one or this computer.
+fn printer_address(
+    found: impl Iterator<Item = std::net::SocketAddr>,
+    public: bool,
+) -> Result<std::net::SocketAddr, String> {
+    let mut outside = false;
+    for address in found {
+        if !can_be_a_printer(address.ip()) {
+            continue;
+        }
+        if public || is_private_address(address.ip()) {
+            return Ok(address);
+        }
+        outside = true;
+    }
+    Err(if outside {
+        "the address is on the Internet: a printer is reached on a private network, a VPN or this computer, unless printer_public_addresses of server.cfg is on".into()
+    } else {
+        "this address cannot be the one of a printer (link-local, unspecified, multicast or broadcast)".into()
+    })
+}
+
 /// Writes all the bytes before `deadline`: the limit of each write alone would let a printer that takes a little now and then hold the request for hours.
 fn write_before(
     to: &mut impl Write,
@@ -204,6 +242,7 @@ pub struct TcpHttp {
     host: String,
     port: u16,
     timeout: Duration,
+    public: bool,
 }
 
 impl TcpHttp {
@@ -237,7 +276,14 @@ impl TcpHttp {
             host,
             port,
             timeout,
+            public: false,
         })
+    }
+
+    /// Lets the link reach an address on the Internet too (`printer_public_addresses`).
+    pub fn public_addresses(mut self, public: bool) -> TcpHttp {
+        self.public = public;
+        self
     }
 }
 
@@ -427,14 +473,14 @@ pub fn parse_answer(raw: &[u8]) -> Result<HttpResponse, String> {
 
 impl Http for TcpHttp {
     fn send(&self, request: &HttpRequest) -> Result<HttpResponse, String> {
-        let addr = (self.host.as_str(), self.port)
+        let mut found = (self.host.as_str(), self.port)
             .to_socket_addrs()
             .map_err(|e| format!("the address does not resolve: {e}"))?
-            .next()
-            .ok_or("the address does not resolve")?;
-        if !can_be_a_printer(addr.ip()) {
-            return Err("this address cannot be the one of a printer (link-local, unspecified, multicast or broadcast)".into());
+            .peekable();
+        if found.peek().is_none() {
+            return Err("the address does not resolve".into());
         }
+        let addr = printer_address(found, self.public)?;
         let mut stream = TcpStream::connect_timeout(&addr, self.timeout)
             .map_err(|e| format!("cannot connect: {e}"))?;
         stream
@@ -1803,5 +1849,43 @@ mod tests {
         assert_eq!(safe_file_name(".."), "job");
         assert_eq!(safe_file_name(""), "job");
         assert_eq!(safe_file_name(&"x".repeat(200)).len(), 80);
+    }
+    #[test]
+    fn a_printer_on_the_internet_is_reached_only_when_the_server_allows_it() {
+        let at = |a: &str| -> std::net::SocketAddr { a.parse().unwrap() };
+        for inside in [
+            "127.0.0.1:80",
+            "10.1.2.3:80",
+            "172.31.0.9:80",
+            "192.168.1.20:7125",
+            "100.100.1.1:80",
+            "[::1]:80",
+            "[fd7a:115c:a1e0::1]:80",
+            "[::ffff:192.168.0.2]:80",
+        ] {
+            assert!(
+                printer_address([at(inside)].into_iter(), false).is_ok(),
+                "{inside}"
+            );
+        }
+        for outside in [
+            "8.8.8.8:80",
+            "172.32.0.1:80",
+            "100.128.0.1:80",
+            "[2001:db8::1]:80",
+            "[::ffff:8.8.8.8]:80",
+        ] {
+            let why = printer_address([at(outside)].into_iter(), false).unwrap_err();
+            assert!(why.contains("printer_public_addresses"), "{outside}: {why}");
+            assert!(printer_address([at(outside)].into_iter(), true).is_ok());
+        }
+        // of the addresses of a name, the private one is taken
+        let both = [at("[2001:db8::1]:80"), at("192.168.1.5:80")];
+        assert_eq!(
+            printer_address(both.into_iter(), false),
+            Ok(at("192.168.1.5:80"))
+        );
+        // a link-local one is never a printer
+        assert!(printer_address([at("169.254.169.254:80")].into_iter(), true).is_err());
     }
 }

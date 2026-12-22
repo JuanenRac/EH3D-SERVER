@@ -67,6 +67,10 @@ pub const SETTINGS_HELP: &[(&str, &str)] = &[
     ("deviation_s", "how long the deviation lasts before it latches, 1 to 120 (10 by default)"),
     ("min_temp_c", "a reading below this is a broken sensor, -50 to 50 (5 by default)"),
     ("max_feed_mm_s", "the fastest feed a program may ask, 1 to 500 (200 by default)"),
+    ("max_accel_mm_s2", "the greatest acceleration a program may ask (M204, SET_VELOCITY_LIMIT), 100 to 50000 (10000 by default)"),
+    ("max_jerk_mm_s", "the greatest jerk a program may ask (M205, SQUARE_CORNER_VELOCITY), 0 to 100 (20 by default)"),
+    ("max_pressure_advance", "the greatest pressure advance a program may ask (M900, M572, SET_PRESSURE_ADVANCE), 0 to 10 (2 by default)"),
+    ("max_filament_change_mm", "the longest filament a change of filament (M600) may pull back or load, 0 to 2000 (600 by default)"),
     ("bed_x_mm", "the bed along X, 10 to 2000: a program that goes past it is refused (not set: not checked)"),
     ("bed_y_mm", "the bed along Y, 10 to 2000 (not set: not checked)"),
     ("bed_z_mm", "the height of the printer, 10 to 2000 (not set: not checked)"),
@@ -164,6 +168,10 @@ pub struct PrinterConfig {
     pub deviation_s: f64,
     pub min_temp_c: f64,
     pub max_feed_mm_s: f64,
+    pub max_accel_mm_s2: f64,
+    pub max_jerk_mm_s: f64,
+    pub max_pressure_advance: f64,
+    pub max_filament_change_mm: f64,
     pub bed: [Option<f64>; 3],
     pub preheat_hotend_c: f64,
     pub preheat_bed_c: f64,
@@ -177,6 +185,9 @@ pub struct PrinterConfig {
     pub sim_fault: String,
     /// What the server allows for a real Bambu Lab printer (not read from the settings of the machine).
     pub bambu_lan: BambuLanPolicy,
+    /// The switch `printer_public_addresses` of `server.cfg` (not read from the settings of the machine): off, a printer is reached only on a private network,
+    /// a VPN or this computer.
+    pub public_addresses: bool,
 }
 
 impl Default for PrinterConfig {
@@ -190,6 +201,10 @@ impl Default for PrinterConfig {
             deviation_s: 10.0,
             min_temp_c: 5.0,
             max_feed_mm_s: 200.0,
+            max_accel_mm_s2: 10_000.0,
+            max_jerk_mm_s: 20.0,
+            max_pressure_advance: 2.0,
+            max_filament_change_mm: 600.0,
             bed: [None; 3],
             preheat_hotend_c: 200.0,
             preheat_bed_c: 60.0,
@@ -202,6 +217,7 @@ impl Default for PrinterConfig {
             sim_rate: 1.0,
             sim_fault: "none".into(),
             bambu_lan: BambuLanPolicy::default(),
+            public_addresses: false,
         }
     }
 }
@@ -248,6 +264,26 @@ impl PrinterConfig {
         }
         if let Some(n) = number_in(settings, "max_feed_mm_s", 1.0, 500.0)? {
             c.max_feed_mm_s = n;
+        }
+        for (key, low, high, value) in [
+            ("max_accel_mm_s2", 100.0, 50_000.0, &mut c.max_accel_mm_s2),
+            ("max_jerk_mm_s", 0.0, 100.0, &mut c.max_jerk_mm_s),
+            (
+                "max_pressure_advance",
+                0.0,
+                10.0,
+                &mut c.max_pressure_advance,
+            ),
+            (
+                "max_filament_change_mm",
+                0.0,
+                2000.0,
+                &mut c.max_filament_change_mm,
+            ),
+        ] {
+            if let Some(n) = number_in(settings, key, low, high)? {
+                *value = n;
+            }
         }
         for (i, key) in ["bed_x_mm", "bed_y_mm", "bed_z_mm"].into_iter().enumerate() {
             c.bed[i] = number_in(settings, key, 10.0, 2000.0)?;
@@ -431,6 +467,8 @@ pub struct Scan {
     pub layer_starts: Vec<usize>,
     /// The lines that call a macro of the firmware by its name (Klipper), which the server cannot judge: they are taken, and counted.
     pub macros: u64,
+    /// The lines that stop the print and wait for a person: `M600` (a change of filament) and the macro `PAUSE`.
+    pub pauses: u64,
 }
 
 /// The macros of Klipper that stop the printer or restart its software: not part of a program, as `M112` is not (the stop is a route).
@@ -475,13 +513,169 @@ fn unjudged_numbered(words: &[(char, f64)]) -> Option<String> {
     None
 }
 
-/// The macros of Klipper that heat or drive an output in a way the server does not judge: refused unless the machine takes extra commands.
-const MACROS_EXTRA: [&str; 4] = [
-    "MPC_CALIBRATE",
-    "SET_PIN",
-    "SET_RETRACTION",
-    "SET_TEMPERATURE_FAN_TARGET",
+/// The macros of Klipper the server knows: the ones PHOENIX-3DP writes or takes in a template, the usual ones of the start, end and pause of a print, and the
+/// ones it judges, and the labels of the objects that slicers write (as `M486`). A macro of the printer may heat or move, so any other is refused unless the machine takes extra commands.
+const MACROS_KNOWN: [&str; 18] = [
+    "START_PRINT",
+    "PRINT_START",
+    "END_PRINT",
+    "PRINT_END",
+    "PAUSE",
+    "RESUME",
+    "SET_HEATER_TEMPERATURE",
+    "PID_CALIBRATE",
+    "SET_VELOCITY_LIMIT",
+    "SET_PRESSURE_ADVANCE",
+    "SET_PRINT_STATS_INFO",
+    "BED_MESH_CALIBRATE",
+    "BED_MESH_PROFILE",
+    "QUAD_GANTRY_LEVEL",
+    "Z_TILT_ADJUST",
+    "EXCLUDE_OBJECT_DEFINE",
+    "EXCLUDE_OBJECT_START",
+    "EXCLUDE_OBJECT_END",
 ];
+
+/// The parameters of `PRINT_START` and `START_PRINT` that are temperatures, by heater (hotend, bed, chamber).
+const START_TEMPERATURES: [(&str, usize); 10] = [
+    ("EXTRUDER", 0),
+    ("EXTRUDER_TEMP", 0),
+    ("HOTEND", 0),
+    ("HOTEND_TEMP", 0),
+    ("NOZZLE", 0),
+    ("NOZZLE_TEMP", 0),
+    ("BED", 1),
+    ("BED_TEMP", 1),
+    ("CHAMBER", 2),
+    ("CHAMBER_TEMP", 2),
+];
+
+/// The most junction deviation of `M205 J`, in millimetres (the greatest Marlin takes).
+const MAX_JUNCTION_MM: f64 = 0.3;
+/// The highest a change of filament may lift the head, in millimetres.
+const MAX_CHANGE_LIFT_MM: f64 = 100.0;
+
+/// The numbered commands whose values are judged: acceleration, jerk, pressure advance and the change of filament.
+const VALUE_COMMANDS: [i32; 5] = [204, 205, 572, 900, 600];
+
+/// Judges the values of `M204`, `M205`, `M572`, `M900` and `M600` against the limits of the machine. `strict` (the machine takes no extra commands) also refuses a
+/// word the command is not known to take and another command on the same line. `Err` is the code of the refusal and why.
+fn judge_values(
+    words: &[(char, f64)],
+    cfg: &PrinterConfig,
+    strict: bool,
+) -> Result<(), (&'static str, String)> {
+    let commands = words.iter().filter(|w| matches!(w.0, 'G' | 'M')).count();
+    let Some(m) = words
+        .iter()
+        .filter(|w| w.0 == 'M')
+        .find_map(|w| VALUE_COMMANDS.into_iter().find(|&m| f64::from(m) == w.1))
+    else {
+        return Ok(());
+    };
+    if strict && commands > 1 {
+        return Err((
+            "bad_gcode",
+            format!("M{m} shares its line with another command"),
+        ));
+    }
+    let bed = |axis: usize| cfg.bed[axis].unwrap_or(f64::MAX);
+    let lowest = |axis: usize| {
+        if cfg.bed[axis].is_some() {
+            0.0
+        } else {
+            f64::MIN
+        }
+    };
+    let (change, accel, jerk, advance) = (
+        cfg.max_filament_change_mm,
+        cfg.max_accel_mm_s2,
+        cfg.max_jerk_mm_s,
+        cfg.max_pressure_advance,
+    );
+    for &(letter, value) in words.iter().filter(|w| !matches!(w.0, 'G' | 'M' | 'N')) {
+        let range = match (m, letter) {
+            (204, 'S' | 'P' | 'R' | 'T') => Some((0.0, accel)),
+            (205, 'X' | 'Y' | 'Z' | 'E') => Some((0.0, jerk)),
+            (205, 'J') => Some((0.0, MAX_JUNCTION_MM)),
+            (205, 'S' | 'T') => Some((0.0, cfg.max_feed_mm_s)),
+            (205, 'B') => Some((0.0, 1_000_000.0)),
+            (572, 'D') => Some((0.0, 15.0)),
+            (572, 'S') => Some((0.0, advance)),
+            (900, 'K' | 'L') => Some((0.0, advance)),
+            (900, 'S' | 'T') => Some((0.0, 15.0)),
+            (600, 'X') => Some((lowest(0), bed(0))),
+            (600, 'Y') => Some((lowest(1), bed(1))),
+            (600, 'Z') => Some((0.0, MAX_CHANGE_LIFT_MM.min(bed(2)))),
+            // a retraction is written below zero
+            (600, 'E') => Some((-change, change)),
+            (600, 'U' | 'L') => Some((-change, change)),
+            (600, 'B') => Some((0.0, 100.0)),
+            (600, 'T') => Some((0.0, 15.0)),
+            (600, 'R') => Some((0.0, cfg.limits[0])),
+            _ => None,
+        };
+        match range {
+            Some((low, high)) if value.is_finite() && value >= low && value <= high => {}
+            Some((low, high)) => {
+                let why = if value > high {
+                    format!("over the {} the machine allows", num(high))
+                } else {
+                    format!("under {}", num(low))
+                };
+                return Err((
+                    "program_over_limit",
+                    format!("M{m} {letter}{} is {why}", num(value)),
+                ));
+            }
+            None if strict => {
+                return Err((
+                    "bad_gcode",
+                    format!("M{m} has the word {letter}, which the server does not judge"),
+                ))
+            }
+            None => {}
+        }
+    }
+    Ok(())
+}
+
+/// Judges the numbers in the parameters of a macro the server knows: temperatures of the start of a print, acceleration, jerk and pressure advance.
+fn judge_macro(name: &str, rest: &str, cfg: &PrinterConfig) -> Result<(), (&'static str, String)> {
+    let limited: Vec<(&str, f64)> = match name {
+        "PRINT_START" | "START_PRINT" => START_TEMPERATURES
+            .iter()
+            .map(|&(key, heater)| (key, cfg.limits[heater]))
+            .collect(),
+        "SET_VELOCITY_LIMIT" => vec![
+            ("ACCEL", cfg.max_accel_mm_s2),
+            ("ACCEL_TO_DECEL", cfg.max_accel_mm_s2),
+            ("SQUARE_CORNER_VELOCITY", cfg.max_jerk_mm_s),
+        ],
+        "SET_PRESSURE_ADVANCE" => vec![("ADVANCE", cfg.max_pressure_advance)],
+        _ => Vec::new(),
+    };
+    for (key, limit) in limited {
+        let Some(text) = macro_param(rest, key) else {
+            continue;
+        };
+        match text.parse::<f64>() {
+            Ok(v) if v.is_finite() && v <= limit => {}
+            Ok(v) if v.is_finite() => {
+                return Err((
+                    "program_over_limit",
+                    format!(
+                        "the {key} of {name} is {}, over the {} the machine allows",
+                        num(v),
+                        num(limit)
+                    ),
+                ))
+            }
+            _ => return Err(("bad_gcode", format!("the {key} of {name} is not a number"))),
+        }
+    }
+    Ok(())
+}
 
 /// Whether a numbered command is one the server judges or knows to change nothing that matters: moves and their modes, homing, the temperatures, the fans, the
 /// motors on and off, texts, progress, pauses and the labels of objects.
@@ -501,6 +695,11 @@ fn known_command(letter: char, value: f64) -> bool {
                             | 18
                             | 73
                             | 82..=84
+                            | 204
+                            | 205
+                            | 572
+                            | 600
+                            | 900
                             | 104..=107
                             | 109
                             | 114
@@ -587,13 +786,25 @@ fn macro_call(code: &str) -> Option<(String, &str)> {
         Some((first, rest)) => (first, rest.trim()),
         None => (code, ""),
     };
+    // `T0_LOAD` is a name too: Klipper takes the whole word, not `T0`
     let named = first.len() >= 3
         && first.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-        && first
-            .chars()
-            .take(2)
-            .all(|c| c.is_ascii_alphabetic() || c == '_');
+        && (first.contains('_') || first.chars().take(2).all(|c| c.is_ascii_alphabetic()));
     named.then(|| (first.to_ascii_uppercase(), rest))
+}
+
+/// The line without the number some programs put first (`N12 PAUSE`).
+fn without_line_number(code: &str) -> &str {
+    match code.split_once(char::is_whitespace) {
+        Some((n, rest))
+            if n.len() > 1
+                && n.starts_with(['N', 'n'])
+                && n[1..].bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            rest.trim_start()
+        }
+        _ => code,
+    }
 }
 
 /// The value of `KEY=value` in the parameters of a macro (the key is read in capitals or not).
@@ -615,7 +826,10 @@ fn asks_something_limited(words: &[(char, f64)]) -> bool {
     let has_m = words.iter().any(|w| w.0 == 'M');
     words.iter().any(|&(l, v)| match l {
         'G' => [0.0, 1.0, 2.0, 3.0].contains(&v),
-        'M' => HEAT_COMMANDS.iter().any(|&m| f64::from(m) == v),
+        'M' => HEAT_COMMANDS
+            .iter()
+            .chain(VALUE_COMMANDS.iter())
+            .any(|&m| f64::from(m) == v),
         'F' => !has_m,
         _ => false,
     })
@@ -749,6 +963,7 @@ pub fn scan_program(text: &str, cfg: &PrinterConfig) -> Result<Scan, Fault> {
         estimate_s: 0.0,
         layer_starts: Vec::new(),
         macros: 0,
+        pauses: 0,
     };
     let (mut pos, mut absolute, mut scale, mut feed) = ([0.0f64; 3], true, 1.0f64, 0.0f64);
     // the plane of the arcs (G17, G18, G19)
@@ -760,7 +975,7 @@ pub fn scan_program(text: &str, cfg: &PrinterConfig) -> Result<Scan, Fault> {
             next_layer += 1;
         }
         let line = e.raw + 1;
-        if let Some((name, rest)) = macro_call(&e.text) {
+        if let Some((name, rest)) = macro_call(without_line_number(&e.text)) {
             if MACROS_REFUSED.contains(&name.as_str()) {
                 return fail(
                     "bad_gcode",
@@ -773,17 +988,23 @@ pub fn scan_program(text: &str, cfg: &PrinterConfig) -> Result<Scan, Fault> {
                     format!("line {line}: {name} says {key} twice: the server reads the first and the firmware takes the last"),
                 );
             }
-            if !cfg.allow_extra_commands && MACROS_EXTRA.contains(&name.as_str()) {
-                return fail(
-                    "bad_gcode",
-                    format!("line {line}: {name} is not a macro the server knows: it is taken only with the setting allow_extra_commands of the machine"),
-                );
-            }
             if MACROS_UNJUDGED.contains(&name.as_str()) {
                 return fail(
                     "bad_gcode",
                     format!("line {line}: {name} moves the printer, changes its limits or its settings, or runs a program, which the server cannot judge"),
                 );
+            }
+            if !cfg.allow_extra_commands && !MACROS_KNOWN.contains(&name.as_str()) {
+                return fail(
+                    "bad_gcode",
+                    format!("line {line}: {name} is not a macro the server knows: it is taken only with the setting allow_extra_commands of the machine"),
+                );
+            }
+            if let Err((code, why)) = judge_macro(&name, rest, cfg) {
+                return fail(code, format!("line {line}: {why}"));
+            }
+            if name == "PAUSE" {
+                scan.pauses += 1;
             }
             if name == "SET_VELOCITY_LIMIT" {
                 if let Some(v) = macro_param(rest, "VELOCITY") {
@@ -892,7 +1113,20 @@ pub fn scan_program(text: &str, cfg: &PrinterConfig) -> Result<Scan, Fault> {
                 format!("line {line}: {what} moves the head where the limits cannot follow it or changes what the firmware keeps, which the server cannot judge"),
             );
         }
+        if let Err((code, why)) = judge_values(&words, cfg, !cfg.allow_extra_commands) {
+            return fail(code, format!("line {line}: {why}"));
+        }
+        if m == Some(600) {
+            scan.pauses += 1;
+        }
         if !cfg.allow_extra_commands {
+            // a name the printer may know and the server read no word of (`UP`)
+            if words.is_empty() && e.text.starts_with(|c: char| c.is_ascii_alphabetic()) {
+                return fail(
+                    "bad_gcode",
+                    format!("line {line}: a name the server does not know is taken only with the setting allow_extra_commands of the machine"),
+                );
+            }
             if let Some(what) = extra_command(&words) {
                 return fail(
                     "bad_gcode",
@@ -1443,11 +1677,15 @@ fn real_driver(cfg: &PrinterConfig) -> PluginResult<Arc<dyn PrinterDriver>> {
     Ok(match &cfg.connection {
         Connection::Demo => Arc::new(SimDriver::new(cfg)),
         Connection::Moonraker { url, api_key } => Arc::new(MoonrakerDriver::new(
-            TcpHttp::new(url, timeout).map_err(PluginError::Bad)?,
+            TcpHttp::new(url, timeout)
+                .map_err(PluginError::Bad)?
+                .public_addresses(cfg.public_addresses),
             api_key.clone(),
         )),
         Connection::OctoPrint { url, api_key } => Arc::new(OctoPrintDriver::new(
-            TcpHttp::new(url, timeout).map_err(PluginError::Bad)?,
+            TcpHttp::new(url, timeout)
+                .map_err(PluginError::Bad)?
+                .public_addresses(cfg.public_addresses),
             api_key.clone(),
         )),
         Connection::Marlin { .. } => Arc::new(MarlinDriver::new(SimSerial::new(
@@ -1953,7 +2191,7 @@ impl Printer3dEngine {
                 }
                 json!({
                     "kind": "print", "name": job.name, "lines": scan.lines, "layers": scan.layers, "max_hotend_c": scan.max_hotend_c,
-                    "max_bed_c": scan.max_bed_c, "max_feed_mm_s": scan.max_feed_mm_s, "travel_mm": round2(scan.travel_mm), "macros": scan.macros,
+                    "max_bed_c": scan.max_bed_c, "max_feed_mm_s": scan.max_feed_mm_s, "travel_mm": round2(scan.travel_mm), "macros": scan.macros, "pauses": scan.pauses,
                     "estimate_s": round2(scan.estimate_s), "preheat": request.get("preheat").and_then(Value::as_bool).unwrap_or(false),
                 })
             }
@@ -2654,7 +2892,7 @@ mod tests {
                 api_key: Some("k".into())
             }
         );
-        assert_eq!(SETTINGS_HELP.len(), 23);
+        assert_eq!(SETTINGS_HELP.len(), 27);
     }
 
     #[test]
@@ -3399,6 +3637,125 @@ mod tests {
                 "program_over_limit"
             );
         }
+    }
+
+    #[test]
+    fn a_macro_of_the_printer_the_server_does_not_know_is_refused() {
+        let cfg = PrinterConfig::default();
+        let extra = PrinterConfig::from_settings(&json!({"allow_extra_commands": true})).unwrap();
+        for other in [
+            "MY_HEAT_SOAK",
+            "CANCEL_PRINT",
+            "PARK_HEAD X=0",
+            "N5 MY_HEAT_SOAK",
+            "T0_LOAD",
+            "M600_CUSTOM",
+            "G1_PARK",
+            "UP",
+        ] {
+            assert_eq!(
+                scan_program(other, &cfg).unwrap_err().code,
+                "bad_gcode",
+                "{other}"
+            );
+            assert!(scan_program(other, &extra).is_ok(), "{other}");
+        }
+        for known in [
+            "START_PRINT BED_TEMP=60 EXTRUDER_TEMP=210\nPAUSE\nRESUME\nEND_PRINT",
+            "PRINT_START BED=60 EXTRUDER=215\nPRINT_END",
+            "BED_MESH_PROFILE LOAD=default\nQUAD_GANTRY_LEVEL\nZ_TILT_ADJUST\nN3 PAUSE",
+        ] {
+            let scan = scan_program(known, &cfg);
+            assert!(scan.is_ok(), "{known}: {scan:?}");
+        }
+        // the temperatures of the start of a print are held to the limits, whatever the machine takes
+        for over in [&cfg, &extra] {
+            for text in [
+                "PRINT_START BED=130 EXTRUDER=200",
+                "START_PRINT HOTEND=999",
+                "PRINT_START CHAMBER_TEMP=90",
+            ] {
+                assert_eq!(
+                    scan_program(text, over).unwrap_err().code,
+                    "program_over_limit",
+                    "{text}"
+                );
+            }
+            assert_eq!(
+                scan_program("PRINT_START BED={bed}", over)
+                    .unwrap_err()
+                    .code,
+                "bad_gcode"
+            );
+        }
+    }
+
+    #[test]
+    fn acceleration_jerk_pressure_advance_and_a_change_of_filament_are_taken_inside_the_limits() {
+        let cfg = PrinterConfig::default();
+        let extra = PrinterConfig::from_settings(&json!({"allow_extra_commands": true})).unwrap();
+        for plain in [
+            "M204 S3000",
+            "M204 P10000 R1500 T8000",
+            "M205 X9 Y9 Z0.4 E2.5",
+            "M205 J0.02 S0 T0 B20000",
+            "M900 K0.04",
+            "M900 T0 K2",
+            "M572 D0 S0.05",
+            "M600",
+            "M600 X10 Y10 Z5 E-2 U450 L400 B3 R210",
+            "SET_VELOCITY_LIMIT ACCEL=5000 SQUARE_CORNER_VELOCITY=5",
+            "SET_PRESSURE_ADVANCE ADVANCE=0.6",
+        ] {
+            let scan = scan_program(plain, &cfg);
+            assert!(scan.is_ok(), "{plain}: {scan:?}");
+        }
+        for over in [
+            "M204 S10001",
+            "M204 T999999",
+            "M204 S-1",
+            "M205 X21",
+            "M205 J0.5",
+            "M900 K2.5",
+            "M572 D0 S9",
+            "M600 U9999",
+            "M600 E-601",
+            "M600 Z200",
+            "M600 R400",
+            "SET_VELOCITY_LIMIT ACCEL=100000",
+            "SET_VELOCITY_LIMIT SQUARE_CORNER_VELOCITY=50",
+            "SET_PRESSURE_ADVANCE ADVANCE=3",
+        ] {
+            for c in [&cfg, &extra] {
+                assert_eq!(
+                    scan_program(over, c).unwrap_err().code,
+                    "program_over_limit",
+                    "{over}"
+                );
+            }
+        }
+        for odd in [
+            "M204 Q5",
+            "M900 M10 K0.02",
+            "M104 S200 M204 S500",
+            "M600 I1",
+            "M204 S1e9",
+            "M204 S100 S99999",
+        ] {
+            assert!(scan_program(odd, &cfg).is_err(), "{odd}");
+        }
+        assert_eq!(scan_program("G28\nM600\nPAUSE\n", &cfg).unwrap().pauses, 2);
+        let strict = PrinterConfig::from_settings(
+            &json!({"max_accel_mm_s2": 3000, "max_jerk_mm_s": 8, "max_pressure_advance": 0.1, "max_filament_change_mm": 100}),
+        )
+        .unwrap();
+        for text in ["M204 S3001", "M205 X9", "M900 K0.2", "M600 U101"] {
+            assert!(scan_program(text, &strict).is_err(), "{text}");
+        }
+        // with a bed, the head is parked on it
+        let bed = PrinterConfig::from_settings(&json!({"bed_x_mm": 200, "bed_y_mm": 200})).unwrap();
+        assert!(scan_program("M600 X201", &bed).is_err());
+        assert!(scan_program("M600 X-1", &bed).is_err());
     }
 
     impl SlowToHear {
