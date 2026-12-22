@@ -458,10 +458,18 @@ pub fn drill_report(request: &Value, cfg: &PcbConfig) -> PluginResult<Report> {
     }
     let mut rows = Vec::new();
     let (mut travel_total, mut at) = (0.0, (0.0f64, 0.0f64));
+    let started = std::time::Instant::now();
     for (size, holes) in &tools {
         let mut left = holes.clone();
         let mut travel = 0.0;
         while !left.is_empty() {
+            // the order of the holes is worked out one by one: a very long list stops here instead of holding the worker
+            if started.elapsed().as_secs() >= 20 {
+                return Err(PluginError::Coded(
+                    "too_big",
+                    "the report took longer than 20 s to compute: it was stopped".into(),
+                ));
+            }
             let mut best = 0;
             let mut best_d = f64::MAX;
             for (k, h) in left.iter().enumerate() {
