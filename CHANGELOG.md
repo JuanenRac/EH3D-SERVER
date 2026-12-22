@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **The link to Moonraker and OctoPrint is bounded (safety; tested in unit tests, no real printer was used):** a link-local, unspecified, multicast or broadcast address is refused when the printer is talked to, what a printer says is wrong is cut to 200 characters, and the whole send of a program has a time limit (it had one for each write only). Public addresses are still accepted.
+
 - **A print that does not start leaves no heater on (safety; tested with a model of a printer, nothing was tried on a printer):** the targets of the preheat were set before the program was sent, and when the printer refused it the job went back to waiting with the hotend and the bed hot and nothing watching them. The heaters are now switched off, unless the printer says it is printing.
 
 - **An emergency stop latches the machine before it talks to the printer (safety; tested with a model of a slow printer, nothing was tried on a printer):** the latch was set after the printer had answered, up to about half a minute later, and a target of temperature or a start asked in between went through. It is set first now, and a start or a target that was already on its way is followed by the stop again.

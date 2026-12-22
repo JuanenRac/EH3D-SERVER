@@ -157,6 +157,47 @@ const MAX_ANSWER: usize = 2 * 1024 * 1024;
 /// How many times the time limit of one read the whole answer may take.
 const ANSWER_LIMITS: u32 = 4;
 
+/// The slowest a printer may take a program, in bytes a second: it bounds the time of the whole send.
+const SLOWEST_SEND: u64 = 32 * 1024;
+/// The most characters of what a printer says is wrong that are passed on.
+const MAX_REASON: usize = 200;
+
+/// Whether an address can be the one of a printer. A link-local one (where the metadata of a cloud machine answers), an unspecified one, a multicast one or the
+/// broadcast is not.
+fn can_be_a_printer(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    if ip.is_unspecified() || ip.is_multicast() {
+        return false;
+    }
+    match ip {
+        IpAddr::V4(v4) => !v4.is_link_local() && !v4.is_broadcast(),
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => can_be_a_printer(IpAddr::V4(v4)),
+            None => (v6.segments()[0] & 0xffc0) != 0xfe80,
+        },
+    }
+}
+
+/// Writes all the bytes before `deadline`: the limit of each write alone would let a printer that takes a little now and then hold the request for hours.
+fn write_before(
+    to: &mut impl Write,
+    mut bytes: &[u8],
+    deadline: std::time::Instant,
+) -> Result<(), String> {
+    while !bytes.is_empty() {
+        if std::time::Instant::now() > deadline {
+            return Err("cannot send: the printer takes it too slowly".into());
+        }
+        match to.write(&bytes[..bytes.len().min(16 * 1024)]) {
+            Ok(0) => return Err("cannot send: the connection was closed".into()),
+            Ok(n) => bytes = &bytes[n..],
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(format!("cannot send: {e}")),
+        }
+    }
+    Ok(())
+}
+
 /// Plain HTTP over TCP, with a time limit on connecting, writing and reading.
 #[derive(Debug)]
 pub struct TcpHttp {
@@ -391,6 +432,9 @@ impl Http for TcpHttp {
             .map_err(|e| format!("the address does not resolve: {e}"))?
             .next()
             .ok_or("the address does not resolve")?;
+        if !can_be_a_printer(addr.ip()) {
+            return Err("this address cannot be the one of a printer (link-local, unspecified, multicast or broadcast)".into());
+        }
         let mut stream = TcpStream::connect_timeout(&addr, self.timeout)
             .map_err(|e| format!("cannot connect: {e}"))?;
         stream
@@ -400,9 +444,9 @@ impl Http for TcpHttp {
             .set_write_timeout(Some(self.timeout))
             .map_err(|e| e.to_string())?;
         let sent = encode(request, &format!("{}:{}", self.host, self.port))?;
-        stream
-            .write_all(&sent)
-            .map_err(|e| format!("cannot send: {e}"))?;
+        let allowed = self.timeout.saturating_mul(ANSWER_LIMITS)
+            + Duration::from_secs(sent.len() as u64 / SLOWEST_SEND);
+        write_before(&mut stream, &sent, std::time::Instant::now() + allowed)?;
         let mut raw = Vec::new();
         let mut chunk = [0u8; 8192];
         // each read has its limit, and so has the whole answer: a printer that gives a byte now and then must not hold the request for ever
@@ -456,7 +500,7 @@ fn ok_status(r: &HttpResponse) -> DriverResult<()> {
                     .and_then(Value::as_str)
                     .or_else(|| e.as_str())
             })
-            .map(str::to_string)
+            .map(|why| why.chars().take(MAX_REASON).collect())
             .unwrap_or_else(|| format!("the printer answered {}", r.status));
         Err(DriverError::Refused(why))
     }
@@ -1165,6 +1209,54 @@ pub mod fakes {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_link_local_address_is_no_printer() {
+        for no in [
+            "169.254.169.254",
+            "0.0.0.0",
+            "224.0.0.1",
+            "255.255.255.255",
+            "fe80::1",
+            "::ffff:169.254.0.1",
+        ] {
+            assert!(!super::can_be_a_printer(no.parse().unwrap()), "{no}");
+        }
+        for yes in [
+            "127.0.0.1",
+            "192.168.1.20",
+            "10.0.0.5",
+            "100.64.0.7",
+            "::1",
+            "fd00::2",
+        ] {
+            assert!(super::can_be_a_printer(yes.parse().unwrap()), "{yes}");
+        }
+    }
+
+    #[test]
+    fn a_send_ends_at_its_deadline_and_a_long_reason_is_cut() {
+        struct Trickle;
+        impl std::io::Write for Trickle {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                Ok(1)
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(50);
+        assert!(super::write_before(&mut Trickle, &[0; 100_000], deadline).is_err());
+        let said = super::ok_status(&super::HttpResponse {
+            status: 500,
+            body: serde_json::json!({ "error": "x".repeat(100_000) }),
+        });
+        match said {
+            Err(super::DriverError::Refused(why)) => assert_eq!(why.len(), super::MAX_REASON),
+            other => panic!("{other:?}"),
+        }
+    }
+
     use std::net::TcpListener;
     use std::sync::Arc;
 
