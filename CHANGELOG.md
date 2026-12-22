@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **A file can no longer be planted in the project of somebody else (safety; tested through the router):** an upload could say it was made for any project, and everybody who saw that project then saw the file. The project is kept in the description only when the person may write to it.
+
 - **A project file that cannot be read gives its code and a fixed sentence (safety; tested through the router):** the message was the one of the reader, with the names of entries the author of the file chose and, when it was cut before the path was taken out, part of a path of the disk.
 
 - **The link to Moonraker and OctoPrint is bounded (safety; tested in unit tests, no real printer was used):** a link-local, unspecified, multicast or broadcast address is refused when the printer is talked to, what a printer says is wrong is cut to 200 characters, and the whole send of a program has a time limit (it had one for each write only). Public addresses are still accepted.
