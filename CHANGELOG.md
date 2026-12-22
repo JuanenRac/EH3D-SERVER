@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **A print that does not start leaves no heater on (safety; tested with a model of a printer, nothing was tried on a printer):** the targets of the preheat were set before the program was sent, and when the printer refused it the job went back to waiting with the hotend and the bed hot and nothing watching them. The heaters are now switched off, unless the printer says it is printing.
+
 - **An emergency stop latches the machine before it talks to the printer (safety; tested with a model of a slow printer, nothing was tried on a printer):** the latch was set after the printer had answered, up to about half a minute later, and a target of temperature or a start asked in between went through. It is set first now, and a start or a target that was already on its way is followed by the stop again.
 
 - **The projects of the server have limits (safety; tested in the unit tests of the book):** there was no limit of projects, revisions or shares, and every change writes all of them to disk. A person may have 1000 projects and the server 10000, a project 10000 revisions and 200 shares; past that the answer is `507 project_quota`. Deleted projects count until an administrator purges them. **Clients:** `POST /api/v1/projects`, its revisions and its shares can now answer `project_quota`.

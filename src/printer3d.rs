@@ -2111,19 +2111,24 @@ impl Printer3dEngine {
         ) {
             return Err(PluginError::Busy);
         }
-        for (heater, target) in &preheat {
-            driver.set_target(heater, *target).map_err(from_driver)?;
-        }
-        match kind {
-            "print" => driver
-                .start_print(&name, program.as_deref().unwrap_or(""))
-                .map_err(from_driver)?,
-            "gcode" => {
-                for line in &commands {
-                    driver.gcode(line).map_err(from_driver)?;
-                }
+        let tell = || -> DriverResult<()> {
+            for (heater, target) in &preheat {
+                driver.set_target(heater, *target)?;
             }
-            _ => {}
+            match kind {
+                "print" => driver.start_print(&name, program.as_deref().unwrap_or(""))?,
+                "gcode" => {
+                    for line in &commands {
+                        driver.gcode(line)?;
+                    }
+                }
+                _ => {}
+            }
+            Ok(())
+        };
+        if let Err(e) = tell() {
+            Self::cool_after_failed_start(&driver);
+            return Err(from_driver(e));
         }
         // an emergency stop that came while the printer was being told: it is stopped again, after what was sent
         if let Some(why) = self.latched(machine) {
@@ -2141,6 +2146,21 @@ impl Printer3dEngine {
             }
         }
         Ok(())
+    }
+
+    /// A start that failed half way leaves no heater on with no job: unless the printer is printing (another one started it, or ours did after all), they go off.
+    fn cool_after_failed_start(driver: &Arc<dyn PrinterDriver>) {
+        let printing = driver.state().is_ok_and(|s| {
+            matches!(
+                s.state,
+                "printing" | "paused" | "preparing" | "pausing" | "finishing"
+            )
+        });
+        if !printing {
+            for h in ["hotend", "bed", "chamber"] {
+                let _ = driver.set_target(h, 0.0);
+            }
+        }
     }
 
     pub fn pause(&self, machine: &str, cfg: &PrinterConfig, native_id: &str) -> PluginResult<()> {
@@ -3228,6 +3248,7 @@ mod tests {
 
     /// A printer whose hotend says a target past the limit and that takes its time to be told anything about a heater, or (`at_stop`) to be stopped.
     struct SlowToHear {
+        start_fails: bool,
         at_stop: bool,
         told: std::sync::mpsc::Sender<f64>,
         go: Mutex<std::sync::mpsc::Receiver<()>>,
@@ -3250,6 +3271,9 @@ mod tests {
         }
 
         fn start_print(&self, _: &str, _: &str) -> DriverResult<()> {
+            if self.start_fails {
+                return Err(DriverError::Refused("no room for the file".into()));
+            }
             Ok(())
         }
 
@@ -3293,6 +3317,7 @@ mod tests {
         let wait = Mutex::new(Some(wait));
         let engine = Arc::new(Printer3dEngine::with_factory(Box::new(move |_| {
             Ok(Arc::new(SlowToHear {
+                start_fails: false,
                 at_stop: false,
                 told: told.clone(),
                 go: Mutex::new(wait.lock().unwrap().take().expect("one driver")),
@@ -3393,6 +3418,7 @@ mod tests {
         let wait = Mutex::new(Some(wait));
         let engine = Arc::new(Printer3dEngine::with_factory(Box::new(move |_| {
             Ok(Arc::new(SlowToHear {
+                start_fails: false,
                 at_stop: true,
                 told: told.clone(),
                 go: Mutex::new(wait.lock().unwrap().take().expect("one driver")),
@@ -3418,6 +3444,33 @@ mod tests {
         assert_eq!(refused.code(), "printer_latched");
         go.send(()).unwrap();
         stopping.join().unwrap();
+    }
+
+    #[test]
+    fn a_print_that_does_not_start_leaves_no_heater_on() {
+        let (told, asked) = std::sync::mpsc::channel();
+        let engine = Printer3dEngine::with_factory(Box::new(move |_| {
+            // nobody holds the other end: the printer does not make anybody wait
+            let (_, wait) = std::sync::mpsc::channel();
+            Ok(Arc::new(SlowToHear {
+                start_fails: true,
+                at_stop: false,
+                told: told.clone(),
+                go: Mutex::new(wait),
+            }) as Arc<dyn PrinterDriver>)
+        }));
+        let cfg = PrinterConfig::default();
+        let job = engine
+            .prepare(
+                "p1",
+                &cfg,
+                &json!({"kind": "print", "text": PART, "preheat": true}),
+            )
+            .unwrap();
+        assert!(engine.start("p1", &cfg, &job.native_id).is_err());
+        let targets: Vec<f64> = asked.try_iter().collect();
+        assert!(targets.iter().any(|t| *t > 0.0), "{targets:?}");
+        assert_eq!(targets[targets.len() - 3..], [0.0, 0.0, 0.0]);
     }
 
     #[test]
