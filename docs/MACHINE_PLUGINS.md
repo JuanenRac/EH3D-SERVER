@@ -266,6 +266,7 @@ The G-code and the report are in the `view` (`gcode`, `result`). `GET /work/mach
 | `auto_start_queue` | the next queued job starts by itself when the printer is free (false by default: a person starts every print) |
 | `compat` | the answers shaped like another program's (GET .../compat/moonraker and .../compat/octoprint): off (the default), moonraker, octoprint or both |
 | `compat_start` | a program that uses the write routes of Moonraker or OctoPrint may start a print that waits in the queue (false by default: a person starts it with the routes of the server; pausing and cancelling work for any key that may write) |
+| `allow_extra_commands` | a program may carry numbered commands and Klipper macros that the server does not judge (false by default: only the ones it knows are taken, and `M220` and `M221` are bounded); the commands that are always refused stay refused; the API only switches it off, switching it on is an edit of the file of the machines |
 | `step_ms` | the milliseconds one line of a program takes in the simulator, 0 to 3600000 (20 by default) |
 | `sim_rate` | how many times faster than real time the simulator works, 0 to 100000 (1 by default; 0 is no waiting) |
 | `sim_fault` | makes the simulator fail: none (the default), thermal_runaway, sensor_lost or disconnect |

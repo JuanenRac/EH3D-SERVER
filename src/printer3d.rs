@@ -76,6 +76,7 @@ pub const SETTINGS_HELP: &[(&str, &str)] = &[
     ("auto_start_queue", "the next queued job starts by itself when the printer is free (false by default: a person starts every print)"),
     ("compat", "the answers shaped like another program's (GET .../compat/moonraker and .../compat/octoprint): off (the default), moonraker, octoprint or both"),
     ("compat_start", "a program that uses the write routes of Moonraker or OctoPrint may start a print that waits in the queue (false by default: a person starts it with the routes of the server; pausing and cancelling work for any key that may write)"),
+    ("allow_extra_commands", "a program may carry numbered commands and Klipper macros that the server does not judge (false by default: only the ones it knows are taken); the ones that are always refused stay refused"),
     ("step_ms", "the milliseconds one line of a program takes in the simulator, 0 to 3600000 (20 by default)"),
     ("sim_rate", "how many times faster than real time the simulator works, 0 to 100000 (1 by default; 0 is no waiting)"),
     ("sim_fault", "makes the simulator fail: none (the default), thermal_runaway, sensor_lost or disconnect"),
@@ -170,6 +171,7 @@ pub struct PrinterConfig {
     pub auto_start_queue: bool,
     pub compat: String,
     pub compat_start: bool,
+    pub allow_extra_commands: bool,
     pub step_ms: f64,
     pub sim_rate: f64,
     pub sim_fault: String,
@@ -195,6 +197,7 @@ impl Default for PrinterConfig {
             auto_start_queue: false,
             compat: "off".into(),
             compat_start: false,
+            allow_extra_commands: false,
             step_ms: 20.0,
             sim_rate: 1.0,
             sim_fault: "none".into(),
@@ -274,6 +277,9 @@ impl PrinterConfig {
         }
         if let Some(b) = flag_in(settings, "compat_start")? {
             c.compat_start = b;
+        }
+        if let Some(b) = flag_in(settings, "allow_extra_commands")? {
+            c.allow_extra_commands = b;
         }
         if let Some(v) = settings.get("compat") {
             match v.as_str() {
@@ -464,6 +470,97 @@ fn unjudged_numbered(words: &[(char, f64)]) -> Option<String> {
                 return Some(format!("M{whole}"));
             }
             _ => {}
+        }
+    }
+    None
+}
+
+/// The macros of Klipper that heat or drive an output in a way the server does not judge: refused unless the machine takes extra commands.
+const MACROS_EXTRA: [&str; 4] = [
+    "MPC_CALIBRATE",
+    "SET_PIN",
+    "SET_RETRACTION",
+    "SET_TEMPERATURE_FAN_TARGET",
+];
+
+/// Whether a numbered command is one the server judges or knows to change nothing that matters: moves and their modes, homing, the temperatures, the fans, the
+/// motors on and off, texts, progress, pauses and the labels of objects.
+fn known_command(letter: char, value: f64) -> bool {
+    let tenths = (value * 10.0).round() as i64;
+    let (whole, exact) = (tenths / 10, tenths % 10 == 0);
+    match letter {
+        'G' => exact && matches!(whole, 0..=4 | 17..=21 | 28 | 90..=92),
+        // M862.x is the check of the printer that a program was made for
+        'M' => {
+            whole == 862
+                || (exact
+                    && matches!(
+                        whole,
+                        0..=2
+                            | 17
+                            | 18
+                            | 73
+                            | 82..=84
+                            | 104..=107
+                            | 109
+                            | 114
+                            | 115
+                            | 117
+                            | 118
+                            | 140
+                            | 141
+                            | 190
+                            | 191
+                            | 220
+                            | 221
+                            | 300
+                            | 303
+                            | 400
+                            | 486
+                    ))
+        }
+        'T' => tenths == 0,
+        _ => false,
+    }
+}
+
+/// Why a numbered line is not one the server takes from a machine that does not take extra commands.
+fn extra_command(words: &[(char, f64)]) -> Option<String> {
+    let mut line = words.iter().filter(|w| w.0 != 'N');
+    let &(first, number) = line.next()?;
+    // `T` is a command where it starts the line; after that it is a parameter
+    let commands: Vec<(char, f64)> = words
+        .iter()
+        .filter(|w| matches!(w.0, 'G' | 'M') || (first == 'T' && w.0 == 'T'))
+        .copied()
+        .collect();
+    if commands.is_empty() {
+        return (!words.iter().all(|w| matches!(w.0, 'F' | 'N')))
+            .then(|| "a line with no command (a G or M word)".into());
+    }
+    // the rest of these lines is a name, not commands
+    if first == 'M' && ((number.trunc() - 862.0).abs() < 0.5 || (number - 486.0).abs() < 0.05) {
+        return None;
+    }
+    // the levelling of the bed and the retraction of the firmware only with nothing else on the line: their words move the head where nothing judges it
+    let alone = line.next().is_none();
+    for &(letter, value) in &commands {
+        let bare = alone
+            && letter == 'G'
+            && [10.0, 11.0, 29.0, 80.0]
+                .iter()
+                .any(|b| (value - b).abs() < 0.05);
+        if !bare && !known_command(letter, value) {
+            return Some(format!("{letter}{}", num(value)));
+        }
+    }
+    let speed = words.iter().find(|w| w.0 == 'S').map_or(0.0, |w| w.1);
+    for &(letter, value) in &commands {
+        if letter == 'M' && (value - 220.0).abs() < 0.05 && speed > 100.0 {
+            return Some("M220 over 100 % (it speeds up every feed past the limit)".into());
+        }
+        if letter == 'M' && (value - 221.0).abs() < 0.05 && speed > 150.0 {
+            return Some("M221 over 150 %".into());
         }
     }
     None
@@ -676,6 +773,12 @@ pub fn scan_program(text: &str, cfg: &PrinterConfig) -> Result<Scan, Fault> {
                     format!("line {line}: {name} says {key} twice: the server reads the first and the firmware takes the last"),
                 );
             }
+            if !cfg.allow_extra_commands && MACROS_EXTRA.contains(&name.as_str()) {
+                return fail(
+                    "bad_gcode",
+                    format!("line {line}: {name} is not a macro the server knows: it is taken only with the setting allow_extra_commands of the machine"),
+                );
+            }
             if MACROS_UNJUDGED.contains(&name.as_str()) {
                 return fail(
                     "bad_gcode",
@@ -707,7 +810,8 @@ pub fn scan_program(text: &str, cfg: &PrinterConfig) -> Result<Scan, Fault> {
                     }
                 }
             }
-            if name == "SET_HEATER_TEMPERATURE" {
+            // PID_CALIBRATE heats the heater to its TARGET too
+            if name == "SET_HEATER_TEMPERATURE" || name == "PID_CALIBRATE" {
                 let heater = macro_param(rest, "HEATER")
                     .unwrap_or("")
                     .to_ascii_lowercase();
@@ -787,6 +891,14 @@ pub fn scan_program(text: &str, cfg: &PrinterConfig) -> Result<Scan, Fault> {
                 "bad_gcode",
                 format!("line {line}: {what} moves the head where the limits cannot follow it or changes what the firmware keeps, which the server cannot judge"),
             );
+        }
+        if !cfg.allow_extra_commands {
+            if let Some(what) = extra_command(&words) {
+                return fail(
+                    "bad_gcode",
+                    format!("line {line}: {what} is not taken: the server takes only the commands it judges, unless the setting allow_extra_commands of the machine is on"),
+                );
+            }
         }
         // `R` of M109, M190 and M191 is a temperature too (wait until it is there, also when cooling)
         let asked = code('S')
@@ -2502,7 +2614,7 @@ mod tests {
                 api_key: Some("k".into())
             }
         );
-        assert_eq!(SETTINGS_HELP.len(), 22);
+        assert_eq!(SETTINGS_HELP.len(), 23);
     }
 
     #[test]
@@ -3187,6 +3299,57 @@ mod tests {
         go.send(()).unwrap();
         polled.join().unwrap();
         other.join().unwrap();
+    }
+
+    #[test]
+    fn only_the_commands_the_server_knows_are_taken_unless_the_machine_takes_extra_ones() {
+        let cfg = PrinterConfig::default();
+        let extra = PrinterConfig::from_settings(&json!({"allow_extra_commands": true})).unwrap();
+        for other in [
+            "M42 P4 S255 I1",
+            "M290 Z-1",
+            "M30 part.gco",
+            "M906 X2000",
+            "M220 S500",
+            "M221 S400",
+            "M201 X9000",
+            "M997",
+            "M575 B9600",
+            "G30 X10 Y10",
+            "G29 L500",
+            "G12",
+            "T1",
+            "X500 Y10",
+            "G1 X1 M42 P4",
+            "SET_PIN PIN=heater VALUE=1",
+            "MPC_CALIBRATE HEATER=extruder",
+            "SET_TEMPERATURE_FAN_TARGET TEMPERATURE_FAN=a TARGET=90",
+        ] {
+            assert_eq!(
+                scan_program(other, &cfg).unwrap_err().code,
+                "bad_gcode",
+                "{other}"
+            );
+            assert!(scan_program(other, &extra).is_ok(), "{other}");
+        }
+        for plain in [
+            "G28\nG29\nG90\nG21\nM82\nM83\nG92 E0\nT0",
+            "M73 P10 R5\nM106 S255\nM107\nM400\nM84\nM117 M42 is a text\nM486 S0\nG10\nG11",
+            "M862.3 P \"MK3S\"\nM220 S100\nM221 S95\nF1800\nN4 G1 X1 T0",
+            "PRINT_START BED=60\nSET_PRESSURE_ADVANCE ADVANCE=0.04\nPID_CALIBRATE HEATER=extruder TARGET=210",
+        ] {
+            let scan = scan_program(plain, &cfg);
+            assert!(scan.is_ok(), "{plain}: {scan:?}");
+        }
+        // a calibration past the limit is refused whatever the machine takes
+        for over in [&cfg, &extra] {
+            assert_eq!(
+                scan_program("PID_CALIBRATE HEATER=extruder TARGET=500", over)
+                    .unwrap_err()
+                    .code,
+                "program_over_limit"
+            );
+        }
     }
 
     #[test]

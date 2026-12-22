@@ -12497,6 +12497,34 @@
             }
           },
           {
+            "key": "allow_extra_commands",
+            "secret": false,
+            "type": "boolean",
+            "default": false,
+            "unit": null,
+            "stricter": false,
+            "label": {
+              "en": "Take commands the server does not judge",
+              "es": "Admitir órdenes que el servidor no juzga",
+              "de": "Befehle annehmen, die der Server nicht prüft",
+              "fr": "Accepter les commandes que le serveur n'évalue pas",
+              "it": "Accettare comandi che il server non valuta",
+              "ja": "サーバーが判定しないコマンドを受け付ける",
+              "zh": "接受服务器不审查的指令",
+              "pt": "Aceitar comandos que o servidor não avalia"
+            },
+            "help": {
+              "en": "Off: a printer program may carry only the commands and macros the server knows. On: others are sent as they are, so their temperatures, moves and settings are not checked.",
+              "es": "Apagado: un programa de impresora solo puede llevar las órdenes y macros que el servidor conoce. Encendido: las demás se envían tal cual, sin comprobar sus temperaturas, movimientos ni ajustes.",
+              "de": "Aus: ein Druckprogramm darf nur Befehle und Makros enthalten, die der Server kennt. Ein: andere werden unverändert gesendet, ihre Temperaturen, Bewegungen und Einstellungen werden nicht geprüft.",
+              "fr": "Désactivé : un programme d'impression ne contient que les commandes et macros connues du serveur. Activé : les autres sont envoyées telles quelles, sans contrôle des températures, mouvements ou réglages.",
+              "it": "Spento: un programma di stampa può contenere solo i comandi e le macro che il server conosce. Acceso: gli altri sono inviati così come sono, senza controllo di temperature, movimenti e impostazioni.",
+              "ja": "オフ：プリンター用プログラムはサーバーが知っているコマンドとマクロのみ使えます。オン：それ以外もそのまま送られ、温度・移動・設定は確認されません。",
+              "zh": "关闭：打印程序只能包含服务器认识的指令和宏。开启：其他指令原样发送，其温度、移动和设置不受检查。",
+              "pt": "Desligado: um programa de impressão só pode ter os comandos e macros que o servidor conhece. Ligado: os outros são enviados tal como estão, sem verificar temperaturas, movimentos ou definições."
+            }
+          },
+          {
             "key": "step_ms",
             "secret": false,
             "type": "number",
