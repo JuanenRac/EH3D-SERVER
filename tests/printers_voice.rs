@@ -73,12 +73,14 @@ fn set_up(name: &str, what: &str, on: bool) -> Server {
     let dir = std::env::temp_dir().join(format!("eh3d-voice-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let tool = program(&dir, what);
+    // only the program that is meant to be too slow gets a short limit: a loaded runner takes more than a second to start a script
+    let limit = if what == "slow" { 1 } else { 15 };
     server_with(name, move |c| {
         c.printers_enabled = true;
         c.printer_timeout_s = 2;
         c.voice_engine = on;
         c.voice_program = Some(tool);
-        c.voice_timeout_s = 1;
+        c.voice_timeout_s = limit;
     })
 }
 

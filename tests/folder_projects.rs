@@ -21,6 +21,10 @@ const LIST: &str = "/api/v1/folder-projects";
 const FIRST: &str = "00000000-0000-4000-8000-0000000000a1";
 const SECOND: &str = "00000000-0000-4000-8000-0000000000a2";
 
+/// The server reads the folder for at most two requests at once, counted in the whole process, and the tests of this file run in
+/// one process: each test that reads the folder takes this turn, so that none of them is answered `429 queue_full` by another.
+static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// A folder of its own for one test, made again empty.
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
@@ -84,6 +88,7 @@ async fn the_list_is_off_until_the_folder_is_set() {
 
 #[tokio::test]
 async fn a_login_is_needed_and_the_scope_of_reading_projects() {
+    let _turn = TURN.lock().await;
     let dir = folder("who");
     make_project(&dir, "one.eh3d", FIRST, "First project");
     let s = with_folder("folder-projects-who", &dir);
@@ -127,6 +132,7 @@ async fn a_login_is_needed_and_the_scope_of_reading_projects() {
 
 #[tokio::test]
 async fn a_folder_is_listed_with_its_branches_and_gives_no_path_and_no_content() {
+    let _turn = TURN.lock().await;
     let dir = folder("list");
     make_project(&dir, "b-second.eh3d", SECOND, "Second project");
     make_project(&dir, "A-first.eh3d", FIRST, "First project");
@@ -189,6 +195,7 @@ async fn a_folder_is_listed_with_its_branches_and_gives_no_path_and_no_content()
 
 #[tokio::test]
 async fn a_file_that_cannot_be_read_is_a_row_with_its_code_and_the_rest_is_listed() {
+    let _turn = TURN.lock().await;
     let dir = folder("bad");
     make_project(&dir, "good.eh3d", FIRST, "Good");
     std::fs::write(dir.join("bad.eh3d"), b"this is not a zip file at all").unwrap();
@@ -235,6 +242,7 @@ async fn a_file_that_cannot_be_read_is_a_row_with_its_code_and_the_rest_is_liste
 #[cfg(unix)]
 #[tokio::test]
 async fn a_link_is_never_followed() {
+    let _turn = TURN.lock().await;
     let dir = folder("links");
     let outside = folder("links-outside");
     make_project(&outside, "outside.eh3d", SECOND, "Outside");
@@ -267,6 +275,7 @@ async fn a_link_is_never_followed() {
 
 #[tokio::test]
 async fn a_hostile_identifier_finds_nothing_and_opens_nothing() {
+    let _turn = TURN.lock().await;
     let dir = folder("ids");
     make_project(&dir, "one.eh3d", FIRST, "One");
     let s = with_folder("folder-projects-ids", &dir);
@@ -315,6 +324,7 @@ async fn a_hostile_identifier_finds_nothing_and_opens_nothing() {
 
 #[tokio::test]
 async fn a_folder_that_is_not_there_says_so_without_its_path() {
+    let _turn = TURN.lock().await;
     let dir = std::env::temp_dir().join(format!(
         "eh3d-folder-projects-missing-{}",
         std::process::id()
@@ -332,6 +342,7 @@ async fn a_folder_that_is_not_there_says_so_without_its_path() {
 
 #[tokio::test]
 async fn a_folder_with_more_projects_than_the_limit_is_cut_and_says_so() {
+    let _turn = TURN.lock().await;
     let dir = folder("many");
     for i in 0..503 {
         std::fs::write(dir.join(format!("p{i:04}.eh3d")), b"x").unwrap();
