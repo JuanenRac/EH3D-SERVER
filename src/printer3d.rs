@@ -1641,6 +1641,12 @@ impl Printer3dEngine {
 
     /// Latches the machine, stops the printer and fails the job that was open on it.
     fn latch(&self, machine: &str, driver: &Arc<dyn PrinterDriver>, fault: &Fault) {
+        // latched before the printer is talked to: nothing starts or heats it while the stop is on its way
+        self.rt
+            .locked()
+            .entry(machine.to_string())
+            .or_default()
+            .latched = Some(format!("{}: {}", fault.code, fault.detail));
         // the latch says when the printer did not get the stop: it is not told it is stopped when it is not known
         let reached = match driver.emergency_stop() {
             Ok(()) => String::new(),
@@ -1649,11 +1655,15 @@ impl Printer3dEngine {
                 e.text()
             ),
         };
-        self.rt
+        // an administrator may have released it meanwhile: a latch that was taken away is not put back
+        if let Some(latch) = self
+            .rt
             .locked()
-            .entry(machine.to_string())
-            .or_default()
-            .latched = Some(format!("{}: {}{reached}", fault.code, fault.detail));
+            .get_mut(machine)
+            .and_then(|m| m.latched.as_mut())
+        {
+            latch.push_str(&reached);
+        }
         for j in self
             .jobs
             .locked()
@@ -2115,6 +2125,11 @@ impl Printer3dEngine {
             }
             _ => {}
         }
+        // an emergency stop that came while the printer was being told: it is stopped again, after what was sent
+        if let Some(why) = self.latched(machine) {
+            let _ = driver.emergency_stop();
+            return Err(latched_error(&why));
+        }
         let mut jobs = self.jobs.locked();
         if let Some(job) = jobs.get_mut(native_id) {
             job.state = WorkState::Running;
@@ -2376,6 +2391,10 @@ impl Printer3dEngine {
         }
         let driver = self.driver(machine, cfg)?;
         driver.set_target(heater, target).map_err(from_driver)?;
+        if let Some(why) = self.latched(machine) {
+            let _ = driver.set_target(heater, 0.0);
+            return Err(latched_error(&why));
+        }
         Ok(json!({"heater": heater, "target_c": target, "limit_c": limit}))
     }
 
@@ -2395,11 +2414,13 @@ impl Printer3dEngine {
 
     /// The emergency stop: heaters off and motors released at once, the job that was open ends, the machine is latched until an administrator releases it.
     pub fn emergency_stop(&self, machine: &str, cfg: &PrinterConfig) -> PluginResult<Value> {
-        // the machine is latched and the jobs end whatever happens to the link: a driver that cannot be made (the address, the certificate) is a printer not reached
-        let reached: Result<(), String> = match self.driver(machine, cfg) {
-            Ok(driver) => driver.emergency_stop().map_err(|e| e.text().to_string()),
-            Err(e) => Err(e.detail()),
-        };
+        // the machine is latched and the jobs end before the printer is talked to, so that nothing starts or heats it while the stop is on its way, and whatever
+        // happens to the link: a driver that cannot be made (the address, the certificate) is a printer not reached
+        self.rt
+            .locked()
+            .entry(machine.to_string())
+            .or_default()
+            .latched = Some("emergency stop".into());
         let mut stopped = false;
         for j in self
             .jobs
@@ -2412,11 +2433,10 @@ impl Printer3dEngine {
                 "emergency stop: the machine is latched until an administrator releases it".into();
             stopped = true;
         }
-        self.rt
-            .locked()
-            .entry(machine.to_string())
-            .or_default()
-            .latched = Some("emergency stop".into());
+        let reached: Result<(), String> = match self.driver(machine, cfg) {
+            Ok(driver) => driver.emergency_stop().map_err(|e| e.text().to_string()),
+            Err(e) => Err(e.detail()),
+        };
         match reached {
             Ok(()) => Ok(json!({"stopped": stopped, "latched": true, "printer_reached": true})),
             Err(why) => Ok(
@@ -3206,8 +3226,9 @@ mod tests {
         }
     }
 
-    /// A printer whose hotend says a target past the limit and that takes its time to be told anything about a heater.
+    /// A printer whose hotend says a target past the limit and that takes its time to be told anything about a heater, or (`at_stop`) to be stopped.
     struct SlowToHear {
+        at_stop: bool,
         told: std::sync::mpsc::Sender<f64>,
         go: Mutex<std::sync::mpsc::Receiver<()>>,
     }
@@ -3246,15 +3267,17 @@ mod tests {
 
         fn set_target(&self, _: &str, t: f64) -> DriverResult<()> {
             let _ = self.told.send(t);
-            let _ = self
-                .go
-                .lock()
-                .unwrap()
-                .recv_timeout(Duration::from_secs(30));
+            if !self.at_stop {
+                self.wait();
+            }
             Ok(())
         }
 
         fn emergency_stop(&self) -> DriverResult<()> {
+            if self.at_stop {
+                let _ = self.told.send(-1.0);
+                self.wait();
+            }
             Ok(())
         }
 
@@ -3270,6 +3293,7 @@ mod tests {
         let wait = Mutex::new(Some(wait));
         let engine = Arc::new(Printer3dEngine::with_factory(Box::new(move |_| {
             Ok(Arc::new(SlowToHear {
+                at_stop: false,
                 told: told.clone(),
                 go: Mutex::new(wait.lock().unwrap().take().expect("one driver")),
             }) as Arc<dyn PrinterDriver>)
@@ -3350,6 +3374,50 @@ mod tests {
                 "program_over_limit"
             );
         }
+    }
+
+    impl SlowToHear {
+        fn wait(&self) {
+            let _ = self
+                .go
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(30));
+        }
+    }
+
+    #[test]
+    fn a_machine_is_latched_before_a_slow_printer_has_heard_the_emergency_stop() {
+        let (told, asked) = std::sync::mpsc::channel();
+        let (go, wait) = std::sync::mpsc::channel();
+        let wait = Mutex::new(Some(wait));
+        let engine = Arc::new(Printer3dEngine::with_factory(Box::new(move |_| {
+            Ok(Arc::new(SlowToHear {
+                at_stop: true,
+                told: told.clone(),
+                go: Mutex::new(wait.lock().unwrap().take().expect("one driver")),
+            }) as Arc<dyn PrinterDriver>)
+        })));
+        let stopping = {
+            let engine = engine.clone();
+            std::thread::spawn(move || {
+                engine
+                    .emergency_stop("slow", &PrinterConfig::default())
+                    .unwrap();
+            })
+        };
+        assert_eq!(asked.recv_timeout(Duration::from_secs(10)).unwrap(), -1.0);
+        assert!(engine.latched("slow").is_some());
+        let refused = engine
+            .set_temperature(
+                "slow",
+                &PrinterConfig::default(),
+                &json!({"heater": "hotend", "target_c": 200}),
+            )
+            .unwrap_err();
+        assert_eq!(refused.code(), "printer_latched");
+        go.send(()).unwrap();
+        stopping.join().unwrap();
     }
 
     #[test]
