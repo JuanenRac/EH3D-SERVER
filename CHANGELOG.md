@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **A slow printer no longer holds back the stop of another (safety; tested with a model of a printer that does not answer, nothing was tried on a printer):** when a printer said a target past its limit, the server told it to switch the heater off while it held the lock of every 3D printer machine, so that the emergency stop of another machine could wait for as long as that printer took. It is now told after the lock is released and after the machine is latched.
+
 - **A number that a printer may read in another way is refused (safety; tested with hostile lines, nothing was tried on a printer):** `M104 S0x118` was judged as `S0` and a `strtof` that reads hexadecimal takes it as 280, and `S2.9e2` as 2.9 where one that reads exponents takes it as 290. In a numbered line of a 3D printer program (texts such as `M117` apart) a number glued to `x` after a zero, or to `e` before a digit or a sign, refuses the program with `bad_gcode`; a compact program that writes `X10E2` with no space now needs the space.
 
 ## [0.3.6] - Folder projects, trusted proxy list and bounded requests

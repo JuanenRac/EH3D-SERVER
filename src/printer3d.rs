@@ -1567,7 +1567,7 @@ impl Printer3dEngine {
                 return Err(from_driver(e));
             }
         };
-        let found = self.watch(machine, cfg, &state, &driver);
+        let found = self.watch(machine, cfg, &state);
         {
             let mut rt = self.rt.locked();
             let m = rt.entry(machine.to_string()).or_default();
@@ -1587,6 +1587,12 @@ impl Printer3dEngine {
         if let Some((fault, latch)) = found {
             if latch {
                 self.latch(machine, &driver, &fault);
+                // a target set past the limit is also switched off by name; no lock is held while the printer is told
+                for h in &state.heaters {
+                    if h.target_c > cfg.limit(h.name) {
+                        let _ = driver.set_target(h.name, 0.0);
+                    }
+                }
             } else {
                 for h in &state.heaters {
                     let _ = driver.set_target(h.name, 0.0);
@@ -1605,13 +1611,13 @@ impl Printer3dEngine {
         Ok(state)
     }
 
-    /// The checks of the heaters. Gives the fault and whether it latches the machine.
+    /// The checks of the heaters. Gives the fault and whether it latches the machine. It holds the lock of all the machines, so it never talks to a printer: a slow
+    /// one would hold back the stop of another.
     fn watch(
         &self,
         machine: &str,
         cfg: &PrinterConfig,
         st: &PrinterState,
-        driver: &Arc<dyn PrinterDriver>,
     ) -> Option<(Fault, bool)> {
         let mut rt = self.rt.locked();
         let m = rt.entry(machine.to_string()).or_default();
@@ -1632,7 +1638,6 @@ impl Printer3dEngine {
                 ));
             }
             if h.target_c > limit {
-                let _ = driver.set_target(h.name, 0.0);
                 return Some((
                     Fault { code: "temperature_over_limit", detail: format!("the {} was set to {} C past its limit of {} C by something outside the server", h.name, num(h.target_c), num(limit)) },
                     true,
@@ -3087,6 +3092,101 @@ mod tests {
         ] {
             assert!(scan_program(plain, &cfg).is_ok(), "{plain}");
         }
+    }
+
+    /// A printer whose hotend says a target past the limit and that takes its time to be told anything about a heater.
+    struct SlowToHear {
+        told: std::sync::mpsc::Sender<f64>,
+        go: Mutex<std::sync::mpsc::Receiver<()>>,
+    }
+
+    impl PrinterDriver for SlowToHear {
+        fn state(&self) -> DriverResult<PrinterState> {
+            Ok(PrinterState {
+                state: "idle",
+                raw: "slow".into(),
+                heaters: vec![Heater {
+                    name: "hotend",
+                    current_c: 25.0,
+                    target_c: 400.0,
+                    power_pct: 0.0,
+                }],
+                job: PrinterJob::default(),
+                t_s: 0.0,
+            })
+        }
+
+        fn start_print(&self, _: &str, _: &str) -> DriverResult<()> {
+            Ok(())
+        }
+
+        fn pause(&self) -> DriverResult<()> {
+            Ok(())
+        }
+
+        fn resume(&self) -> DriverResult<()> {
+            Ok(())
+        }
+
+        fn cancel(&self) -> DriverResult<()> {
+            Ok(())
+        }
+
+        fn set_target(&self, _: &str, t: f64) -> DriverResult<()> {
+            let _ = self.told.send(t);
+            let _ = self
+                .go
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(30));
+            Ok(())
+        }
+
+        fn emergency_stop(&self) -> DriverResult<()> {
+            Ok(())
+        }
+
+        fn gcode(&self, _: &str) -> DriverResult<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_slow_printer_does_not_hold_back_the_others_while_it_is_told_to_cool() {
+        let (told, asked) = std::sync::mpsc::channel();
+        let (go, wait) = std::sync::mpsc::channel();
+        let wait = Mutex::new(Some(wait));
+        let engine = Arc::new(Printer3dEngine::with_factory(Box::new(move |_| {
+            Ok(Arc::new(SlowToHear {
+                told: told.clone(),
+                go: Mutex::new(wait.lock().unwrap().take().expect("one driver")),
+            }) as Arc<dyn PrinterDriver>)
+        })));
+        let polled = {
+            let engine = engine.clone();
+            std::thread::spawn(move || {
+                engine
+                    .temperatures("slow", &PrinterConfig::default())
+                    .unwrap();
+            })
+        };
+        assert_eq!(asked.recv_timeout(Duration::from_secs(10)).unwrap(), 0.0);
+        // the printer has not answered yet: the machine is already latched and the other machines are not held back
+        let (done, seen) = std::sync::mpsc::channel();
+        let other = {
+            let engine = engine.clone();
+            std::thread::spawn(move || {
+                let _ = done.send((engine.latched("slow"), engine.latched("other")));
+            })
+        };
+        let (slow, free) = seen
+            .recv_timeout(Duration::from_secs(10))
+            .expect("not held back");
+        assert!(slow.unwrap().starts_with("temperature_over_limit"));
+        assert!(free.is_none());
+        go.send(()).unwrap();
+        polled.join().unwrap();
+        other.join().unwrap();
     }
 
     #[test]
