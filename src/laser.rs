@@ -724,6 +724,23 @@ pub fn analyze(
     start: (f64, f64),
     scale_pct: f64,
 ) -> Result<Analysis, LaserError> {
+    analyze_with(text, lim, start, scale_pct, false)
+}
+
+/// The program of a test fire: the one place where the beam may be on while the head waits (`M3`, `G4`, `M5`), under the limits of the test fire that the caller checks.
+fn analyze_test_fire(text: &str, lim: &Limits, start: (f64, f64)) -> Result<Analysis, LaserError> {
+    analyze_with(text, lim, start, 100.0, true)
+}
+
+/// `still_beam` lets a dwell (`G4`) run with the beam on, which only the test fire does. In a job, a dwell or a pause with the beam on (`M3` or `M4` with `S` above 0) is
+/// refused: a head that stands still would burn the same place for as long as the dwell lasts, and the limits of the test fire do not apply to a job.
+fn analyze_with(
+    text: &str,
+    lim: &Limits,
+    start: (f64, f64),
+    scale_pct: f64,
+    still_beam: bool,
+) -> Result<Analysis, LaserError> {
     let raw: Vec<&str> = text.lines().collect();
     if raw.len() > MAX_LINES {
         return fail(
@@ -751,6 +768,8 @@ pub fn analyze(
     let mut steps: Vec<Step> = Vec::new();
     let (mut max_seen, mut clamped) = (0.0f64, 0usize);
     let mut max_feed_seen = 0.0f64;
+    // a work system other than the first (`G55` to `G59`) is on: the server does not know where its origin is, so it cannot say where a burning move goes
+    let mut shifted = false;
     // the line where the program ends (M2, M30)
     let mut ended: Option<usize> = None;
     for (index, line) in raw.iter().enumerate() {
@@ -851,7 +870,9 @@ pub fn analyze(
                 21 => rd.inch = false,
                 90 => rd.absolute = true,
                 91 => rd.absolute = false,
-                17 | 94 | 54..=59 => {}
+                17 | 94 => {}
+                54 => shifted = false,
+                55..=59 => shifted = true,
                 0..=3 => rd.motion = Some(g),
                 4 => dwell = true,
                 _ => {
@@ -936,6 +957,12 @@ pub fn analyze(
                     format!("line {n}: a dwell is from 0 to {MAX_DWELL_S} seconds"),
                 );
             }
+            if !still_beam && rd.beam != Beam::Off && rd.s > 0.0 {
+                return fail(
+                    "bad_gcode",
+                    format!("line {n}: a dwell with the beam on (M3 or M4 with S above 0) would burn one place; switch the beam off first"),
+                );
+            }
             rd.time += p;
         } else if ax.is_some() || ay.is_some() {
             let Some(motion) = rd.motion else {
@@ -969,6 +996,12 @@ pub fn analyze(
                 return fail(
                     "bad_gcode",
                     format!("line {n}: a cutting move before any feed (F)"),
+                );
+            }
+            if motion != 0 && shifted && rd.beam != Beam::Off && rd.s > 0.0 {
+                return fail(
+                    "bad_gcode",
+                    format!("line {n}: a burning move in a work system other than G54: the server does not know its origin, so it cannot keep the move inside the bed and the zones"),
                 );
             }
             let arc = if motion >= 2 {
@@ -1945,7 +1978,7 @@ impl LaserEngine {
                         num(cfg.max_s * pct / 100.0),
                         num(seconds)
                     );
-                    let made = analyze(&program, &limits, start, 100.0)?;
+                    let made = analyze_test_fire(&program, &limits, start)?;
                     if pct > cfg.test_fire_max_pct {
                         return Err(LaserError {
                             code: "test_fire_refused",
@@ -2581,6 +2614,55 @@ mod tests {
             err(&format!("G1 X1 F10 {}", "X1 ".repeat(100))).code,
             "bad_gcode"
         );
+    }
+
+    #[test]
+    fn a_dwell_with_the_beam_on_is_refused_in_a_job_and_the_test_fire_keeps_its_own_way() {
+        let l = lim();
+        for program in [
+            "G21\nG90\nM3 S100\nG4 P5\nM5\n",
+            "M4 S100\nG4 P0.1\nM5\n",
+            "M3 S100 G4 P1\nM5\n",
+            "M3 S50\nG4 P1\nM5\n",
+        ] {
+            let e = analyze(program, &l, (0.0, 0.0), 100.0).unwrap_err();
+            assert_eq!(e.code, "bad_gcode", "{program}");
+            assert!(e.detail.contains("dwell with the beam on"), "{}", e.detail);
+        }
+        // a dwell with the beam off, or with the power at 0, is still taken
+        assert!(analyze("M3 S0\nG4 P5\nM5\n", &l, (0.0, 0.0), 100.0).is_ok());
+        assert!(analyze("M5\nG4 P5\n", &l, (0.0, 0.0), 100.0).is_ok());
+        // the pauses of the program are not taken at all
+        for pause in ["M0", "M1", "M3 S100\nM0\nM5"] {
+            assert_eq!(
+                analyze(pause, &l, (0.0, 0.0), 100.0).unwrap_err().code,
+                "bad_gcode",
+                "{pause}"
+            );
+        }
+        // the program of a test fire is the one way a still beam is made
+        assert!(analyze_test_fire("G21\nG90\nM3 S10\nG4 P0.5\nM5\n", &l, (0.0, 0.0)).is_ok());
+    }
+
+    #[test]
+    fn a_burning_move_in_another_work_system_is_refused_and_g54_brings_the_first_back() {
+        let l = lim();
+        let go = |text: &str| analyze(text, &l, (0.0, 0.0), 100.0);
+        for program in [
+            "G55\nM4 S100\nG1 X10 F600\nM5\n",
+            "M4 S100\nG59\nG1 X10 F600\nM5\n",
+            "G56\nG1 X10 F600\nM4 S100\nG1 X20\nM5\n",
+        ] {
+            let e = go(program).unwrap_err();
+            assert_eq!(e.code, "bad_gcode", "{program}");
+            assert!(e.detail.contains("work system"), "{}", e.detail);
+        }
+        // with the beam off, a rapid or a move at no power does not burn
+        assert!(go("G55\nG0 X10\nM5\n").is_ok());
+        assert!(go("G55\nM4 S0\nG1 X10 F600\nM5\n").is_ok());
+        // G54 is the first system again, and G54 alone was always taken
+        assert!(go("G55\nG54\nM4 S100\nG1 X10 F600\nM5\n").is_ok());
+        assert!(go("G54\nM4 S100\nG1 X10 F600\nM5\n").is_ok());
     }
 
     #[test]
