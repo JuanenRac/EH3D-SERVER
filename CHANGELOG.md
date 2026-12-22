@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **An emergency stop or a fault that comes while a job is starting ends that job (safety; tested with a model of a printer, nothing was tried on a printer):** the job stayed queued, so it could start by itself after the release, or it was marked as running on a latched machine.
+
+- **A start that got no answer is looked at again before the heaters are switched off (safety; tested with a model of a printer, nothing was tried on a printer):** a printer may take the job and still say it is idle for a moment. The job now says whether the heaters were switched off or left on.
+
 - **The cancel, the switching off of the heaters, the clearing of the mesh and the frame of a time lapse are macros the server knows (tested in unit tests, nothing was tried on a printer):** a program may carry `CANCEL_PRINT`, `TURN_OFF_HEATERS`, `BED_MESH_CLEAR` and `TIMELAPSE_TAKE_FRAME` without the setting `allow_extra_commands`.
 
 - **The documentation says who sees the folder of project files (documentation):** the files of `project_folder` have no owner and no sharing, so every reader of projects sees all of them.
