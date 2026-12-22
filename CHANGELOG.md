@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **Listing the project files of a folder no longer reads and checks every file on every request (safety; tested with a folder of files, not with big projects):** a row is kept while the size and the time of change of its file are the same, and one request spends at most ten seconds reading files it has not read; what is left shows as `truncated` and is read by the next requests, and the branches of a project not read yet answer `429 queue_full`.
+
 - **The voice and design programs can no longer hang a request for ever (safety; tested with a pipe that never ends, no real engine was run):** after the time limit only the program itself was stopped, and the server then waited for its output to end, which something it had started could hold open for ever: two such requests switched the voice off until a restart. The whole group (tree on Windows) is stopped now and the output is waited for two seconds at most; on Windows something left running by a program that already ended cannot be found, so it is left behind, and after eight of them no new program is run. A notice already spoken is given again for thirty seconds without running the engine.
 
 - **A collaborator of a project can no longer pass on an artifact that was only shared with them for reading (safety; tested through the router):** adding a revision asked only that the caller see the artifact, so a person with write access to a project could put into it a file of somebody else, which everybody who saw the project could then read, with no way back. Only the owner of the artifact or an administrator may add it now (`403 forbidden`), unless the project shows it already (a revision, or made for it).
