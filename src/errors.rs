@@ -95,7 +95,7 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("head_refused", 502, "The node of the drill head answered with a refusal."),
     ("head_unreachable", 502, "The node of the drill head does not answer."),
     ("heater_timeout", 409, "A heater did not get to its target in heat_timeout_s: the job stops and the heaters go off."),
-    ("hold_required", 403, "From a phone a jog or a test fire needs a live hold-to-run of the same login and machine: asked for apart with a confirmation, beaten at least every phone_deadman_ms and named in `hold`."),
+    ("hold_required", 403, "From a phone or from Studio a jog or a test fire needs a live hold-to-run of the same login and machine: asked for apart with a confirmation, beaten at least every phone_deadman_ms and named in `hold`."),
     ("https_required", 403, "The client is not on this computer nor on a private network and came over plain HTTP: it has to come through the HTTPS address of the server (plain_http_private_only)."),
     ("idempotency_conflict", 409, "The idempotency key was already used by this caller for a request with another body."),
     ("input_too_large", 413, "The files of a job are bigger than max_input_mib of the worker."),
@@ -116,6 +116,7 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("machine_limit_looser", 422, "A limit of a machine can only be made stricter through the API, and the value asked is looser than the one in force; to loosen it, stop the server and edit the file of the machines in its data folder."),
     ("machines_busy", 409, "A job is running: the update would restart the server and stop it."),
     ("missing_layer", 422, "The job brings no file, or the check needs a copper layer and none of the files is one."),
+    ("motion_locked", 403, "A login of Studio has to type its password again before it moves a machine by hand or test-fires (POST /api/v1/auth/motion-unlock): it was never typed, or motion_unlock_s passed without use."),
     ("no_app_release", 404, "The server offers no Android app: the switch app_update_offer is off or no app has been installed from an upload."),
     ("no_head", 404, "The machine has no node of the drill head."),
     ("no_hole", 409, "The picture of the drill head shows no hole to calibrate with."),
@@ -219,6 +220,7 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("weak_confirm_required", 409, "The new value of the switch of security is looser than recommended: send confirm_weak: true to apply it."),
     ("weak_password", 422, "The password is not from 8 to 128 characters."),
     ("wrong_machine", 422, "The job is of a kind the machine does not take."),
+    ("wrong_password", 403, "The password typed again in a login is not the one of its person; the login stays."),
 ];
 
 /// The languages of the sentences of the warnings, in the order of the files of the suite.

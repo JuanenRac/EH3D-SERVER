@@ -197,6 +197,9 @@ struct SavedSession {
     /// The id of the registered station the login was made at; empty for a login of no station.
     #[serde(default)]
     station: String,
+    /// The login said it was Studio (see [`Session::is_web`]).
+    #[serde(default)]
+    web: bool,
 }
 
 /// A station: a client that an administrator registered with the server (a panel next to a machine, Studio on the computer of the workshop) and that logs in with
@@ -354,6 +357,28 @@ struct Session {
     seq: u64,
     /// The id of the station the login was made at (with its key); empty for any other login.
     station: String,
+    /// The login named `studio` itself, whatever application its station was registered as.
+    web: bool,
+    /// Until when (seconds since the epoch) this login may move a machine by hand; 0 when locked. Never kept on the disk: a restart asks for the password again.
+    motion_until: u64,
+}
+
+/// The application of the pages a browser shows (EH3D-STUDIO): a browser has no unlock of its own, so the server asks for the password before it moves a machine.
+const WEB_APP: &str = "studio";
+
+impl Session {
+    fn is_web(&self) -> bool {
+        self.web || self.app == WEB_APP
+    }
+}
+
+/// Where a login stands about moving a machine by hand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MotionState {
+    /// The login has to type the password before it moves a machine (a login of Studio).
+    pub required: bool,
+    /// The seconds left of the unlock; 0 when locked.
+    pub left: u64,
 }
 
 /// A login as the person sees it in the list of their sessions.
@@ -636,6 +661,8 @@ impl Auth {
                         ip: String::new(),
                         seq: self.next_seq,
                         station,
+                        web: s.web,
+                        motion_until: 0,
                     },
                 );
                 self.next_seq += 1;
@@ -676,6 +703,7 @@ impl Auth {
                 app: s.app.clone(),
                 created: s.created,
                 station: s.station.clone(),
+                web: s.web,
             })
             .collect()
     }
@@ -840,6 +868,64 @@ impl Auth {
         max_sessions: usize,
     ) -> Result<(String, Role, u64, String), AuthError> {
         let shown_ip = ip.map(|a| a.to_string()).unwrap_or_default();
+        self.check_password(name, password, now, ip)?;
+        let user = self.users.iter().find(|u| u.name == name && !u.disabled);
+        let role = user.map(|u| u.role).unwrap_or(Role::Viewer);
+        let uid = user.map(|u| u.uid.clone());
+        let token = random_hex(32);
+        // the person already has as many logins as they may: the oldest is closed
+        if max_sessions > 0 {
+            let mut mine: Vec<(u64, String)> = self
+                .sessions
+                .iter()
+                .filter(|(_, s)| s.who.name == name && s.expires > now)
+                .map(|(hash, s)| (s.seq, hash.clone()))
+                .collect();
+            mine.sort();
+            while mine.len() >= max_sessions {
+                let (_, hash) = mine.remove(0);
+                self.sessions.remove(&hash);
+            }
+        }
+        let id = random_hex(8);
+        self.sessions.insert(
+            sha(&token),
+            Session {
+                who: Identity {
+                    name: name.into(),
+                    role,
+                    is_token: false,
+                    token_id: None,
+                    scopes: None,
+                    template: None,
+                    uid,
+                    expires: None,
+                },
+                expires: now + self.session_secs,
+                id: id.clone(),
+                app: app.to_string(),
+                created: now,
+                last_seen: now,
+                ip: shown_ip,
+                seq: self.next_seq,
+                station: String::new(),
+                web: app == WEB_APP,
+                motion_until: 0,
+            },
+        );
+        self.next_seq += 1;
+        self.save_sessions(now);
+        Ok((token, role, self.session_secs, id))
+    }
+
+    /// The password of a login, with the slowdown of the wrong ones by name and by address: the same for a new login and for asking it again.
+    fn check_password(
+        &mut self,
+        name: &str,
+        password: &str,
+        now: u64,
+        ip: Option<std::net::IpAddr>,
+    ) -> Result<(), AuthError> {
         let ip = ip.filter(|a| self.ip_limit > 0 && !self.ip_trusted.contains(a));
         if let Some(a) = ip {
             if matches!(self.ip_failures.get(&a), Some(&(_, until)) if until > now) {
@@ -906,50 +992,65 @@ impl Auth {
         if let Some(a) = ip {
             self.ip_failures.remove(&a);
         }
-        let role = user.map(|u| u.role).unwrap_or(Role::Viewer);
-        let uid = user.map(|u| u.uid.clone());
-        let token = random_hex(32);
-        // the person already has as many logins as they may: the oldest is closed
-        if max_sessions > 0 {
-            let mut mine: Vec<(u64, String)> = self
-                .sessions
-                .iter()
-                .filter(|(_, s)| s.who.name == name && s.expires > now)
-                .map(|(hash, s)| (s.seq, hash.clone()))
-                .collect();
-            mine.sort();
-            while mine.len() >= max_sessions {
-                let (_, hash) = mine.remove(0);
-                self.sessions.remove(&hash);
-            }
+        Ok(())
+    }
+
+    /// Where the login of a token stands about moving a machine by hand; `None` for what is not a login (a token of a program).
+    pub fn motion_state(&self, token: &str, now: u64) -> Option<MotionState> {
+        self.sessions.get(&sha(token)).map(|s| MotionState {
+            required: s.is_web(),
+            left: s.motion_until.saturating_sub(now),
+        })
+    }
+
+    /// Whether the login of a token is one of Studio.
+    pub fn is_web_login(&self, token: &str) -> bool {
+        self.sessions.get(&sha(token)).is_some_and(Session::is_web)
+    }
+
+    /// The person typed the password again in the login of `token`: it may move a machine by hand for `secs` seconds without use. A wrong password counts like a wrong
+    /// password of a login.
+    pub fn unlock_motion(
+        &mut self,
+        token: &str,
+        password: &str,
+        now: u64,
+        ip: Option<std::net::IpAddr>,
+        secs: u64,
+    ) -> Result<(), AuthError> {
+        let hash = sha(token);
+        let name = self
+            .sessions
+            .get(&hash)
+            .filter(|s| s.expires > now)
+            .map(|s| s.who.name.clone())
+            .ok_or(AuthError::UnknownSession)?;
+        self.check_password(&name, password, now, ip)?;
+        if let Some(s) = self.sessions.get_mut(&hash) {
+            s.motion_until = now + secs;
         }
-        let id = random_hex(8);
-        self.sessions.insert(
-            sha(&token),
-            Session {
-                who: Identity {
-                    name: name.into(),
-                    role,
-                    is_token: false,
-                    token_id: None,
-                    scopes: None,
-                    template: None,
-                    uid,
-                    expires: None,
-                },
-                expires: now + self.session_secs,
-                id: id.clone(),
-                app: app.to_string(),
-                created: now,
-                last_seen: now,
-                ip: shown_ip,
-                seq: self.next_seq,
-                station: String::new(),
-            },
-        );
-        self.next_seq += 1;
-        self.save_sessions(now);
-        Ok((token, role, self.session_secs, id))
+        Ok(())
+    }
+
+    /// An order that moves a machine by hand is about to be taken: true when this login needs no unlock, or has one, which then lasts `secs` from now.
+    pub fn use_motion(&mut self, token: &str, now: u64, secs: u64) -> bool {
+        match self.sessions.get_mut(&sha(token)) {
+            Some(s) if s.is_web() => {
+                if s.motion_until <= now {
+                    return false;
+                }
+                s.motion_until = now + secs;
+                true
+            }
+            _ => true,
+        }
+    }
+
+    /// The login of `token` may not move a machine again until its password is typed.
+    pub fn lock_motion(&mut self, token: &str) {
+        if let Some(s) = self.sessions.get_mut(&sha(token)) {
+            s.motion_until = 0;
+        }
     }
 
     fn info_of(session: &Session) -> SessionInfo {
@@ -1066,6 +1167,7 @@ impl Auth {
     /// A login made with the key of a station: the login of the person, with the application of the station and marked as made at it. Gives the token, the role,
     /// how long it lasts, the id of the session and the application. A wrong key is a wrong login: the password is checked (and a wrong one counted) all the same, so
     /// the answer does not tell which of the two was wrong.
+    #[allow(clippy::too_many_arguments)]
     pub fn login_at_station(
         &mut self,
         name: &str,
@@ -1074,6 +1176,7 @@ impl Auth {
         now: u64,
         ip: Option<std::net::IpAddr>,
         max_sessions: usize,
+        declared: &str,
     ) -> Result<(String, Role, u64, String, String), AuthError> {
         let Some((station, app)) = self.station_of_key(key) else {
             if let Ok((token, ..)) = self.login_with(name, password, now, ip, "", 0) {
@@ -1086,6 +1189,7 @@ impl Auth {
             self.login_with(name, password, now, ip, &app, max_sessions)?;
         if let Some(session) = self.sessions.get_mut(&sha(&token)) {
             session.station = station;
+            session.web |= declared == WEB_APP;
         }
         self.save_sessions(now);
         Ok((token, role, secs, id, app))
@@ -1510,6 +1614,38 @@ mod tests {
         let code = a.setup_code().unwrap().to_string();
         a.setup(&code, "juan", "una-clave-larga").unwrap();
         (a, d)
+    }
+
+    #[test]
+    fn a_login_of_studio_moves_by_hand_only_for_a_while_after_the_password() {
+        let (mut a, _) = set_up("auth-motion");
+        let (studio, ..) = a
+            .login_with("juan", "una-clave-larga", 1000, None, "studio", 0)
+            .unwrap();
+        let (phone, ..) = a
+            .login_with("juan", "una-clave-larga", 1000, None, "android", 0)
+            .unwrap();
+        // a phone is not asked: it has the unlock of the phone itself
+        assert!(a.use_motion(&phone, 1000, 300));
+        assert!(!a.motion_state(&phone, 1000).unwrap().required);
+        assert!(!a.use_motion(&studio, 1000, 300), "locked until typed");
+        assert_eq!(
+            a.unlock_motion(&studio, "mala-clave-larga", 1000, None, 300),
+            Err(AuthError::BadCredentials)
+        );
+        assert!(!a.use_motion(&studio, 1000, 300));
+        a.unlock_motion(&studio, "una-clave-larga", 1000, None, 300)
+            .unwrap();
+        // each use starts the time again
+        assert!(a.use_motion(&studio, 1299, 300));
+        assert!(a.use_motion(&studio, 1598, 300));
+        assert_eq!(a.motion_state(&studio, 1598).unwrap().left, 300);
+        // and the time without use ends it
+        assert!(!a.use_motion(&studio, 1898, 300));
+        a.unlock_motion(&studio, "una-clave-larga", 2000, None, 300)
+            .unwrap();
+        a.lock_motion(&studio);
+        assert!(!a.use_motion(&studio, 2000, 300));
     }
 
     #[test]

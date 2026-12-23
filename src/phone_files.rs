@@ -234,6 +234,20 @@ impl Holds {
         self.find(id, machine, token, now).is_some()
     }
 
+    /// Every hold of the login of `token` ends. Gives the machines on which one of them allowed a move that may still be going.
+    pub fn release_owner(&mut self, token: &str) -> Vec<String> {
+        let owner = owner_of(token);
+        let mut stop = Vec::new();
+        self.list.retain(|_, h| {
+            let mine = h.owner == owner;
+            if mine && h.moving {
+                stop.push(h.machine.clone());
+            }
+            !mine
+        });
+        stop
+    }
+
     /// The finger left the button: the hold ends. Whether a move it allowed may still be going (the caller stops the machine then).
     pub fn release(&mut self, id: &str, machine: &str, token: &str) -> Result<bool, HoldError> {
         let owner = owner_of(token);

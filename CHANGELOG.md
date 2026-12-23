@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- `POST`, `GET` and `DELETE /api/v1/auth/motion-unlock`: a login of Studio types its password again before it takes a hold-to-run, jogs or test-fires, and the unlock ends after `motion_unlock_s` seconds without use (300 by default, 30 to 1800; `403 motion_locked`, `403 wrong_password`). The password is checked by the server, with the slowdown of the wrong ones. Phones, panels and program tokens are not asked. Tried on the simulators only.
+
+### Changed
+
+- A jog or a test fire of a login of Studio needs a live hold-to-run as one of a phone does, also at a registered station, so that a page that is closed, hidden or cut off the network stops the machine.
+
 ## [0.4.1] - With station presence required, a phone can no longer switch heaters on or start a print (simulators only)
 
 ### Changed

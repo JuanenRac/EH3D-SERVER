@@ -122,6 +122,7 @@ pub const FILE_ONLY: &[&str] = &[
     "auth_start_needs_station",
     "phone_deadman_ms",
     "phone_hold_max_s",
+    "motion_unlock_s",
     "update_keep_logins_s",
     "audit_file",
     "job_log",

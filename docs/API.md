@@ -392,7 +392,7 @@ A scope the token lacks answers `403 forbidden_scope`; a role that is too low st
 
 **The generic work of the machines** (plugins, a queue of jobs with history for any kind of machine, the stream of events and the notifications) is under `/api/v1/work`, `/api/v1/plugins`, `/api/v1/events/stream` and `/api/v1/notifications`; see `docs/MACHINE_PLUGINS.md`. The websocket below is not changed.
 
-**Who may set a machine going.** Starting, confirming, resuming and authorizing a job of a machine that moves (CNC, laser, Bungard), jogging and test-firing are refused to a phone (`403 phone_start_refused`). With `auth_start_needs_station` on, so are switching a heater or a fan of a printer on (`PUT .../temperatures` and the Bambu Lab `temperature` and `fan` orders with a number above 0) and authorizing, starting or resuming a job of a 3D printer (a print, a preheat, a few G-code commands); a job a phone prepares for a printer waits held, also on a machine whose queue starts by itself. A program token needs `jobs:start` by name for these, but not to switch a heater or a fan off (a target or percent of 0). With `auth_start_needs_station` on (the default) a login counts as a phone unless it was made at a station an administrator registered (`POST /api/v1/auth/stations`, `docs/AUTH.md`): the `app` a client writes in its login is not believed. With the switch on, a token of a program does it only when it was given the scope of the action by name (`403 forbidden_scope` otherwise); that covers every route of a machine that asks for `jobs:start`: jog, test fire, laser adjust, the temperatures of a 3D printer and the light, fan and temperature orders of a Bambu Lab printer. A phone jogs or test-fires only while the person holds a button (`POST /api/v1/work/machines/{id}/hold`, `403 hold_required`; `docs/MACHINE_PLUGINS.md`). Stopping is open to every login. Without HTTPS the server answers only this computer and private addresses (`403 https_required`, `plain_http_private_only`).
+**Who may set a machine going.** Starting, confirming, resuming and authorizing a job of a machine that moves (CNC, laser, Bungard), jogging and test-firing are refused to a phone (`403 phone_start_refused`). With `auth_start_needs_station` on, so are switching a heater or a fan of a printer on (`PUT .../temperatures` and the Bambu Lab `temperature` and `fan` orders with a number above 0) and authorizing, starting or resuming a job of a 3D printer (a print, a preheat, a few G-code commands); a job a phone prepares for a printer waits held, also on a machine whose queue starts by itself. A program token needs `jobs:start` by name for these, but not to switch a heater or a fan off (a target or percent of 0). With `auth_start_needs_station` on (the default) a login counts as a phone unless it was made at a station an administrator registered (`POST /api/v1/auth/stations`, `docs/AUTH.md`): the `app` a client writes in its login is not believed. With the switch on, a token of a program does it only when it was given the scope of the action by name (`403 forbidden_scope` otherwise); that covers every route of a machine that asks for `jobs:start`: jog, test fire, laser adjust, the temperatures of a 3D printer and the light, fan and temperature orders of a Bambu Lab printer. A phone and a page of Studio jog or test-fire only while the person holds a button (`POST /api/v1/work/machines/{id}/hold`, `403 hold_required`; `docs/MACHINE_PLUGINS.md`), and a login of Studio also types its password again before it (`POST /api/v1/auth/motion-unlock`, `403 motion_locked`, `docs/AUTH.md`). Stopping is open to every login. Without HTTPS the server answers only this computer and private addresses (`403 https_required`, `plain_http_private_only`).
 
 **A program file from a phone (CNC and laser):** `POST /api/v1/work/machines/{id}/phone-file`, off by default, always held (`docs/MACHINE_PLUGINS.md`). Its codes are `409 phone_file_off`, `422 phone_file_refused` and `403 phone_start_refused`.
 
@@ -504,7 +504,7 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `head_refused` | 502 | The node of the drill head answered with a refusal. |
 | `head_unreachable` | 502 | The node of the drill head does not answer. |
 | `heater_timeout` | 409 | A heater did not get to its target in heat_timeout_s: the job stops and the heaters go off. |
-| `hold_required` | 403 | From a phone a jog or a test fire needs a live hold-to-run of the same login and machine: asked for apart with a confirmation, beaten at least every phone_deadman_ms and named in `hold`. |
+| `hold_required` | 403 | From a phone or from Studio a jog or a test fire needs a live hold-to-run of the same login and machine: asked for apart with a confirmation, beaten at least every phone_deadman_ms and named in `hold`. |
 | `https_required` | 403 | The client is not on this computer nor on a private network and came over plain HTTP: it has to come through the HTTPS address of the server (plain_http_private_only). |
 | `idempotency_conflict` | 409 | The idempotency key was already used by this caller for a request with another body. |
 | `input_too_large` | 413 | The files of a job are bigger than max_input_mib of the worker. |
@@ -524,6 +524,7 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `machine_exists` | 409 | A machine with this id already exists. |
 | `machines_busy` | 409 | A job is running: the update would restart the server and stop it. |
 | `missing_layer` | 422 | The job brings no file, or the check needs a copper layer and none of the files is one. |
+| `motion_locked` | 403 | A login of Studio has to type its password again before it moves a machine by hand or test-fires (POST /api/v1/auth/motion-unlock): it was never typed, or motion_unlock_s passed without use. |
 | `no_app_release` | 404 | The server offers no Android app: the switch app_update_offer is off or no app has been installed from an upload. |
 | `no_head` | 404 | The machine has no node of the drill head. |
 | `no_hole` | 409 | The picture of the drill head shows no hole to calibrate with. |
@@ -627,6 +628,7 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `weak_confirm_required` | 409 | The new value of the switch of security is looser than recommended: send confirm_weak: true to apply it. |
 | `weak_password` | 422 | The password is not from 8 to 128 characters. |
 | `wrong_machine` | 422 | The job is of a kind the machine does not take. |
+| `wrong_password` | 403 | The password typed again in a login is not the one of its person; the login stays. |
 
 ## Notices on a phone
 

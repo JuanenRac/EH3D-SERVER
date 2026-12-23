@@ -883,6 +883,9 @@ SCHEMAS.update({
     "TestFireRequest": obj({"power_pct": N, "seconds": N, "hold": s("The live hold-to-run of a login that was not made at a station.")}, ["power_pct"], description="At most `test_fire_max_pct` of the full power and `test_fire_max_s` seconds."),
     "HoldRequest": obj({"confirm": B}, ["confirm"], description="The person confirmed apart that the machine may move."),
     "HoldTaken": obj({"hold": s(), "beat_ms": I, "max_s": I}, ["hold", "beat_ms", "max_s"]),
+    "MotionUnlockRequest": obj({"password": s("The password of the person of this login.")}, ["password"]),
+    "MotionStatus": obj({"required": B, "unlocked": B, "expires_in_s": I, "timeout_s": I}, ["required", "unlocked", "expires_in_s", "timeout_s"],
+                        description="`required` is true for a login of Studio; `expires_in_s` is what is left of the unlock (0 when locked) and `timeout_s` is `motion_unlock_s`."),
     "LaserInputs": obj({"enclosure_closed": B, "air_assist_on": B, "focused": B}, ["enclosure_closed", "air_assist_on", "focused"]),
     "LaserAdjustRequest": obj({"power_pct": I, "speed_pct": I}, [], description="Whole percents of what the job was planned with, one of them or both; a value that is not asked stays as it is."),
     "ObjectsRequest": obj({"paths": arr({"type": "object", "additionalProperties": True, "description": "`layer`, `points` and `closed` as in a vector job, and optionally `id`, `name` and `part`."}),
@@ -976,13 +979,13 @@ MOP = dict(ok=(200, "MachineOperation", "application/json"))
 OP_ERR = MACHINE_ERR + ["not_supported", "machine_alarm"]
 op("GET", "/work/machines/{id}/position", "work", "viewer", "Where a CNC machine is", scope="machines:view", errors=MACHINE_ERR + ["not_supported"], **MOP,
    desc="Only for a machine of the `cnc` plugin: the machine and the work position, the state word (`Idle`, `Run`, `Alarm`), the turns of the spindle and the values of the overrides.")
-op("POST", "/work/machines/{id}/jog", "work", "operator", "Jog a CNC machine", scope="jobs:start", body="JogRequest", errors=OP_ERR + ["bad_axis", "bad_feed", "jog_while_running", "out_of_travel", "bad_plugin_request"], **MOP,
-   desc="One move along an axis inside the travel of the machine, refused while a job runs or is held and while the machine is latched. A login that was not made at a registered station names a live hold-to-run in `hold` (`403 hold_required` otherwise).", example={"axis": "x", "distance_mm": 5, "feed": 600})
+op("POST", "/work/machines/{id}/jog", "work", "operator", "Jog a CNC machine", scope="jobs:start", body="JogRequest", errors=OP_ERR + ["bad_axis", "bad_feed", "jog_while_running", "out_of_travel", "bad_plugin_request", "hold_required", "motion_locked"], **MOP,
+   desc="One move along an axis inside the travel of the machine, refused while a job runs or is held and while the machine is latched. A login of Studio, and one that was not made at a registered station, names a live hold-to-run in `hold` (`403 hold_required` otherwise); a login of Studio also needs a fresh `POST /auth/motion-unlock` (`403 motion_locked`).", example={"axis": "x", "distance_mm": 5, "feed": 600})
 op("POST", "/work/machines/{id}/hold", "work", "operator", "Take a hold-to-run button of a machine, after a confirmation apart", scope="jobs:start", body="HoldRequest", ok=(200, "HoldTaken", "application/json"),
-   errors=MACHINE_ERR + ["not_supported", "bad_request", "queue_full", "forbidden"],
-   desc="Only a person. The hold lives while the phone beats it at least every `phone_deadman_ms` and at most `phone_hold_max_s`; a jog or a test fire from a login that was not made at a registered station names it in `hold`. When it ends without a release the server stops the machine.",
+   errors=MACHINE_ERR + ["not_supported", "bad_request", "queue_full", "forbidden", "motion_locked"],
+   desc="Only a person. The hold lives while the client beats it at least every `phone_deadman_ms` and at most `phone_hold_max_s`; a jog or a test fire from a login of Studio, or from one that was not made at a registered station, names it in `hold`. A login of Studio needs a fresh `POST /auth/motion-unlock`. When it ends without a release the server stops the machine.",
    example={"confirm": True})
-op("POST", "/work/machines/{id}/hold/{hold}/beat", "work", "any", "Keep a hold-to-run alive while the finger is on the button", ok=(200, "MachineOperation", "application/json"), errors=["hold_required"],
+op("POST", "/work/machines/{id}/hold/{hold}/beat", "work", "any", "Keep a hold-to-run alive while the finger is on the button", ok=(200, "MachineOperation", "application/json"), errors=["hold_required", "motion_locked"],
    desc="The hold lives `phone_deadman_ms` longer. Only the login that took it beats it.")
 op("DELETE", "/work/machines/{id}/hold/{hold}", "work", "any", "Let a hold-to-run go", ok=(200, "MachineOperation", "application/json"), errors=["hold_required"],
    desc="The finger left the button: the hold ends and, when a move it allowed may still be going, the machine is stopped (`stopped`).")
@@ -991,8 +994,8 @@ op("POST", "/work/machines/{id}/emergency-stop", "work", "any", "Stop a CNC mach
 op("POST", "/work/machines/{id}/release", "work", "admin", "Release the latch of an emergency stop of a CNC machine or a 3D printer", scope="machines:manage", errors=MACHINE_ERR + ["not_supported"], **MOP,
    desc="Only an administrator. A 3D printer is told to start again from the emergency stop; if it cannot be reached it is released all the same and the answer says it was not reset.")
 op("POST", "/work/machines/{id}/laser/test-fire", "work", "operator", "Fire a laser machine for a moment, to focus", scope="jobs:start", body="TestFireRequest",
-   errors=MACHINE_ERR + ["not_supported", "laser_estop_latched", "machine_busy", "enclosure_open", "air_assist_off", "laser_power_limit", "test_fire_refused", "bad_plugin_request"], **MOP,
-   desc="A short pulse with the limits of a job and of `test_fire_max_pct`; refused while a job runs, while the machine is latched and while the enclosure or the air assist input is not in its safe position. A login that was not made at a registered station names a live hold-to-run in `hold` (`403 hold_required` otherwise).",
+   errors=MACHINE_ERR + ["not_supported", "laser_estop_latched", "machine_busy", "enclosure_open", "air_assist_off", "laser_power_limit", "test_fire_refused", "bad_plugin_request", "hold_required", "motion_locked"], **MOP,
+   desc="A short pulse with the limits of a job and of `test_fire_max_pct`; refused while a job runs, while the machine is latched and while the enclosure or the air assist input is not in its safe position. A login of Studio, and one that was not made at a registered station, names a live hold-to-run in `hold` (`403 hold_required` otherwise); a login of Studio also needs a fresh `POST /auth/motion-unlock` (`403 motion_locked`).",
    example={"power_pct": 1, "seconds": 0.1})
 op("POST", "/work/machines/{id}/phone-file", "work", "operator", "Queue a program file of a phone for a CNC or laser machine, held", scope="jobs:prepare", body="NewPhoneFile", ok=(201, "WorkJob", "application/json"),
    errors=MACHINE_ERR + ["phone_file_off", "phone_file_refused", "queue_full", "bad_gcode", "no_work", "too_big", "outside_course", "out_of_travel", "spindle_limit", "machine_alarm",
@@ -1167,6 +1170,13 @@ op("DELETE", "/auth/sessions/{id}", "auth", "person", "Close one login", errors=
    desc="A person closes their own logins; an administrator closes anybody's. The id is the one the list shows. The token of that login stops working at once.")
 op("GET", "/auth/policy", "auth", "admin", "See the switches of security", scope="admin:policy", ok=(200, "AuthPolicy", "application/json"),
    desc="What Studio shows in its security page: the values of the switches in `server.cfg` and which of them deserve attention. No secret is ever in it.")
+op("GET", "/auth/motion-unlock", "auth", "any", "Whether this login has to type its password to move a machine by hand", ok=(200, "MotionStatus", "application/json"), errors=["forbidden"],
+   desc="Asking does not make an unlock last longer. A token of a program has no login.")
+op("POST", "/auth/motion-unlock", "auth", "operator", "Type the password again to move a machine by hand", scope="jobs:start", body="MotionUnlockRequest", ok=(200, "MotionStatus", "application/json"), errors=["wrong_password", "throttled"],
+   desc="Only a person. The unlock lasts `motion_unlock_s` seconds without use; each hold, beat, jog or test fire of this login starts the time again. Wrong passwords count like the wrong passwords of a login. A login of Studio needs it; other logins are not asked.",
+   example={"password": "a long password"})
+op("DELETE", "/auth/motion-unlock", "auth", "any", "Lock this login again and let its holds go", ok=(200, "MotionStatus", "application/json"), errors=["forbidden"],
+   desc="What the page does when the person leaves it. A move a hold allowed that may still be going is stopped.")
 op("GET", "/auth/stations", "auth", "admin", "List the registered stations", scope="admin:tokens", ok=(200, "StationList", "application/json"),
    desc="Never their keys.")
 op("POST", "/auth/stations", "auth", "admin", "Register a station", scope="admin:tokens", body="NewStation", ok=(201, "Station", "application/json"), errors=["bad_app", "bad_name", "station_limit"],

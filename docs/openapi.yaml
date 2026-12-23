@@ -10853,7 +10853,7 @@ paths:
       tags:
         - work
       summary: Jog a CNC machine
-      description: "One move along an axis inside the travel of the machine, refused while a job runs or is held and while the machine is latched. A login that was not made at a registered station names a live hold-to-run in `hold` (`403 hold_required` otherwise). Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
+      description: "One move along an axis inside the travel of the machine, refused while a job runs or is held and while the machine is latched. A login of Studio, and one that was not made at a registered station, names a live hold-to-run in `hold` (`403 hold_required` otherwise); a login of Studio also needs a fresh `POST /auth/motion-unlock` (`403 motion_locked`). Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
       x-role: operator
       x-scope: "jobs:start"
       x-error-codes:
@@ -10863,8 +10863,10 @@ paths:
         - bad_request
         - forbidden
         - forbidden_scope
+        - hold_required
         - jog_while_running
         - machine_alarm
+        - motion_locked
         - not_supported
         - out_of_travel
         - unauthorized
@@ -10912,7 +10914,7 @@ paths:
                 error: unauthorized
                 detail: ""
         "403":
-          description: "Refused with `forbidden`, `forbidden_scope`."
+          description: "Refused with `forbidden`, `forbidden_scope`, `hold_required`, `motion_locked`."
           content:
             application/json:
               schema:
@@ -10962,13 +10964,14 @@ paths:
       tags:
         - work
       summary: "Take a hold-to-run button of a machine, after a confirmation apart"
-      description: "Only a person. The hold lives while the phone beats it at least every `phone_deadman_ms` and at most `phone_hold_max_s`; a jog or a test fire from a login that was not made at a registered station names it in `hold`. When it ends without a release the server stops the machine. Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
+      description: "Only a person. The hold lives while the client beats it at least every `phone_deadman_ms` and at most `phone_hold_max_s`; a jog or a test fire from a login of Studio, or from one that was not made at a registered station, names it in `hold`. A login of Studio needs a fresh `POST /auth/motion-unlock`. When it ends without a release the server stops the machine. Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
       x-role: operator
       x-scope: "jobs:start"
       x-error-codes:
         - bad_request
         - forbidden
         - forbidden_scope
+        - motion_locked
         - not_supported
         - queue_full
         - unauthorized
@@ -11014,7 +11017,7 @@ paths:
                 error: unauthorized
                 detail: ""
         "403":
-          description: "Refused with `forbidden`, `forbidden_scope`."
+          description: "Refused with `forbidden`, `forbidden_scope`, `motion_locked`."
           content:
             application/json:
               schema:
@@ -11059,6 +11062,7 @@ paths:
       x-role: any
       x-error-codes:
         - hold_required
+        - motion_locked
         - unauthorized
       parameters:
         - name: id
@@ -11090,7 +11094,7 @@ paths:
                 error: unauthorized
                 detail: ""
         "403":
-          description: "Refused with `hold_required`."
+          description: "Refused with `hold_required`, `motion_locked`."
           content:
             application/json:
               schema:
@@ -11281,7 +11285,7 @@ paths:
       tags:
         - work
       summary: "Fire a laser machine for a moment, to focus"
-      description: "A short pulse with the limits of a job and of `test_fire_max_pct`; refused while a job runs, while the machine is latched and while the enclosure or the air assist input is not in its safe position. A login that was not made at a registered station names a live hold-to-run in `hold` (`403 hold_required` otherwise). Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
+      description: "A short pulse with the limits of a job and of `test_fire_max_pct`; refused while a job runs, while the machine is latched and while the enclosure or the air assist input is not in its safe position. A login of Studio, and one that was not made at a registered station, names a live hold-to-run in `hold` (`403 hold_required` otherwise); a login of Studio also needs a fresh `POST /auth/motion-unlock` (`403 motion_locked`). Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
       x-role: operator
       x-scope: "jobs:start"
       x-error-codes:
@@ -11291,9 +11295,11 @@ paths:
         - enclosure_open
         - forbidden
         - forbidden_scope
+        - hold_required
         - laser_estop_latched
         - laser_power_limit
         - machine_busy
+        - motion_locked
         - not_supported
         - test_fire_refused
         - unauthorized
@@ -11340,7 +11346,7 @@ paths:
                 error: unauthorized
                 detail: ""
         "403":
-          description: "Refused with `forbidden`, `forbidden_scope`."
+          description: "Refused with `forbidden`, `forbidden_scope`, `hold_required`, `motion_locked`."
           content:
             application/json:
               schema:
@@ -14302,6 +14308,143 @@ paths:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
                 error: storage
+                detail: ""
+  "/auth/motion-unlock":
+    get:
+      operationId: get_auth_motion_unlock
+      tags:
+        - auth
+      summary: Whether this login has to type its password to move a machine by hand
+      description: Asking does not make an unlock last longer. A token of a program has no login. Any login or token.
+      x-role: any
+      x-error-codes:
+        - forbidden
+        - unauthorized
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/MotionStatus"
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `forbidden`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: forbidden
+                detail: ""
+    post:
+      operationId: post_auth_motion_unlock
+      tags:
+        - auth
+      summary: Type the password again to move a machine by hand
+      description: "Only a person. The unlock lasts `motion_unlock_s` seconds without use; each hold, beat, jog or test fire of this login starts the time again. Wrong passwords count like the wrong passwords of a login. A login of Studio needs it; other logins are not asked. Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
+      x-role: operator
+      x-scope: "jobs:start"
+      x-error-codes:
+        - bad_request
+        - forbidden
+        - forbidden_scope
+        - throttled
+        - unauthorized
+        - wrong_password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/MotionUnlockRequest"
+            example:
+              password: a long password
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/MotionStatus"
+        "400":
+          description: "Refused with `bad_request`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bad_request
+                detail: ""
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `forbidden`, `forbidden_scope`, `wrong_password`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: forbidden
+                detail: ""
+        "429":
+          description: "Refused with `throttled`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: throttled
+                detail: ""
+    delete:
+      operationId: delete_auth_motion_unlock
+      tags:
+        - auth
+      summary: Lock this login again and let its holds go
+      description: What the page does when the person leaves it. A move a hold allowed that may still be going is stopped. Any login or token.
+      x-role: any
+      x-error-codes:
+        - forbidden
+        - unauthorized
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/MotionStatus"
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `forbidden`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: forbidden
                 detail: ""
   "/auth/stations":
     get:
@@ -18395,6 +18538,33 @@ components:
         - beat_ms
         - max_s
       additionalProperties: false
+    MotionUnlockRequest:
+      type: object
+      properties:
+        password:
+          type: string
+          description: The password of the person of this login.
+      required:
+        - password
+      additionalProperties: false
+    MotionStatus:
+      type: object
+      properties:
+        required:
+          type: boolean
+        unlocked:
+          type: boolean
+        expires_in_s:
+          type: integer
+        timeout_s:
+          type: integer
+      required:
+        - required
+        - unlocked
+        - expires_in_s
+        - timeout_s
+      additionalProperties: false
+      description: "`required` is true for a login of Studio; `expires_in_s` is what is left of the unlock (0 when locked) and `timeout_s` is `motion_unlock_s`."
     LaserInputs:
       type: object
       properties:

@@ -297,6 +297,8 @@ auth_start_needs_station = true
 # move it allowed is stopped, and the longest a hold lasts in all, in seconds (5 to 600).
 phone_deadman_ms = 500
 phone_hold_max_s = 60
+# A login of Studio types its password again before it moves a machine by hand or test-fires; the unlock ends after this many seconds without use (30 to 1800).
+motion_unlock_s = 300
 # Answer plain HTTP only to this computer and to private networks (10/8, 172.16/12, 192.168/16, link-local, fc00::/7). A client at any other address gets
 # 403 https_required: it has to come through the HTTPS proxy of docs/DEPLOY.md (which reaches the server from this computer). Off: any address.
 plain_http_private_only = true
