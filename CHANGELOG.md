@@ -12,6 +12,10 @@ All notable changes to this project are documented here.
 
 - A file a program uploads through the Moonraker or OctoPrint routes waits held, so a machine whose queue starts by itself no longer prints it without a person.
 
+## [0.4.0] - Built with the file readers that limit what a hostile file can ask for
+
+### Fixed
+
 - The release builds are made with the current EH3D-CORE-LIBS, whose file readers limit what a small hostile file can make them do, and with the current EH3D-DRILLPRO and EH3D-ROUTEPRO.
 
 ## [0.3.9] - Stricter program tokens and stop-all also cools the heaters (simulators only)
