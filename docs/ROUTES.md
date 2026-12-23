@@ -41,6 +41,9 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/auth/login` | POST | none | Log in for an application |
 | `/api/v1/auth/logout` | POST | any login or token | End the login |
 | `/api/v1/auth/logout-all` | POST | a person | End every login of the caller |
+| `/api/v1/auth/motion-unlock` | GET | any login or token | Whether this login has to type its password to move a machine by hand |
+| `/api/v1/auth/motion-unlock` | POST | operator + `jobs:start` | Type the password again to move a machine by hand |
+| `/api/v1/auth/motion-unlock` | DELETE | any login or token | Lock this login again and let its holds go |
 | `/api/v1/auth/policy` | GET | admin + `admin:policy` | See the switches of security |
 | `/api/v1/auth/policy` | PUT | admin + `admin:policy` | Change a switch of security while the server runs |
 | `/api/v1/auth/refresh` | POST | a person | Renew the login |

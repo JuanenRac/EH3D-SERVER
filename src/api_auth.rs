@@ -17,7 +17,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::api::{ApiError, ApiJson, ApiResult, Authed, Shared};
-use crate::auth::{Role, SessionInfo};
+use crate::auth::{AuthError, Role, SessionInfo};
 use crate::jobs::now;
 use crate::sync::Locked;
 
@@ -39,6 +39,10 @@ pub fn routes() -> Router<Shared> {
         .route("/api/v1/auth/keys", get(keys))
         .route("/api/v1/audit", get(audit_lines))
         .route("/api/v1/auth/apps", get(apps))
+        .route(
+            "/api/v1/auth/motion-unlock",
+            get(motion_status).post(motion_unlock).delete(motion_lock),
+        )
         .route(
             "/api/v1/auth/stations",
             get(list_stations).post(add_station),
@@ -101,7 +105,7 @@ async fn login(
         let mut auth = state.auth.locked();
         match &b.station_key {
             // the application is the station's, whatever the client named
-            Some(key) => auth.login_at_station(&b.name, &b.password, key, now(), ip, max),
+            Some(key) => auth.login_at_station(&b.name, &b.password, key, now(), ip, max, &b.app),
             None => auth
                 .login_with(&b.name, &b.password, now(), ip, &b.app, max)
                 .map(|(token, role, secs, id)| (token, role, secs, id, b.app.clone())),
@@ -153,6 +157,83 @@ async fn login(
         answer["cookie"] = json!(true);
     }
     Ok((crate::api::cookie_headers(&s.cfg, cookie), Json(answer)))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MotionAsk {
+    password: String,
+}
+
+fn motion_answer(s: &Shared, token: &str) -> ApiResult {
+    let state = s
+        .auth
+        .locked()
+        .motion_state(token, now())
+        .ok_or_else(person_only)?;
+    Ok(Json(json!({
+        "required": state.required,
+        "unlocked": state.left > 0,
+        "expires_in_s": state.left,
+        "timeout_s": s.cfg.motion_unlock_s,
+    })))
+}
+
+/// Whether this login has to type the password before it moves a machine by hand, and how long an unlock still lasts. Asking does not make it last longer.
+async fn motion_status(State(s): State<Shared>, Authed(_, token): Authed) -> ApiResult {
+    motion_answer(&s, &token)
+}
+
+/// The person types the password again to move a machine by hand or to test-fire from Studio.
+async fn motion_unlock(
+    State(s): State<Shared>,
+    peer: Option<ConnectInfo<std::net::SocketAddr>>,
+    headers: HeaderMap,
+    Authed(who, token): Authed,
+    ApiJson(b): ApiJson<MotionAsk>,
+) -> ApiResult {
+    crate::api::need(&who, Role::Operator)?;
+    crate::api::need_scope(&who, "jobs:start")?;
+    if who.is_token {
+        return Err(person_only());
+    }
+    let ip = crate::api::client_ip(&s, peer, &headers);
+    let (state, held) = (s.clone(), token.clone());
+    let result = tokio::task::spawn_blocking(move || {
+        let secs = state.cfg.motion_unlock_s;
+        state
+            .auth
+            .locked()
+            .unlock_motion(&held, &b.password, now(), ip, secs)
+    })
+    .await
+    .map_err(|_| internal())?;
+    match result {
+        Ok(()) => {
+            crate::api::note(&s, "motion_unlock", &who, &[]);
+            motion_answer(&s, &token)
+        }
+        Err(e) => {
+            crate::api::note(&s, "motion_unlock_failed", &who, &[("code", e.code())]);
+            // a wrong password here is not a login that ended: 401 would make the page leave the login
+            Err(match e {
+                AuthError::BadCredentials => ApiError::new(
+                    StatusCode::FORBIDDEN,
+                    "wrong_password",
+                    "the password is not the one of this login",
+                ),
+                other => other.into(),
+            })
+        }
+    }
+}
+
+/// The person leaves the panel: the login is locked again and the buttons it holds are let go.
+async fn motion_lock(State(s): State<Shared>, Authed(who, token): Authed) -> ApiResult {
+    s.auth.locked().lock_motion(&token);
+    crate::api_work::drop_holds(&s, &token);
+    crate::api::note(&s, "motion_lock", &who, &[]);
+    motion_answer(&s, &token)
 }
 
 /// The stations registered with the server (never their keys).

@@ -1395,6 +1395,57 @@
       }
     },
     {
+      "key": "motion_unlock_s",
+      "group": "login",
+      "type": "integer",
+      "min": 30,
+      "max": 1800,
+      "default": 300,
+      "unit": "seconds",
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "security",
+      "label": {
+        "en": "Password for moving by hand lasts",
+        "es": "Duración de la contraseña para mover a mano",
+        "de": "Gültigkeit des Passworts für Handbetrieb",
+        "fr": "Durée du mot de passe pour le mouvement manuel",
+        "it": "Durata della password per il movimento manuale",
+        "ja": "手動操作用パスワードの有効時間",
+        "zh": "手动移动密码的有效时间",
+        "pt": "Duração da palavra-passe para mover à mão"
+      },
+      "help": {
+        "en": "Studio asks for the password before a jog or a test fire; the unlock ends after this long without use, in seconds.",
+        "es": "Studio pide la contraseña antes de mover a mano o disparar de prueba; el permiso caduca tras este tiempo sin uso, en segundos.",
+        "de": "Studio fragt vor Tippbetrieb oder Testschuss nach dem Passwort; die Freigabe endet nach dieser Zeit ohne Nutzung, in Sekunden.",
+        "fr": "Studio demande le mot de passe avant un jog ou un tir d'essai ; l'autorisation prend fin après ce délai sans usage, en secondes.",
+        "it": "Studio chiede la password prima di un jog o di uno sparo di prova; lo sblocco termina dopo questo tempo senza uso, in secondi.",
+        "ja": "Studio はジョグやテスト照射の前にパスワードを求め、この秒数使わないと解除が切れます。",
+        "zh": "Studio 在点动或试射前要求输入密码；超过该秒数未使用即失效。",
+        "pt": "O Studio pede a palavra-passe antes de um jog ou disparo de teste; o desbloqueio termina após este tempo sem uso, em segundos."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts. A looser value weakens the protection of the server.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Un valor más laxo debilita la protección del servidor.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Ein lockererer Wert schwächt den Schutz des Servers.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Une valeur plus souple affaiblit la protection du serveur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Un valore meno rigido indebolisce la protezione del server.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。緩い値にするとサーバーの保護が弱まります。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。较宽松的值会削弱服务器的保护。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Um valor mais permissivo enfraquece a proteção do servidor."
+      }
+    },
+    {
       "key": "plain_http_private_only",
       "group": "network",
       "type": "boolean",

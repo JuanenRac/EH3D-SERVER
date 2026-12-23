@@ -501,8 +501,15 @@ async fn machine_op(
             ));
         }
     }
-    // a phone moves the machine or fires the beam only while its button is held, and only with a hold it asked for apart
-    let hold = if HELD_OPS.contains(&route) && from_a_phone(s, who, token) {
+    // a phone and a page of Studio move the machine or fire the beam only while its button is held, and only with a hold asked for apart; Studio also only while the
+    // password typed for it is still fresh
+    let held_op = HELD_OPS.contains(&route);
+    let web = held_op && web_login(s, token);
+    if web {
+        need_motion(s, token)?;
+    }
+    let by_hand = web || (held_op && from_a_phone(s, who, token));
+    let hold = if by_hand {
         let named = body
             .as_object_mut()
             .and_then(|o| o.remove("hold"))
@@ -543,7 +550,7 @@ async fn machine_op(
     if method != "GET" {
         let mut more = vec![("machine", id), ("op", route)];
         if hold.is_some() {
-            more.push(("hold", "phone"));
+            more.push(("hold", if web { "web" } else { "phone" }));
         }
         crate::api::note(s, "work_machine_op", who, &more);
     }
@@ -556,6 +563,34 @@ fn hold_missing() -> ApiError {
         "hold_required",
         "from a phone a jog or a test fire needs a live hold-to-run of this login and machine: POST /api/v1/work/machines/{id}/hold with {\"confirm\": true}, beat it, and name it in `hold`",
     )
+}
+
+/// Whether the login of `token` is one of Studio.
+fn web_login(s: &Shared, token: &str) -> bool {
+    s.auth.locked().is_web_login(token)
+}
+
+/// A login of Studio has typed its password lately; the use makes the unlock last again. Every other login passes.
+fn need_motion(s: &Shared, token: &str) -> Result<(), ApiError> {
+    if s.auth
+        .locked()
+        .use_motion(token, crate::jobs::now(), s.cfg.motion_unlock_s)
+    {
+        return Ok(());
+    }
+    Err(ApiError::new(
+        StatusCode::FORBIDDEN,
+        "motion_locked",
+        "type the password again to move by hand: POST /api/v1/auth/motion-unlock",
+    ))
+}
+
+/// Ends every hold of the login of `token` and stops what one of them may still be moving.
+pub(crate) fn drop_holds(s: &Shared, token: &str) {
+    let stop = s.holds.locked().release_owner(token);
+    for machine in stop {
+        stop_after_hold(s, &machine);
+    }
 }
 
 /// Ends the holds that stopped beating and stops each machine on which one of them allowed a move that may still be going.
@@ -646,6 +681,7 @@ async fn hold_arm(
         ));
     }
     holdable(&s, &id).await?;
+    need_motion(&s, &token)?;
     sweep_holds(&s);
     let beat = Duration::from_millis(s.cfg.phone_deadman_ms);
     let longest = Duration::from_secs(s.cfg.phone_hold_max_s);
@@ -686,6 +722,8 @@ async fn hold_beat(
     Authed(_, token): Authed,
     Path((id, hold)): Path<(String, String)>,
 ) -> ApiResult {
+    // a locked login keeps no button alive: the hold lapses, and what it moves is stopped
+    need_motion(&s, &token)?;
     sweep_holds(&s);
     let beat = Duration::from_millis(s.cfg.phone_deadman_ms);
     s.holds

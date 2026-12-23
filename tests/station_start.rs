@@ -260,6 +260,153 @@ async fn anybody_logged_in_can_stop_a_machine() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
+async fn motion(
+    s: &Server,
+    token: &str,
+    method: Method,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    call(s, method, "/api/v1/auth/motion-unlock", Some(token), body).await
+}
+
+async fn jog(s: &Server, token: &str, hold: Option<&str>) -> (StatusCode, Value) {
+    let mut body = json!({"axis": "x", "distance_mm": 1});
+    if let Some(h) = hold {
+        body["hold"] = json!(h);
+    }
+    let path = "/api/v1/work/machines/c1/jog";
+    call(s, Method::POST, path, Some(token), Some(body)).await
+}
+
+async fn beat(s: &Server, token: &str, hold: &str) -> (StatusCode, Value) {
+    let path = format!("/api/v1/work/machines/c1/hold/{hold}/beat");
+    call(s, Method::POST, &path, Some(token), None).await
+}
+
+fn refused(answer: (StatusCode, Value)) -> (StatusCode, String) {
+    (
+        answer.0,
+        answer.1["error"].as_str().unwrap_or_default().to_string(),
+    )
+}
+
+fn forbidden(code: &str) -> (StatusCode, String) {
+    (StatusCode::FORBIDDEN, code.to_string())
+}
+
+#[tokio::test]
+async fn studio_moves_by_hand_only_with_the_password_typed_again_and_the_button_held() {
+    let (s, boss, phone) = work_shop("station-web", 2000).await;
+    let (_, key) = station(&s, &boss, "studio").await;
+    let (_, panel_key) = station(&s, &boss, "hmi").await;
+    let studio = token_of(&s, "oper1", "studio", Some(&key)).await;
+
+    // locked: neither a jog nor a button, whatever the station
+    assert_eq!(
+        refused(jog(&s, &studio, None).await),
+        forbidden("motion_locked")
+    );
+    let (status, body) = call(
+        &s,
+        Method::POST,
+        "/api/v1/work/machines/c1/hold",
+        Some(&studio),
+        Some(json!({"confirm": true})),
+    )
+    .await;
+    assert_eq!(refused((status, body)), forbidden("motion_locked"));
+    let (status, body) = motion(&s, &studio, Method::GET, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        (&body["required"], &body["unlocked"], &body["timeout_s"]),
+        (&json!(true), &json!(false), &json!(300))
+    );
+    // a wrong password is refused and does not end the login
+    let wrong = Some(json!({"password": "not the password"}));
+    let answer = motion(&s, &studio, Method::POST, wrong).await;
+    assert_eq!(refused(answer), forbidden("wrong_password"));
+    assert_eq!(
+        motion(&s, &studio, Method::GET, None).await.0,
+        StatusCode::OK
+    );
+
+    let right = || Some(json!({"password": PASSWORD}));
+    let (status, body) = motion(&s, &studio, Method::POST, right()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["unlocked"], json!(true), "{body}");
+    // Studio holds the button as a phone does, also at its station
+    assert_eq!(
+        refused(jog(&s, &studio, None).await),
+        forbidden("hold_required")
+    );
+    let hold = arm(&s, &studio, "c1").await;
+    assert_eq!(beat(&s, &studio, &hold).await.0, StatusCode::OK);
+    let (status, body) = jog(&s, &studio, Some(&hold)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // locking lets the button go: it neither beats nor moves, also after the password is typed again
+    assert_eq!(
+        motion(&s, &studio, Method::DELETE, None).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        refused(beat(&s, &studio, &hold).await),
+        forbidden("motion_locked")
+    );
+    assert_eq!(
+        refused(jog(&s, &studio, Some(&hold)).await),
+        forbidden("motion_locked")
+    );
+    assert_eq!(
+        motion(&s, &studio, Method::POST, right()).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        refused(beat(&s, &studio, &hold).await),
+        forbidden("hold_required")
+    );
+
+    // a login that only says `studio`, and a browser registered as a panel that says `studio`, are asked the same
+    for token in [
+        token_of(&s, "oper1", "studio", None).await,
+        token_of(&s, "oper1", "studio", Some(&panel_key)).await,
+    ] {
+        assert_eq!(
+            refused(jog(&s, &token, None).await),
+            forbidden("motion_locked")
+        );
+    }
+    // phones and panels are as before
+    let (_, body) = motion(&s, &phone, Method::GET, None).await;
+    assert_eq!(body["required"], json!(false), "{body}");
+    let held = arm(&s, &phone, "c1").await;
+    assert_eq!(jog(&s, &phone, Some(&held)).await.0, StatusCode::OK);
+    let panel = token_of(&s, "oper1", "hmi", Some(&panel_key)).await;
+    let (status, body) = jog(&s, &panel, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[tokio::test]
+async fn a_button_of_studio_that_stops_beating_ends() {
+    let (s, _boss, _) = work_shop("station-web-beat", 150).await;
+    let studio = token_of(&s, "oper1", "studio", None).await;
+    let right = Some(json!({"password": PASSWORD}));
+    assert_eq!(
+        motion(&s, &studio, Method::POST, right).await.0,
+        StatusCode::OK
+    );
+    let hold = arm(&s, &studio, "c1").await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(
+        refused(beat(&s, &studio, &hold).await),
+        forbidden("hold_required")
+    );
+    assert_eq!(
+        refused(jog(&s, &studio, Some(&hold)).await),
+        forbidden("hold_required")
+    );
+}
+
 /// A CNC and a laser machine of the simulator for the hold-to-run.
 async fn work_shop(name: &str, deadman_ms: u64) -> (Server, String, String) {
     let s = common::server_with(name, |c| c.phone_deadman_ms = deadman_ms);

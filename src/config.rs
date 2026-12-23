@@ -346,6 +346,8 @@ pub struct ServerConfig {
     pub phone_deadman_ms: u64,
     /// The longest a hold-to-run of a phone lasts in all, in seconds, however it beats.
     pub phone_hold_max_s: u64,
+    /// How long the password typed in Studio to move a machine by hand lasts without use, in seconds.
+    pub motion_unlock_s: u64,
     /// Plain HTTP is answered only for clients on this computer or a private network (10/8, 172.16/12, 192.168/16, link-local, fc00::/7); a client at any other
     /// address has to come through HTTPS (the reverse proxy of docs/DEPLOY.md). On by default.
     pub plain_http_private_only: bool,
@@ -535,6 +537,7 @@ impl Default for ServerConfig {
             auth_start_needs_station: true,
             phone_deadman_ms: 500,
             phone_hold_max_s: 60,
+            motion_unlock_s: 300,
             plain_http_private_only: true,
             studio_csp: true,
         }
@@ -993,6 +996,7 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
                 c.phone_deadman_ms = number(&key, value, 100, 2_000).map_err(at)?
             }
             "phone_hold_max_s" => c.phone_hold_max_s = number(&key, value, 5, 600).map_err(at)?,
+            "motion_unlock_s" => c.motion_unlock_s = number(&key, value, 30, 1_800).map_err(at)?,
             "plain_http_private_only" => {
                 c.plain_http_private_only = flag(&key, value).map_err(at)?
             }
@@ -1369,6 +1373,10 @@ mod tests {
         );
         assert!(c.auth_start_needs_station && c.plain_http_private_only && c.studio_csp);
         assert_eq!((c.phone_deadman_ms, c.phone_hold_max_s), (500, 60));
+        assert_eq!(c.motion_unlock_s, 300);
+        assert_eq!(parse("motion_unlock_s = 60\n").unwrap().motion_unlock_s, 60);
+        assert!(parse("motion_unlock_s = 0\n").is_err());
+        assert!(parse("motion_unlock_s = 1801\n").is_err());
         let c = parse(
             "auth_start_needs_station = false
 plain_http_private_only = no

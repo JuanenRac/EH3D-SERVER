@@ -416,7 +416,7 @@
   },
   {
     "code": "hold_required",
-    "description": "From a phone a jog or a test fire needs a live hold-to-run of the same login and machine: asked for apart with a confirmation, beaten at least every phone_deadman_ms and named in `hold`.",
+    "description": "From a phone or from Studio a jog or a test fire needs a live hold-to-run of the same login and machine: asked for apart with a confirmation, beaten at least every phone_deadman_ms and named in `hold`.",
     "status": 403
   },
   {
@@ -518,6 +518,11 @@
     "code": "missing_layer",
     "description": "The job brings no file, or the check needs a copper layer and none of the files is one.",
     "status": 422
+  },
+  {
+    "code": "motion_locked",
+    "description": "A login of Studio has to type its password again before it moves a machine by hand or test-fires (POST /api/v1/auth/motion-unlock): it was never typed, or motion_unlock_s passed without use.",
+    "status": 403
   },
   {
     "code": "no_app_release",
@@ -1033,5 +1038,10 @@
     "code": "wrong_machine",
     "description": "The job is of a kind the machine does not take.",
     "status": 422
+  },
+  {
+    "code": "wrong_password",
+    "description": "The password typed again in a login is not the one of its person; the login stays.",
+    "status": 403
   }
 ]
