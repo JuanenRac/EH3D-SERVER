@@ -621,7 +621,7 @@
   },
   {
     "code": "phone_start_refused",
-    "description": "A phone sets no CNC, laser or Bungard machine going: its CNC and laser files wait held, its Bungard jobs are prepared only, and a person starts them at Studio or at a panel. With auth_start_needs_station on a login that was not made at a registered station counts as a phone, whatever application it names.",
+    "description": "A phone sets no CNC, laser or Bungard machine going: its CNC and laser files wait held, its Bungard jobs are prepared only, and a person starts them at Studio or at a panel. With auth_start_needs_station on a login that was not made at a registered station counts as a phone, whatever application it names, and such a login switches no heater or fan of a printer on and starts no job of a 3D printer; switching off and stopping stay open.",
     "status": 403
   },
   {

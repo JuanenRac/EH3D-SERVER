@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- With `auth_start_needs_station` on, a login made at no registered station (a phone) no longer switches a heater or a fan of a printer on, nor authorizes, starts or resumes a job of a 3D printer (`403 phone_start_refused`); a job it prepares for a printer waits held, also on a machine whose queue starts by itself, and so does one of a program token without `jobs:start` by name. Switching a heater or a fan off, cancelling and the stops stay open, and switching off no longer asks a program token for `jobs:start` by name. Tried on the simulators only.
+
+### Fixed
+
+- A file a program uploads through the Moonraker or OctoPrint routes waits held, so a machine whose queue starts by itself no longer prints it without a person.
+
 ## [0.4.0] - Built with the file readers that limit what a hostile file can ask for
 
 ### Fixed

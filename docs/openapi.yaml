@@ -12298,7 +12298,7 @@ paths:
       tags:
         - work
       summary: Set the target of a heater of a 3D printer
-      description: "Refused above the limit of the heater (the profile of the model, or the limit set for the machine). Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
+      description: "Refused above the limit of the heater (the profile of the model, or the limit set for the machine). With `auth_start_needs_station` on, a target above 0 is `403 phone_start_refused` to a login made at no registered station. Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
       x-role: operator
       x-scope: "jobs:start"
       x-error-codes:
@@ -12308,6 +12308,7 @@ paths:
         - forbidden
         - forbidden_scope
         - not_supported
+        - phone_start_refused
         - printer_disconnected
         - printer_latched
         - temperature_over_limit
@@ -12358,7 +12359,7 @@ paths:
                 error: unauthorized
                 detail: ""
         "403":
-          description: "Refused with `forbidden`, `forbidden_scope`."
+          description: "Refused with `forbidden`, `forbidden_scope`, `phone_start_refused`."
           content:
             application/json:
               schema:
@@ -12693,7 +12694,7 @@ paths:
       tags:
         - work
       summary: Set the part cooling fan of a Bambu Lab printer
-      description: "`percent` is a whole number from 0 to 100. Switch of the group: `bambu_write_light_fan_enabled`. Only for a machine of the `bambu` plugin. Off by default: the switch `bambu_write_enabled`, the switch of the group and the settings `enabled` and `write` of the machine must all be on (`409 bambu_write_off`), and the body must say `\"confirm\": true` (`409 bambu_confirm_required`). Only the simulated printer takes orders: a capture is `409 bambu_write_no_link` and the source `network` is `501 bambu_network_pending`. The message is written by the server from checked values, an unknown key is `422 bad_plugin_request`, and every order, given or refused, is written in the audit. Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
+      description: "`percent` is a whole number from 0 to 100. With `auth_start_needs_station` on, a percent above 0 is `403 phone_start_refused` to a login made at no registered station. Switch of the group: `bambu_write_light_fan_enabled`. Only for a machine of the `bambu` plugin. Off by default: the switch `bambu_write_enabled`, the switch of the group and the settings `enabled` and `write` of the machine must all be on (`409 bambu_write_off`), and the body must say `\"confirm\": true` (`409 bambu_confirm_required`). Only the simulated printer takes orders: a capture is `409 bambu_write_no_link` and the source `network` is `501 bambu_network_pending`. The message is written by the server from checked values, an unknown key is `422 bad_plugin_request`, and every order, given or refused, is written in the audit. Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
       x-role: operator
       x-scope: "jobs:start"
       x-error-codes:
@@ -12707,6 +12708,7 @@ paths:
         - forbidden
         - forbidden_scope
         - not_supported
+        - phone_start_refused
         - unauthorized
         - unknown_machine
       parameters:
@@ -12751,7 +12753,7 @@ paths:
                 error: unauthorized
                 detail: ""
         "403":
-          description: "Refused with `forbidden`, `forbidden_scope`."
+          description: "Refused with `forbidden`, `forbidden_scope`, `phone_start_refused`."
           content:
             application/json:
               schema:
@@ -12810,7 +12812,7 @@ paths:
       tags:
         - work
       summary: Set the target of the nozzle or the bed of a Bambu Lab printer for a limited time
-      description: "`heater` is `nozzle` or `bed`, `target_c` a whole number from 0 and `seconds` how long (the longest allowed when it is not given). Held to the ceilings of the server and of the machine; the server sets the target back to 0 when the time is over. What waits is kept in memory. Switch of the group: `bambu_write_temperature_enabled`. Only for a machine of the `bambu` plugin. Off by default: the switch `bambu_write_enabled`, the switch of the group and the settings `enabled` and `write` of the machine must all be on (`409 bambu_write_off`), and the body must say `\"confirm\": true` (`409 bambu_confirm_required`). Only the simulated printer takes orders: a capture is `409 bambu_write_no_link` and the source `network` is `501 bambu_network_pending`. The message is written by the server from checked values, an unknown key is `422 bad_plugin_request`, and every order, given or refused, is written in the audit. Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
+      description: "`heater` is `nozzle` or `bed`, `target_c` a whole number from 0 and `seconds` how long (the longest allowed when it is not given). Held to the ceilings of the server and of the machine; the server sets the target back to 0 when the time is over. What waits is kept in memory. With `auth_start_needs_station` on, a target above 0 is `403 phone_start_refused` to a login made at no registered station. Switch of the group: `bambu_write_temperature_enabled`. Only for a machine of the `bambu` plugin. Off by default: the switch `bambu_write_enabled`, the switch of the group and the settings `enabled` and `write` of the machine must all be on (`409 bambu_write_off`), and the body must say `\"confirm\": true` (`409 bambu_confirm_required`). Only the simulated printer takes orders: a capture is `409 bambu_write_no_link` and the source `network` is `501 bambu_network_pending`. The message is written by the server from checked values, an unknown key is `422 bad_plugin_request`, and every order, given or refused, is written in the audit. Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
       x-role: operator
       x-scope: "jobs:start"
       x-error-codes:
@@ -12825,6 +12827,7 @@ paths:
         - forbidden
         - forbidden_scope
         - not_supported
+        - phone_start_refused
         - temperature_over_limit
         - unauthorized
         - unknown_machine
@@ -12872,7 +12875,7 @@ paths:
                 error: unauthorized
                 detail: ""
         "403":
-          description: "Refused with `forbidden`, `forbidden_scope`."
+          description: "Refused with `forbidden`, `forbidden_scope`, `phone_start_refused`."
           content:
             application/json:
               schema:

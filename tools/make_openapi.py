@@ -1033,8 +1033,8 @@ op("PUT", "/work/machines/{id}/feeders", "work", "operator", "Declare, refill or
 op("GET", "/work/machines/{id}/temperatures", "work", "viewer", "The heaters of a 3D printer", scope="machines:view", errors=MACHINE_ERR + ["not_supported", "printer_disconnected"], **MOP,
    desc="Each heater with its reading, its target, how hard it works and the limit in force, and a short history. Asking also runs the checks of the heaters.")
 op("PUT", "/work/machines/{id}/temperatures", "work", "operator", "Set the target of a heater of a 3D printer", scope="jobs:start", body="TemperatureRequest",
-   errors=MACHINE_ERR + ["not_supported", "bad_heater", "temperature_over_limit", "printer_latched", "printer_disconnected", "bad_plugin_request"], **MOP,
-   desc="Refused above the limit of the heater (the profile of the model, or the limit set for the machine).", example={"heater": "bed", "target_c": 60})
+   errors=MACHINE_ERR + ["not_supported", "bad_heater", "temperature_over_limit", "printer_latched", "printer_disconnected", "bad_plugin_request", "phone_start_refused"], **MOP,
+   desc="Refused above the limit of the heater (the profile of the model, or the limit set for the machine). With `auth_start_needs_station` on, a target above 0 is `403 phone_start_refused` to a login made at no registered station.", example={"heater": "bed", "target_c": 60})
 op("GET", "/work/machines/{id}/layer", "work", "viewer", "The layer a 3D printer is at", scope="machines:view", errors=MACHINE_ERR + ["not_supported", "printer_disconnected"], **MOP,
    desc="The layer, the layers of the program when the printer says them, the height and an estimate of the time left.")
 op("GET", "/work/machines/{id}/state", "work", "viewer", "The state of a Bambu Lab printer", scope="machines:view", errors=MACHINE_ERR + ["not_supported", "bambu_off", "bambu_lan_off", "bambu_source"], **MOP,
@@ -1049,11 +1049,11 @@ BAMBU_ORDER_DESC = (" Only for a machine of the `bambu` plugin. Off by default: 
                     "The message is written by the server from checked values, an unknown key is `422 bad_plugin_request`, and every order, given or refused, is written in the audit.")
 op("POST", "/work/machines/{id}/bambu/light", "work", "operator", "Switch the chamber light of a Bambu Lab printer", scope="jobs:start", errors=BAMBU_ORDER_ERR, **MOP, body="MachineOperation",
    desc="`mode` is `on` or `off`. Switch of the group: `bambu_write_light_fan_enabled`." + BAMBU_ORDER_DESC, example={"mode": "on", "confirm": True})
-op("POST", "/work/machines/{id}/bambu/fan", "work", "operator", "Set the part cooling fan of a Bambu Lab printer", scope="jobs:start", errors=BAMBU_ORDER_ERR, **MOP, body="MachineOperation",
-   desc="`percent` is a whole number from 0 to 100. Switch of the group: `bambu_write_light_fan_enabled`." + BAMBU_ORDER_DESC, example={"percent": 40, "confirm": True})
+op("POST", "/work/machines/{id}/bambu/fan", "work", "operator", "Set the part cooling fan of a Bambu Lab printer", scope="jobs:start", errors=BAMBU_ORDER_ERR + ["phone_start_refused"], **MOP, body="MachineOperation",
+   desc="`percent` is a whole number from 0 to 100. With `auth_start_needs_station` on, a percent above 0 is `403 phone_start_refused` to a login made at no registered station. Switch of the group: `bambu_write_light_fan_enabled`." + BAMBU_ORDER_DESC, example={"percent": 40, "confirm": True})
 op("POST", "/work/machines/{id}/bambu/temperature", "work", "operator", "Set the target of the nozzle or the bed of a Bambu Lab printer for a limited time", scope="jobs:start",
-   errors=BAMBU_ORDER_ERR + ["temperature_over_limit", "bambu_heat_too_long"], **MOP, body="MachineOperation",
-   desc="`heater` is `nozzle` or `bed`, `target_c` a whole number from 0 and `seconds` how long (the longest allowed when it is not given). Held to the ceilings of the server and of the machine; the server sets the target back to 0 when the time is over. What waits is kept in memory. Switch of the group: `bambu_write_temperature_enabled`." + BAMBU_ORDER_DESC,
+   errors=BAMBU_ORDER_ERR + ["temperature_over_limit", "bambu_heat_too_long", "phone_start_refused"], **MOP, body="MachineOperation",
+   desc="`heater` is `nozzle` or `bed`, `target_c` a whole number from 0 and `seconds` how long (the longest allowed when it is not given). Held to the ceilings of the server and of the machine; the server sets the target back to 0 when the time is over. What waits is kept in memory. With `auth_start_needs_station` on, a target above 0 is `403 phone_start_refused` to a login made at no registered station. Switch of the group: `bambu_write_temperature_enabled`." + BAMBU_ORDER_DESC,
    example={"heater": "bed", "target_c": 60, "seconds": 300, "confirm": True})
 op("POST", "/work/machines/{id}/bambu/print", "work", "operator", "Hold or stop the print of a Bambu Lab printer", scope="jobs:cancel", errors=BAMBU_ORDER_ERR, **MOP, body="MachineOperation",
    desc="`action` is `pause` or `stop`; there is no start and no resume. Switch of the group: `bambu_write_print_enabled`." + BAMBU_ORDER_DESC, example={"action": "pause", "confirm": True})

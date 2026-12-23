@@ -365,7 +365,10 @@ async fn queue_upload(
         machine.to_string(),
         name.clone(),
     );
-    let job = blocking(move || shared.work_create(&by, &m, Some(&n), "compat", &request)).await?;
+    // held: a machine whose queue starts by itself must not start, and heat, a file a program sent
+    let job =
+        blocking(move || shared.work_create_with(&by, &m, Some(&n), "compat", &request, true))
+            .await?;
     audit_write(s, machine, "upload", &name);
     Ok((job.id, name))
 }
