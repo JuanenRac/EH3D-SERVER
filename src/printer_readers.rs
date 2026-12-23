@@ -736,7 +736,16 @@ mod tests {
         }
         assert_eq!(r.read().unwrap().status.progress_pct, Some(43.0));
         drop(r);
-        std::thread::sleep(Duration::from_millis(300));
+        // the broker reads on its own thread: it is waited for until it has the acknowledgement, not for a fixed time
+        let acked = || {
+            seen.locked()
+                .iter()
+                .any(|(k, b)| *k == 4 && b[..] == [0, 7])
+        };
+        let limit = Instant::now() + Duration::from_secs(20);
+        while !acked() && Instant::now() < limit {
+            std::thread::sleep(Duration::from_millis(20));
+        }
         let seen = seen.locked();
         let request = format!("device/{SERIAL}/request");
         let mut published = 0;

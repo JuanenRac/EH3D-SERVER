@@ -867,9 +867,16 @@ async fn the_stream_tells_what_happens_and_a_client_that_reconnects_gets_what_it
     assert_eq!(created.data["data"]["state"], "queued");
     act(&s, &ana, &id, "start").await;
     wait_for(&s, &ana, &id, "done").await;
-    let mut kinds = Vec::new();
-    while let Some(e) = live.next(SHORT).await {
-        kinds.push(e.event);
+    // waited for by what arrives and not by a short silence: a loaded computer is slow to send the notice of the end
+    let mut kinds: Vec<String> = Vec::new();
+    while !["job.state", "notification"]
+        .iter()
+        .all(|wanted| kinds.iter().any(|k| k == wanted))
+    {
+        match live.next(LONG).await {
+            Some(e) => kinds.push(e.event),
+            None => break,
+        }
     }
     assert!(kinds.iter().any(|k| k == "job.state"), "{kinds:?}");
     assert!(kinds.iter().any(|k| k == "notification"), "{kinds:?}");

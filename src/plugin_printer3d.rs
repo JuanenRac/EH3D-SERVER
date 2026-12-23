@@ -207,8 +207,9 @@ impl MachinePlugin for Printer3dPlugin {
         let halt = match done {
             Err(e) => Halt::new(asked::EMERGENCY_STOP, outcome::ERROR).saying(e.detail()),
             Ok(v) if v["printer_reached"] != true => {
+                // any login reads this answer: the reason of the link could name an address
                 Halt::new(asked::EMERGENCY_STOP, outcome::NOT_REACHED)
-                    .saying(v["why"].as_str().unwrap_or(""))
+                    .saying("the printer could not be reached: look at the machine")
             }
             Ok(_) => match self.engine.confirmed_stop(machine, &cfg) {
                 Some(from) => Halt::new(asked::EMERGENCY_STOP, outcome::STOPPED).read_from(from),
@@ -217,6 +218,12 @@ impl MachinePlugin for Printer3dPlugin {
         };
         halt.of_job(job)
             .latch(self.engine.latched(machine).is_some())
+    }
+
+    fn unanswered(&self, _st: &Arc<AppState>, machine: &str, job: Option<String>) -> Halt {
+        let mut halt = Halt::new(asked::EMERGENCY_STOP, outcome::NO_ANSWER).of_job(job);
+        halt.latched = self.engine.try_latched(machine);
+        halt
     }
 
     fn operation(

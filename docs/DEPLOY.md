@@ -2,9 +2,11 @@
 
 ## Build
 
-The server uses the libraries of EH3D-DRILLPRO and EH3D-ROUTEPRO, so the three repositories sit next to each other:
+The server uses the libraries of EH3D-COMMON, EH3D-CORE-LIBS, EH3D-DRILLPRO and EH3D-ROUTEPRO, so the five repositories sit next to each other (`Cargo.toml` names the paths; the commit of each that a release is built with is in `.github/workflows/release-binaries.yml`):
 
 ```text
+EH3D-COMMON/
+EH3D-CORE-LIBS/
 EH3D-DRILLPRO/
 EH3D-ROUTEPRO/
 EH3D-SERVER/
@@ -55,6 +57,8 @@ Then log in, add the machine (`docs/API.md`) with the address and the token of i
 ```bash
 sudo useradd --system --home /var/lib/eh3d-server eh3d
 sudo install -d -o eh3d /var/lib/eh3d-server /etc/eh3d-server /opt/eh3d-server
+# the unit names this folder in ReadWritePaths: systemd does not start the service while it is missing
+sudo install -d -o eh3d /var/lib/eh3d-updates
 sudo install target/release/eh3d-server /opt/eh3d-server/
 sudo install -m 600 -o eh3d server.cfg /etc/eh3d-server/server.cfg     # with data_dir = /var/lib/eh3d-server
 sudo install deploy/eh3d-server.service /etc/systemd/system/
@@ -70,6 +74,7 @@ The unit stops the running jobs when the service stops (`systemctl stop` sends S
 A service installed with an older copy of the unit (one that has `ReadWritePaths` without `/etc/eh3d-server`) is brought up to date with:
 
 ```bash
+sudo install -d -o eh3d /var/lib/eh3d-updates
 sudo install deploy/eh3d-server.service /etc/systemd/system/
 sudo chown eh3d /etc/eh3d-server /etc/eh3d-server/server.cfg
 sudo systemctl daemon-reload
@@ -213,9 +218,13 @@ sudo systemctl daemon-reload && sudo systemctl enable --now eh3d-update.path && 
 
 (If `/opt/eh3d-studio` does not exist yet, leave out its `mv`.) Open Studio, turn on `update_allow_upload` on the security page, and the next releases go in from the Updates page. These steps have not been run on a CM5 yet.
 
+## The packages of a release and the system they need
+
+The Linux packages are built on Ubuntu 22.04, so they run on a system with glibc 2.35 or newer (Raspberry Pi OS and Debian 12 "bookworm" have 2.36, and newer ones more). `ldd --version` says which one a computer has; an older one builds the server itself.
+
 ## A GRBL controller on a serial port
 
-A machine of the kind `grbl` (`{"kind":"grbl","port":"/dev/ttyUSB0","baud":115200}`) takes free G-code jobs through a serial port of the computer the server runs on. The release binary has no serial port support; build the server with it for such a machine:
+A machine of the kind `grbl` (`{"kind":"grbl","port":"/dev/ttyUSB0","baud":115200}`) takes free G-code jobs through a serial port of the computer the server runs on. The Linux, Windows and macOS packages of a release are built with serial port support. A build of your own has it only with the feature `serial`:
 
 ```bash
 cargo build --release --features serial

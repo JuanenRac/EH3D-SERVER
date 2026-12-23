@@ -193,6 +193,12 @@ impl MachinePlugin for CncPlugin {
         halt.of_job(job).latch(done["latched"] == true)
     }
 
+    fn unanswered(&self, _st: &Arc<AppState>, machine: &str, job: Option<String>) -> Halt {
+        let mut halt = Halt::new(asked::EMERGENCY_STOP, outcome::NO_ANSWER).of_job(job);
+        halt.latched = self.engine.try_latched(machine);
+        halt
+    }
+
     fn operation(
         &self,
         st: &Arc<AppState>,

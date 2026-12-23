@@ -675,6 +675,8 @@ impl Orders {
     /// when the message failed, since part of it may have arrived. When it cannot be written down, nothing is given.
     pub fn give(&self, machine: &str, order: Order, now: Instant) -> Result<Value, Value> {
         let message = order.message(self.next());
+        // the wait the heater had before, to be kept when it is shorter and the new order fails
+        let mut earlier = None;
         let mut links = self.links.locked();
         links
             .machines
@@ -696,6 +698,9 @@ impl Orders {
                     .machines
                     .get_mut(machine)
                     .and_then(|l| l.off.insert(heater, wait));
+                earlier = before
+                    .filter(|old| old.at < wait.at)
+                    .map(|old| (heater, old));
                 if links.keep().is_err() {
                     if let Some(link) = links.machines.get_mut(machine) {
                         match before {
@@ -711,6 +716,13 @@ impl Orders {
             return Err(message);
         };
         let sent = link.sink.send(&message);
+        // the heater may still be on with the earlier order: a failed one never makes it wait longer to be switched off
+        if let (Err(_), Some((heater, old))) = (&sent, earlier) {
+            link.off.insert(heater, old);
+            // an older file only switches the heater off once more, or later than asked: the memory has the earlier time
+            let _ = links.keep();
+            return Err(message);
+        }
         if let Order::Temperature {
             heater,
             target_c: 0,
@@ -1303,13 +1315,43 @@ impl MachinePlugin for BambuPlugin {
     /// The stop of a print is an order like any other: it goes only when the switches allow it, and only to the simulated printer (the link to a real one only reads).
     fn halt(&self, st: &Arc<AppState>, machine: &str, who: &Identity) -> Halt {
         let order = json!({"action": "stop", "confirm": true});
-        match self.order(st, machine, "bambu/print", &order, &who.name) {
-            Ok(_) => Halt::new(asked::STOP_JOB, outcome::ASKED),
-            Err(e) if e.code() == "bambu_write_failed" => {
-                Halt::new(asked::STOP_JOB, outcome::NOT_REACHED).saying(e.detail())
+        let print = self.order(st, machine, "bambu/print", &order, &who.name);
+        // a heater set by an order of this server stays on with no print to stop: both are told to go off, whatever became of the print
+        let mut off = 0;
+        let mut unsaid = Vec::new();
+        for heater in ["nozzle", "bed"] {
+            let order = json!({"heater": heater, "target_c": 0, "confirm": true});
+            match self.order(st, machine, "bambu/temperature", &order, &who.name) {
+                Ok(_) => off += 1,
+                Err(e) => unsaid.push(e.detail().to_string()),
             }
-            Err(e) => Halt::new(asked::NONE, outcome::REFUSED).saying(e.detail()),
         }
+        unsaid.dedup();
+        let heaters = if off == 2 {
+            "the heaters were told to go off".to_string()
+        } else {
+            format!("the heaters were not told to go off: {}", unsaid.join("; "))
+        };
+        match print {
+            Ok(_) if off == 2 => Halt::new(asked::STOP_JOB, outcome::ASKED),
+            Ok(_) => Halt::new(asked::STOP_JOB, outcome::ASKED).saying(heaters),
+            Err(e) if e.code() == "bambu_write_failed" => {
+                Halt::new(asked::STOP_JOB, outcome::NOT_REACHED)
+                    .saying(format!("{}; {heaters}", e.detail()))
+            }
+            Err(e) => {
+                let sent = if off > 0 {
+                    asked::STOP_JOB
+                } else {
+                    asked::NONE
+                };
+                Halt::new(sent, outcome::REFUSED).saying(format!("{}; {heaters}", e.detail()))
+            }
+        }
+    }
+
+    fn unanswered(&self, _st: &Arc<AppState>, _machine: &str, job: Option<String>) -> Halt {
+        Halt::new(asked::STOP_JOB, outcome::NO_ANSWER).of_job(job)
     }
 }
 
@@ -1383,6 +1425,23 @@ mod tests {
         );
         assert!(orders.expire(later).is_empty());
         assert_eq!(orders.expire(later + RETRY_OFF).len(), 1);
+    }
+
+    #[test]
+    fn an_order_that_fails_keeps_the_earlier_switch_off_and_never_a_later_one() {
+        let orders = Orders::default();
+        let t0 = Instant::now();
+        orders.give("m", nozzle(10), t0).unwrap();
+        orders.links.locked().machines["m"].sink.break_link();
+        // a longer time that fails does not replace the shorter one
+        assert!(orders.give("m", nozzle(600), t0).is_err());
+        assert_eq!(orders.expire(t0 + Duration::from_secs(10)).len(), 1);
+        // a shorter time that fails is kept: the heater may have got the order
+        let orders = Orders::default();
+        orders.give("m", nozzle(600), t0).unwrap();
+        orders.links.locked().machines["m"].sink.break_link();
+        assert!(orders.give("m", nozzle(10), t0).is_err());
+        assert_eq!(orders.expire(t0 + Duration::from_secs(10)).len(), 1);
     }
 
     fn heat_file(name: &str) -> PathBuf {

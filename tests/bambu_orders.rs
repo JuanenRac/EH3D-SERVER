@@ -443,3 +443,34 @@ async fn a_heater_is_switched_off_by_itself() {
     assert_eq!(orders["last_message"]["print"]["param"], "M104 S0\n");
     assert_eq!(orders["messages"], 2);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_stop_of_every_machine_switches_the_heaters_off_too() {
+    let hot = json!({"heater": "nozzle", "target_c": 200, "seconds": 600, "confirm": true});
+    for print_on in [true, false] {
+        let s = server_with(
+            &format!("bambu-orders-stop-all-{print_on}"),
+            |c: &mut ServerConfig| {
+                all_on(c);
+                c.bambu_write_print_enabled = print_on;
+            },
+        );
+        let boss = admin(&s).await;
+        make(&s, &boss, "b1", ready()).await;
+        let (status, body) = send(&s, Some(&boss), "b1", "temperature", hot.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, report) = call(&s, Method::POST, "/api/v1/stop-all", Some(&boss), None).await;
+        assert_eq!(status, StatusCode::OK, "{report}");
+        let m = &report["machines"][0];
+        let outcome = if print_on { "asked" } else { "refused" };
+        assert_eq!(
+            (m["asked"].as_str(), m["outcome"].as_str()),
+            (Some("stop_job"), Some(outcome)),
+            "{report}"
+        );
+        let orders = detail(&s, &boss, "b1").await["orders"].clone();
+        assert_eq!(orders["heat_off_pending"], json!([]), "{orders}");
+        assert_eq!(orders["last_message"]["print"]["param"], "M140 S0\n");
+        assert_eq!(orders["messages"], if print_on { 4 } else { 3 });
+    }
+}

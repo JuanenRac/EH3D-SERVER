@@ -404,24 +404,29 @@ impl MachinePlugin for LaserPlugin {
         if let Some(id) = &job {
             st.work_refresh_one(id);
         }
-        let said = done["controller"]["detail"]
-            .as_str()
-            .unwrap_or("")
-            .to_string();
+        // any login reads this answer and the words of the link could name the address of the controller: they stay in the audit
         let halt = if done["controller"]["sent"] == true {
-            Halt::new(asked::EMERGENCY_STOP, outcome::ASKED).saying(said)
+            Halt::new(asked::EMERGENCY_STOP, outcome::ASKED)
+                .saying("the stop was sent to the controller")
         } else if !readable {
             Halt::new(asked::EMERGENCY_STOP, outcome::ERROR).saying(
                 "the settings of the machine cannot be read: it is not known that its controller was told",
             )
         } else if cfg.grbl_link {
-            Halt::new(asked::EMERGENCY_STOP, outcome::NOT_REACHED).saying(said)
+            Halt::new(asked::EMERGENCY_STOP, outcome::NOT_REACHED)
+                .saying("the controller could not be reached: look at the machine")
         } else if self.engine.busy(machine) {
             Halt::new(asked::EMERGENCY_STOP, outcome::ASKED)
         } else {
             Halt::new(asked::EMERGENCY_STOP, outcome::STOPPED).read_from(evidence::SIMULATOR)
         };
         halt.of_job(job).latch(self.engine.latched(machine))
+    }
+
+    fn unanswered(&self, _st: &Arc<AppState>, machine: &str, job: Option<String>) -> Halt {
+        let mut halt = Halt::new(asked::EMERGENCY_STOP, outcome::NO_ANSWER).of_job(job);
+        halt.latched = self.engine.try_latched(machine);
+        halt
     }
 
     fn operation(

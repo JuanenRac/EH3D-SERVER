@@ -68,19 +68,30 @@ fn scan(dir: &DiskPath, budget: Duration) -> std::io::Result<(FolderList, bool)>
     });
     let started = Instant::now();
     let mut left = false;
-    let mut projects = Vec::new();
-    for (path, stamp) in files {
+    // a row with an error is not final (another program may hold the file, or a permission may change without the date changing): it is read again, after the files that
+    // were never read so that a failing one never keeps the others waiting, and given as it was when the time is over
+    let mut rows: Vec<Option<ProjectEntry>> = vec![None; files.len()];
+    let mut to_read = Vec::new();
+    let mut to_retry = Vec::new();
+    for (n, (path, stamp)) in files.iter().enumerate() {
         let known = ROWS
             .locked()
-            .get(&path)
-            .filter(|(s, _)| *s == stamp)
+            .get(path)
+            .filter(|(s, _)| s == stamp)
             .map(|(_, row)| row.clone());
-        if let Some(row) = known {
-            projects.push(row);
-            continue;
+        match known {
+            Some(row) if row.error.is_none() => rows[n] = Some(row),
+            Some(row) => {
+                rows[n] = Some(row);
+                to_retry.push(n);
+            }
+            None => to_read.push(n),
         }
+    }
+    for n in to_read.into_iter().chain(to_retry) {
+        let (path, stamp) = files[n].clone();
         if started.elapsed() >= budget {
-            left = true;
+            left |= rows[n].is_none();
             continue;
         }
         let mut row = projectlist::project_entry(&path);
@@ -96,8 +107,9 @@ fn scan(dir: &DiskPath, budget: Duration) -> std::io::Result<(FolderList, bool)>
             error.message = UNREADABLE.into();
         }
         ROWS.locked().insert(path, (stamp, row.clone()));
-        projects.push(row);
+        rows[n] = Some(row);
     }
+    let projects = rows.into_iter().flatten().collect();
     truncated |= left;
     Ok((
         FolderList {
@@ -249,6 +261,35 @@ mod tests {
         // changed: it has to be read again
         std::fs::write(dir.join("a.eh3d"), b"still not a project, and longer").unwrap();
         assert!(scan(&dir, Duration::ZERO).unwrap().1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_row_with_an_error_is_read_again_and_given_as_it_was_when_there_is_no_time() {
+        let dir = std::env::temp_dir().join(format!("eh3d-folder-retry-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.eh3d");
+        std::fs::write(&path, b"not a project").unwrap();
+        let (first, _) = scan(&dir, Duration::from_secs(60)).unwrap();
+        assert!(first.projects[0].error.is_some());
+        let stamp = ROWS.locked()[&path].0;
+        // no time to try again: the row is still in the list and the list is not cut
+        let (again, left) = scan(&dir, Duration::ZERO).unwrap();
+        assert!(!left && !again.truncated);
+        assert_eq!(again.projects, first.projects);
+        // a mark left in the kept row is gone once the file is read again, with the same size and date
+        ROWS.locked()
+            .get_mut(&path)
+            .unwrap()
+            .1
+            .error
+            .as_mut()
+            .unwrap()
+            .code = "KEPT".into();
+        let (read, _) = scan(&dir, Duration::from_secs(60)).unwrap();
+        assert_ne!(read.projects[0].error.as_ref().unwrap().code, "KEPT");
+        assert_eq!(ROWS.locked()[&path].0, stamp);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

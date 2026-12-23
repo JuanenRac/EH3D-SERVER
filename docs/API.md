@@ -144,8 +144,10 @@ The point is the one the lines before `skip` give: a line is refused (`422 bad_r
 | `laser` | its emergency stop (latches when its stop ends a job) | it is simulated; with a controller the answer is `asked` or `not_reached` |
 | `printer3d` | its emergency stop (latches) | the simulator, or Moonraker saying it is in emergency; the other links give `asked` |
 | `pnp`, `demo` | the stop of the active job | it is a simulator |
-| `bambu` | the stop order, when its switches allow it | never: `asked`, or `refused` |
+| `bambu` | the stop order and then nozzle and bed at 0, each when its switches allow it | never: `asked`, `not_reached` or `refused` |
 | watched printers, pick-and-place nodes | nothing: the server only reads them | never: `refused` |
+
+A machine that does not answer in time is `no_answer` with what was being asked of it (`asked`, its `job` and, when it can be read without waiting, `latched`; `null` when it cannot): the stop may still be on its way. The detail names no address; the audit keeps the reason of a controller and which machine ended how.
 
 `pcb`, `gerber`, `cam`, `vision` and `cad` move nothing and are not in the list. The answer:
 
@@ -390,7 +392,7 @@ A scope the token lacks answers `403 forbidden_scope`; a role that is too low st
 
 **The generic work of the machines** (plugins, a queue of jobs with history for any kind of machine, the stream of events and the notifications) is under `/api/v1/work`, `/api/v1/plugins`, `/api/v1/events/stream` and `/api/v1/notifications`; see `docs/MACHINE_PLUGINS.md`. The websocket below is not changed.
 
-**Who may set a machine going.** Starting, confirming, resuming and authorizing a job of a machine that moves (CNC, laser, Bungard), jogging and test-firing are refused to a phone (`403 phone_start_refused`). With `auth_start_needs_station` on (the default) a login counts as a phone unless it was made at a station an administrator registered (`POST /api/v1/auth/stations`, `docs/AUTH.md`): the `app` a client writes in its login is not believed. With the switch on, a token of a program does it only when it was given the scope of the action by name (`403 forbidden_scope` otherwise). A phone jogs or test-fires only while the person holds a button (`POST /api/v1/work/machines/{id}/hold`, `403 hold_required`; `docs/MACHINE_PLUGINS.md`). Stopping is open to every login. Without HTTPS the server answers only this computer and private addresses (`403 https_required`, `plain_http_private_only`).
+**Who may set a machine going.** Starting, confirming, resuming and authorizing a job of a machine that moves (CNC, laser, Bungard), jogging and test-firing are refused to a phone (`403 phone_start_refused`). With `auth_start_needs_station` on (the default) a login counts as a phone unless it was made at a station an administrator registered (`POST /api/v1/auth/stations`, `docs/AUTH.md`): the `app` a client writes in its login is not believed. With the switch on, a token of a program does it only when it was given the scope of the action by name (`403 forbidden_scope` otherwise); that covers every route of a machine that asks for `jobs:start`: jog, test fire, laser adjust, the temperatures of a 3D printer and the light, fan and temperature orders of a Bambu Lab printer. A phone jogs or test-fires only while the person holds a button (`POST /api/v1/work/machines/{id}/hold`, `403 hold_required`; `docs/MACHINE_PLUGINS.md`). Stopping is open to every login. Without HTTPS the server answers only this computer and private addresses (`403 https_required`, `plain_http_private_only`).
 
 **A program file from a phone (CNC and laser):** `POST /api/v1/work/machines/{id}/phone-file`, off by default, always held (`docs/MACHINE_PLUGINS.md`). Its codes are `409 phone_file_off`, `422 phone_file_refused` and `403 phone_start_refused`.
 

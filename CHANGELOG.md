@@ -4,6 +4,17 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- With `auth_start_needs_station` on, a token of a program without `jobs:start` in its own list no longer jogs, test-fires, adjusts a laser or sets a heater or a fan: the routes of a machine that ask for `jobs:start` need the scope by name, as starting a job does.
+- The stop of every machine also tells a Bambu Lab printer to switch the nozzle and the bed off, when the temperature orders are allowed, even if the stop of the print is off.
+- A machine that does not answer the stop of every machine in time says what was being asked of it, its job and whether it is latched, not that nothing was sent; the answer no longer carries the address of a controller or a printer, and the audit says how each machine ended.
+- The list of project files reads again a file it could not read, instead of keeping its error until the file changes.
+- A heating order to a Bambu Lab printer that fails no longer puts off the switching off of the earlier one.
+- The table of routes and the OpenAPI document say that the emergency stop of a machine is open to any login or token, as it is.
+- The Linux packages are built on Ubuntu 22.04, so they start on systems with glibc 2.35 or newer (the earlier builds needed 2.39); the build checks it.
+- `docs/DEPLOY.md` creates the folder of the updates before the service starts, names the five repositories that sit side by side and says that the release packages have serial port support.
+
 ## [0.3.8] - One request that stops every machine
 
 - **One request stops every machine (safety; tested against simulators only, nothing was tried on a machine):** `POST /api/v1/stop-all` asks every machine that can move or heat to stop (drill and route, CNC, laser, 3D printers, pick and place, Bambu when its switches allow it), each on its own, and says for each what was asked and how it ended. A machine is told as stopped only with something read back; what the server only reads is listed as refused. It is a stop by software, not a hardware emergency stop. **Clients:** a new route; the "stop all" button should use it.

@@ -2319,7 +2319,23 @@ async fn stop_all_machines(State(s): State<Shared>, Authed(who, _): Authed) -> A
             .await
             .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", ""))?;
     let counts = report["counts"].to_string();
-    note(&s, "stop_all", &who, &[("counts", &counts)]);
+    // which machines were asked and which were left latched, so that the record tells them apart
+    let machines: Vec<String> = report["machines"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|m| {
+            let latched = if m["latched"] == true { ":latched" } else { "" };
+            let word = |key: &str| m[key].as_str().unwrap_or("").to_string();
+            format!("{}={}{latched}", word("id"), word("outcome"))
+        })
+        .collect();
+    note(
+        &s,
+        "stop_all",
+        &who,
+        &[("counts", &counts), ("machines", &machines.join(" "))],
+    );
     for m in report["machines"].as_array().into_iter().flatten() {
         s.publish(json!({ "type": "machine", "id": m["id"] }));
     }
