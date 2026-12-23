@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.3.9] - Stricter program tokens and stop-all also cools the heaters (simulators only)
+
 ### Fixed
 
 - With `auth_start_needs_station` on, a token of a program without `jobs:start` in its own list no longer jogs, test-fires, adjusts a laser or sets a heater or a fan: the routes of a machine that ask for `jobs:start` need the scope by name, as starting a job does.
