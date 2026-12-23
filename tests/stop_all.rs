@@ -215,3 +215,64 @@ async fn with_no_machine_the_answer_is_an_empty_list() {
     assert_eq!(report["machines"], json!([]));
     assert_eq!(report["needs_attention"], false);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_that_does_not_answer_in_time_is_told_with_what_was_asked_of_it() {
+    let s = common::server("stop-all-slow");
+    let boss = admin(&s).await;
+    // a printer that takes the connection and never says a word
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    make_machine(
+        &s,
+        &boss,
+        "slow",
+        "printer3d",
+        json!({"connection": {"kind": "moonraker", "url": format!("http://{}", silent.local_addr().unwrap())}}),
+    )
+    .await;
+    let who = eh3d_server::auth::Identity {
+        name: "juan".into(),
+        role: eh3d_server::auth::Role::Admin,
+        is_token: false,
+        token_id: None,
+        scopes: None,
+        template: None,
+        uid: None,
+        expires: None,
+    };
+    let state = s.state.clone();
+    let report = tokio::task::spawn_blocking(move || {
+        eh3d_server::stop_all::stop_within(&state, &who, std::time::Duration::from_millis(300))
+    })
+    .await
+    .unwrap();
+    let m = of(&report, "slow");
+    assert_eq!(
+        (m["outcome"].as_str(), m["asked"].as_str()),
+        (Some("no_answer"), Some("emergency_stop")),
+        "{report}"
+    );
+    // latched before the printer is talked to
+    assert_eq!(m["latched"], true, "{report}");
+    drop(silent);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_report_names_no_address_and_the_audit_says_which_machines() {
+    let s = common::server_with("stop-all-record", |c| c.audit_file = true);
+    let boss = admin(&s).await;
+    make_machine(
+        &s,
+        &boss,
+        "lost",
+        "laser",
+        json!({"grbl_link": "tcp", "grbl_address": nobody(), "grbl_timeout_ms": 200}),
+    )
+    .await;
+    make_machine(&s, &boss, "c1", "cnc", json!({})).await;
+    let report = stop_all(&s, &boss).await;
+    assert!(!report.to_string().contains("127.0.0.1"), "{report}");
+    let audit = std::fs::read_to_string(s.dir.join("audit.jsonl")).unwrap();
+    assert!(audit.contains("c1=stopped:latched"), "{audit}");
+    assert!(audit.contains("lost=not_reached"), "{audit}");
+}

@@ -176,15 +176,22 @@ fn entry(id: &str, name: &str, kind: &str, halt: &Halt) -> Value {
 /// Stops every machine of every plugin, each on its own thread, and tells what became of each.
 pub fn stop_everything(st: &Arc<AppState>, who: &Identity) -> Value {
     let limit = Duration::from_secs(st.cfg.grbl_stop_wait_s) + ANSWER_MARGIN;
+    stop_within(st, who, limit)
+}
+
+/// [`stop_everything`] with the time the machines have to answer.
+pub fn stop_within(st: &Arc<AppState>, who: &Identity, limit: Duration) -> Value {
     let (told, heard) = mpsc::channel::<(usize, Halt)>();
-    let mut targets: Vec<(String, String, &'static str)> = Vec::new();
+    let mut targets = Vec::new();
     for plugin in st.plugins.all() {
         if !plugin.moves() {
             continue;
         }
         for m in plugin.machines(st) {
             let n = targets.len();
-            targets.push((m.id.clone(), m.name, plugin.kind()));
+            // the job is read before the stop: it may be ended by the time an answer is given up
+            let job = active_job(st, &m.id);
+            targets.push((m.id.clone(), m.name, plugin.clone(), job));
             let (st, plugin, who, told) = (st.clone(), plugin.clone(), who.clone(), told.clone());
             let id = m.id;
             let spawned = std::thread::Builder::new()
@@ -217,12 +224,17 @@ pub fn stop_everything(st: &Arc<AppState>, who: &Identity) -> Value {
     let mut machines: Vec<Value> = targets
         .iter()
         .enumerate()
-        .map(|(n, (id, name, kind))| {
+        .map(|(n, (id, name, plugin, job))| {
             let halt = done.remove(&n).unwrap_or_else(|| {
-                Halt::new(asked::NONE, outcome::NO_ANSWER)
-                    .saying("no answer in time: look at the machine")
+                let halt = plugin.unanswered(st, id, job.clone());
+                let said = if halt.asked == asked::NONE {
+                    "no answer in time: look at the machine"
+                } else {
+                    "no answer in time: the stop was asked and may still be on its way; look at the machine"
+                };
+                halt.saying(said)
             });
-            entry(id, name, kind, &halt)
+            entry(id, name, plugin.kind(), &halt)
         })
         .collect();
     let now_is = Instant::now();

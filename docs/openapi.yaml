@@ -11153,12 +11153,9 @@ paths:
       tags:
         - work
       summary: Stop a CNC machine or a 3D printer at once and latch it
-      description: "The job that runs ends at once, the spindle or the heaters go off and the machine is latched (`machine_alarm`, `printer_latched`) until an administrator releases it. It needs no body and does not wait for the queue. Role operator or higher. Scope `jobs:cancel` if the token is limited by scopes."
-      x-role: operator
-      x-scope: "jobs:cancel"
+      description: "The job that runs ends at once, the spindle or the heaters go off and the machine is latched (`machine_alarm`, `printer_latched`) until an administrator releases it. It needs no body and does not wait for the queue. Any login or token."
+      x-role: any
       x-error-codes:
-        - forbidden
-        - forbidden_scope
         - not_supported
         - printer_disconnected
         - unauthorized
@@ -11185,15 +11182,6 @@ paths:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
                 error: unauthorized
-                detail: ""
-        "403":
-          description: "Refused with `forbidden`, `forbidden_scope`."
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/ErrorBody"
-              example:
-                error: forbidden
                 detail: ""
         "404":
           description: "Refused with `unknown_machine`."

@@ -457,6 +457,10 @@ async fn machine_op(
     if route != "emergency-stop" {
         crate::api::need(who, role_of(spec.role))?;
         crate::api::need_scope(who, spec.scope)?;
+        // jog, test fire, heaters, fan and the like set a machine going as a job does: a program token needs the scope by name
+        if s.cfg.auth_start_needs_station && spec.scope == "jobs:start" {
+            crate::api::need_explicit_scope(who, spec.scope)?;
+        }
     }
     let body: Value = if raw.iter().all(u8::is_ascii_whitespace) {
         Value::Null

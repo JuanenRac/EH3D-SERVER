@@ -986,7 +986,7 @@ op("POST", "/work/machines/{id}/hold/{hold}/beat", "work", "any", "Keep a hold-t
    desc="The hold lives `phone_deadman_ms` longer. Only the login that took it beats it.")
 op("DELETE", "/work/machines/{id}/hold/{hold}", "work", "any", "Let a hold-to-run go", ok=(200, "MachineOperation", "application/json"), errors=["hold_required"],
    desc="The finger left the button: the hold ends and, when a move it allowed may still be going, the machine is stopped (`stopped`).")
-op("POST", "/work/machines/{id}/emergency-stop", "work", "operator", "Stop a CNC machine or a 3D printer at once and latch it", scope="jobs:cancel", errors=MACHINE_ERR + ["not_supported", "printer_disconnected"], **MOP,
+op("POST", "/work/machines/{id}/emergency-stop", "work", "any", "Stop a CNC machine or a 3D printer at once and latch it", errors=MACHINE_ERR + ["not_supported", "printer_disconnected"], **MOP,
    desc="The job that runs ends at once, the spindle or the heaters go off and the machine is latched (`machine_alarm`, `printer_latched`) until an administrator releases it. It needs no body and does not wait for the queue.")
 op("POST", "/work/machines/{id}/release", "work", "admin", "Release the latch of an emergency stop of a CNC machine or a 3D printer", scope="machines:manage", errors=MACHINE_ERR + ["not_supported"], **MOP,
    desc="Only an administrator. A 3D printer is told to start again from the emergency stop; if it cannot be reached it is released all the same and the answer says it was not reset.")

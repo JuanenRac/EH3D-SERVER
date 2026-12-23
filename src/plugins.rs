@@ -339,6 +339,17 @@ pub trait MachinePlugin: Send + Sync {
             self.status(st, machine, native)
         })
     }
+
+    /// What is told of this machine when `halt` did not answer in time: what was being asked, the job that was active on it before the stop and, where it can be
+    /// read without waiting, whether it is latched. It must never block: the thread that stops the machine may still hold its locks.
+    fn unanswered(&self, _st: &Arc<AppState>, _machine: &str, job: Option<String>) -> Halt {
+        let sent = if job.is_some() {
+            crate::stop_all::asked::STOP_JOB
+        } else {
+            crate::stop_all::asked::NONE
+        };
+        Halt::new(sent, crate::stop_all::outcome::NO_ANSWER).of_job(job)
+    }
 }
 
 /// The settings of a machine that was made through `/api/v1/work/machines` for the plugin `kind`.

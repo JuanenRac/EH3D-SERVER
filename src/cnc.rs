@@ -1023,6 +1023,16 @@ impl CncEngine {
         self.book.busy(machine)
     }
 
+    /// [`Self::latched`] without waiting: `None` when another thread holds the lock.
+    pub fn try_latched(&self, machine: &str) -> Option<bool> {
+        let held = match self.now.try_lock() {
+            Ok(held) => held,
+            Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return None,
+        };
+        Some(held.get(machine).is_some_and(|m| m.latched))
+    }
+
     pub fn latched(&self, machine: &str) -> bool {
         self.now.locked().get(machine).is_some_and(|m| m.latched)
     }
