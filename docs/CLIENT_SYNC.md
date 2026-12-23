@@ -187,6 +187,10 @@ Seven keys are new in the contract: the switches `bambu_write_enabled`, `bambu_w
 
 `capabilities.writes` of the plugin is now `limited` (with `writes_default: off`) and `read_only` is `false`; `writes` and `read_only` of a machine say what is open at that moment. This replaces what the section on the reading of Bambu printers says about controls.
 
+## Heaters and fans need a station
+
+With `auth_start_needs_station` on, a login made at no registered station (every phone) gets `403 phone_start_refused` when it switches a heater or a fan on (`PUT /work/machines/{id}/temperatures`, the Bambu Lab `temperature` and `fan` orders with a number above 0) and when it authorizes, starts or resumes a job of a 3D printer. A job it prepares for a printer comes back with `held: true`. A client keeps offering the switching off (0), the cancel and the stops, and shows the words of the code for the rest. No code is new.
+
 ## The voice of the notices of a printer
 
 Four keys are new in the contract (the switch `voice_engine`, `write.via = "policy"`, off by default and looser when on, and `voice_program`, `voice_args` and `voice_timeout_s`, `write.via = "file"`, all in the group `printer_status`: a client shows them and says where they are set) and two codes in `docs/error-codes.json` (`voice_off`, `voice_failed`; each needs its sentence in the eight languages). `GET /printers/{id}/access` carries `voice.offered`; a client that wants the server's voice asks `GET /printers/{id}/access/voice?lang=` only while it is true, plays the `audio/wav` it gets (`204` means nothing to say) and falls back on the sound and the text when it gets `409` or `502`. A client never turns the switch on without the confirmation of a looser value and never sets the program, its arguments or its time limit.

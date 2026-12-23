@@ -427,6 +427,17 @@ fn role_of(name: &str) -> Role {
 /// The operations that move a machine or fire its beam outside a job: from a phone they need a live hold-to-run (`POST .../hold`).
 const HELD_OPS: [&str; 2] = ["jog", "laser/test-fire"];
 
+/// Whether `route` orders a heater or a fan, and if so whether the order leaves it on. Only an order that says zero switches off: any other, also one that does not
+/// read well, is taken to heat.
+fn heater_order(method: &str, route: &str, body: &Value) -> Option<bool> {
+    let key = match route {
+        "temperatures" | "bambu/temperature" => "target_c",
+        "bambu/fan" => "percent",
+        _ => return None,
+    };
+    (method != "GET").then(|| body.get(key).and_then(Value::as_f64) != Some(0.0))
+}
+
 /// Does one of the routes a plugin adds under `/work/machines/{id}/`: the machine has to be of a plugin that has the route, and the caller has the role and the scope that
 /// the plugin names for it. The body is JSON, or nothing (an emergency stop must not need a body). An emergency stop is open to any valid login or token (a stop
 /// only makes the machine safer). A jog or a test fire from a phone names a live hold-to-run of its login in `hold`.
@@ -457,10 +468,6 @@ async fn machine_op(
     if route != "emergency-stop" {
         crate::api::need(who, role_of(spec.role))?;
         crate::api::need_scope(who, spec.scope)?;
-        // jog, test fire, heaters, fan and the like set a machine going as a job does: a program token needs the scope by name
-        if s.cfg.auth_start_needs_station && spec.scope == "jobs:start" {
-            crate::api::need_explicit_scope(who, spec.scope)?;
-        }
     }
     let body: Value = if raw.iter().all(u8::is_ascii_whitespace) {
         Value::Null
@@ -479,6 +486,21 @@ async fn machine_op(
     } else {
         body
     };
+    // jog, test fire, heaters, fan and the like set a machine going as a job does: a program token needs the scope by name. Switching a heater or a fan off does not
+    if route != "emergency-stop" && s.cfg.auth_start_needs_station {
+        let heat = heater_order(method, route, &body);
+        if spec.scope == "jobs:start" && heat != Some(false) {
+            crate::api::need_explicit_scope(who, spec.scope)?;
+        }
+        // a heater stays on after the order, so no button held on a phone covers it: it is switched on only where a job is started
+        if heat == Some(true) && from_a_phone(s, who, token) {
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "phone_start_refused",
+                "a phone switches no heater or fan on: a person does it at Studio or at a panel (a login made at a registered station); switching off and stopping stay open",
+            ));
+        }
+    }
     // a phone moves the machine or fires the beam only while its button is held, and only with a hold it asked for apart
     let hold = if HELD_OPS.contains(&route) && from_a_phone(s, who, token) {
         let named = body
@@ -880,8 +902,9 @@ async fn create_job(
     // a Bungard job asked by a phone waits, held and marked, for a person at Studio or at a panel
     let from_phone = phone_bungard(&s, &who, &token, &b.machine).await?;
     let state = s.clone();
+    let b_machine = b.machine.clone();
     let (machine, name, request, by) = (b.machine, b.name, b.request, who.clone());
-    let hold = b.hold || from_phone;
+    let hold = b.hold || from_phone || heats_on_its_own(&s, &who, &token, &b_machine).await?;
     let created = {
         let app = app.clone();
         run(move || {
@@ -954,7 +977,29 @@ async fn phone_bungard(
     .await
 }
 
-/// A job of a machine that moves (Bungard, CNC, laser) is not authorized, started or resumed from a phone, nor, with `auth_start_needs_station` on, by a program
+/// Whether a job asked for `machine` must be held so that the queue does not heat a printer by itself: with `auth_start_needs_station` on, a job of a 3D printer
+/// asked by a phone, or by a program token that does not name `jobs:start`, waits for someone who may start it.
+async fn heats_on_its_own(
+    s: &Shared,
+    who: &Identity,
+    token: &str,
+    machine: &str,
+) -> Result<bool, ApiError> {
+    if !s.cfg.auth_start_needs_station
+        || (!from_a_phone(s, who, token) && crate::phone_files::explicit_scope(who, "jobs:start"))
+    {
+        return Ok(false);
+    }
+    let (state, wanted) = (s.clone(), machine.to_string());
+    run(move || {
+        Ok(state
+            .work_find(&wanted)
+            .is_some_and(|p| p.kind() == "printer3d"))
+    })
+    .await
+}
+
+/// A job of a machine that moves (Bungard, CNC, laser; with `auth_start_needs_station` on, also a 3D printer, whose jobs heat it) is not authorized, started or resumed from a phone, nor, with `auth_start_needs_station` on, by a program
 /// token whose own list does not name the scope; a job that came from a phone is authorized, started or resumed only by a person at Studio or at a panel (`START_APPS`, at a registered station when
 /// `auth_start_needs_station` is on).
 fn refuse_phone_release(
@@ -970,9 +1015,11 @@ fn refuse_phone_release(
         .locked()
         .get(id)
         .map_or((false, String::new()), |j| (j.from_phone, j.plugin.clone()));
-    let moves = plugin == "bungard" || Kind::of(&plugin).is_some();
     let client = Client::of(&s.auth.locked(), who, token);
     let needs_station = s.cfg.auth_start_needs_station;
+    let moves = plugin == "bungard"
+        || Kind::of(&plugin).is_some()
+        || (needs_station && plugin == "printer3d");
     // no phone sets a machine that moves going, whoever prepared the job
     if moves {
         if client.is_phone(needs_station) {
@@ -1125,6 +1172,10 @@ async fn create_farm_jobs(
     }
     let (state, by) = (s.clone(), who.clone());
     let (request, name, only) = (b.request, b.name, b.machines);
+    // the farm places jobs on 3D printers only
+    let held = s.cfg.auth_start_needs_station
+        && (from_a_phone(&s, &who, &token)
+            || !crate::phone_files::explicit_scope(&who, "jobs:start"));
     let (placed, tried, free_count) = run(move || {
         let mut free = free_printers(&state, only.as_deref())?.into_iter();
         let free_count = free.len();
@@ -1134,7 +1185,7 @@ async fn create_farm_jobs(
                 let Some(machine) = free.next() else {
                     break 'copies;
                 };
-                match state.work_create(&by, &machine, name.as_deref(), &app, &request) {
+                match state.work_create_with(&by, &machine, name.as_deref(), &app, &request, held) {
                     Ok(job) => {
                         placed.push(job_view(&state, &job, true));
                         break;
