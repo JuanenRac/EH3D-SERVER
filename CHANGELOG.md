@@ -14,6 +14,7 @@ All notable changes to this project are documented here.
 - The table of routes and the OpenAPI document say that the emergency stop of a machine is open to any login or token, as it is.
 - The Linux packages are built on Ubuntu 22.04, so they start on systems with glibc 2.35 or newer (the earlier builds needed 2.39); the build checks it.
 - `docs/DEPLOY.md` creates the folder of the updates before the service starts, names the five repositories that sit side by side and says that the release packages have serial port support.
+- The README gives the number of tests as it is now.
 
 ## [0.3.8] - One request that stops every machine
 
