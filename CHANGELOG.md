@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.3.8] - One request that stops every machine
+
 - **One request stops every machine (safety; tested against simulators only, nothing was tried on a machine):** `POST /api/v1/stop-all` asks every machine that can move or heat to stop (drill and route, CNC, laser, 3D printers, pick and place, Bambu when its switches allow it), each on its own, and says for each what was asked and how it ended. A machine is told as stopped only with something read back; what the server only reads is listed as refused. It is a stop by software, not a hardware emergency stop. **Clients:** a new route; the "stop all" button should use it.
 
 ## [0.3.7] - Safer printer commands and stops, project limits and clearer reports
