@@ -64,3 +64,22 @@ jobs:
           python -I tools/check_openapi.py
       - name: Contract of the settings against the code
         run: python -I tools/gen_settings_contract.py --check
+
+  node-contract:
+    name: The server finds what it asks the node for
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: EH3D-SERVER
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Bring the other side and the check of the suite
+        run: |
+          git clone --quiet --depth 1 https://github.com/JuanenRac/EH3D-NODE-BUNGARD-AUX.git
+          git clone --quiet --depth 1 https://github.com/JuanenRac/EH3D-DOCS.git
+      - name: The routes, query words and fields that the server asks for are in the firmware of the head node
+        run: python3 -I EH3D-DOCS/tools/suite_contract.py --workspace . --only nodes

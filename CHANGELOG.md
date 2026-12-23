@@ -6,6 +6,7 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- **A contract test between EH3D-SERVER and the node of the drill head runs in the CI:** every route the server asks the node for, the words of its queries and the fields it reads of the answer have to be in the firmware (`suite_contract.py --only nodes` of EH3D-DOCS; it reads both sources, nothing is run against a board).
 - `POST`, `GET` and `DELETE /api/v1/auth/motion-unlock`: a login of Studio types its password again before it takes a hold-to-run, jogs or test-fires, and the unlock ends after `motion_unlock_s` seconds without use (300 by default, 30 to 1800; `403 motion_locked`, `403 wrong_password`). The password is checked by the server, with the slowdown of the wrong ones. Phones, panels and program tokens are not asked. Tried on the simulators only.
 
 ### Changed
