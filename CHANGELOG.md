@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.3.7] - Safer printer commands and stops, project limits and clearer reports
+
 - **Two tests no longer fail on a loaded runner (tests only):** the tests of the list of project files take turns, as the server reads the folder for two requests at most in one process, and the tests of the voice give only the program that is meant to be too slow a short time limit.
 
 - **An emergency stop or a fault that comes while a job is starting ends that job (safety; tested with a model of a printer, nothing was tried on a printer):** the job stayed queued, so it could start by itself after the release, or it was marked as running on a latched machine.
