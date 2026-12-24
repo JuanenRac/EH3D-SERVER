@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.4.4] - Printer stop and limit gaps closed (safety)
+
 ### Fixed
 
 - **Gaps left around the stop and the limits of a 3D printer (safety; tested with models of a printer, nothing was tried on a printer):** an emergency stop that came while a print was being resumed left the job as running and the printer resumed; the preheat, the program or the rest of a manual list were still sent after the stop; a target with no answer was not switched off again; a start that failed said the heaters were off when the order had been lost; `M220` and `M221` passed their limit with `S` written twice, apart or in parentheses; and a move with `M117` after it was not judged whole. A program with such a line is refused now (`bad_gcode`).
