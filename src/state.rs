@@ -65,6 +65,8 @@ pub struct AppState {
     settings_writing: Mutex<()>,
     /// When the server started (for the uptime the health check tells to those who are logged in).
     pub started: std::time::Instant,
+    /// Whether a backup or a restore is in progress (one at a time).
+    pub backup_busy: Arc<std::sync::atomic::AtomicBool>,
     pub auth: Mutex<Auth>,
     pub machines: Mutex<Machines>,
     /// The limits of the deleted machines. Taken after the book of the machines, never before it.
@@ -241,6 +243,8 @@ pub fn apply_policy(auth: &mut Auth, hot: &crate::policy::Hot) {
 impl AppState {
     pub fn open(cfg: ServerConfig) -> io::Result<Arc<AppState>> {
         std::fs::create_dir_all(&cfg.data_dir)?;
+        // a restore that waits is put in place before anything of the data folder is read
+        let restored = crate::backup::apply_pending(&cfg.data_dir)?;
         let mut auth = Auth::open(&cfg.data_dir, cfg.session_hours)?;
         let policy = crate::policy::Policy::open(&cfg, &cfg.data_dir)?;
         apply_policy(&mut auth, &policy.get());
@@ -268,6 +272,12 @@ impl AppState {
         let push_devices = crate::push::Devices::open(&cfg.data_dir);
         let feed = crate::feed::Feed::new(cfg.events_queue, cfg.events_clients_max);
         let audit = crate::audit::Audit::new(&cfg.data_dir, cfg.audit_file, cfg.log_max_kb);
+        if let Some(meta) = restored {
+            audit.event(
+                "restore_applied",
+                &[("version", meta.server_version.as_str())],
+            );
+        }
         let job_log = crate::audit::LogFile::new(
             cfg.data_dir.join("eh3d-jobs.log"),
             cfg.job_log,
@@ -288,6 +298,7 @@ impl AppState {
             settings_file: Default::default(),
             settings_writing: Default::default(),
             started: std::time::Instant::now(),
+            backup_busy: Default::default(),
             auth: Mutex::new(auth),
             machines: Mutex::new(machines),
             limit_memory: Mutex::new(limit_memory),

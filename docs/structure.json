@@ -381,6 +381,20 @@
           },
           "name": "apps.rs  api_auth.rs",
           "tree_name": "apps.rs api_auth.rs"
+        },
+        {
+          "desc": {
+            "en": "the health of the system, the support bundle and the encrypted backup",
+            "es": "la salud del sistema, el paquete de soporte y la copia cifrada",
+            "de": "Systemzustand, Supportpaket und verschlüsselte Sicherung",
+            "fr": "l'état du système, le paquet d'assistance et la sauvegarde chiffrée",
+            "it": "lo stato del sistema, il pacchetto di supporto e la copia cifrata",
+            "ja": "システムの状態、サポートバンドル、暗号化バックアップ",
+            "zh": "系统健康状态、支持包和加密备份",
+            "pt": "o estado do sistema, o pacote de suporte e a cópia cifrada"
+          },
+          "name": "backup.rs  health.rs",
+          "tree_name": "backup.rs health.rs api_system.rs"
         }
       ],
       "sub": {

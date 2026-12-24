@@ -32,6 +32,18 @@ update_allow_unsigned = false
 update_allow_upload = false
 # The most megabytes of the package of an uploaded release (1 to 256).
 update_upload_max_mb = 64
+# Whether an administrator may make an encrypted backup of the data folder from a client (POST /api/v1/system/backup) and restore one. Off by default: a backup
+# carries every account and every key of the server, sealed with the password of whoever makes it (at least 12 characters, kept nowhere). A restore is verified
+# whole and put in place at the next start of the server; what it replaces is kept in a folder restore-previous-<time> of the data folder.
+backup_enabled = false
+# The most megabytes of a backup uploaded to be restored (1 to 102400).
+backup_restore_max_mb = 4096
+# The health of the system (GET /api/v1/system/health) warns when the disk of the data folder is this full, in per cent (50 to 99).
+health_disk_warn_pct = 90
+# The health of the system warns from this temperature of the computer, in degrees Celsius (40 to 110).
+health_temp_warn_c = 80
+# How many of the last events of the audit the support bundle lists (0 to 5000; only the moment, the event and, of a refusal, the method and the status).
+support_bundle_log_lines = 200
 # Whether the server offers the Android app to the phones that are signed in. Off by default. A switch of the security page of Studio. The app is installed on the server
 # from an upload (update_allow_upload; always signed); a phone asks when it is opened, tells its user and installs only when the user accepts.
 app_update_offer = false

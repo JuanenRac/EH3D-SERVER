@@ -78,6 +78,10 @@
       "description": "Slicing a mesh into G-code inside the limits of a printer profile (off until the switch slice_enabled is on)."
     },
     {
+      "name": "maintenance",
+      "description": "The health of the computer, the support bundle and the encrypted backup of the data folder (administrators)."
+    },
+    {
       "name": "work",
       "description": "Plugins and their machines, the generic queue of jobs with its history, the stream of events and the notifications."
     }
@@ -674,6 +678,669 @@
                 },
                 "example": {
                   "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/system/health": {
+      "get": {
+        "operationId": "get_system_health",
+        "tags": [
+          "maintenance"
+        ],
+        "summary": "The health of the computer of the server",
+        "description": "Processor, memory, disk of the data folder and temperature, with the thresholds of `server.cfg` that are passed. Role admin. Scope `admin:policy` if the token is limited by scopes.",
+        "x-role": "admin",
+        "x-scope": "admin:policy",
+        "x-error-codes": [
+          "forbidden",
+          "forbidden_scope",
+          "unauthorized"
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemHealth"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/system/support-bundle": {
+      "get": {
+        "operationId": "get_system_support_bundle",
+        "tags": [
+          "maintenance"
+        ],
+        "summary": "Download the support bundle",
+        "description": "A JSON file to find a fault with. It is built from a list of what may go in: it carries no name, address, path, password, token or key. Role admin. Scope `admin:policy` if the token is limited by scopes.",
+        "x-role": "admin",
+        "x-scope": "admin:policy",
+        "x-error-codes": [
+          "forbidden",
+          "forbidden_scope",
+          "unauthorized"
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupportBundle"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/system/backup": {
+      "post": {
+        "operationId": "post_system_backup",
+        "tags": [
+          "maintenance"
+        ],
+        "summary": "Make an encrypted backup of the data folder",
+        "description": "A person only (never a token of a program), with `backup_enabled` on and no job running. The password is kept nowhere: without it the file cannot be opened. Role admin. Scope `admin:policy` if the token is limited by scopes.",
+        "x-role": "admin",
+        "x-scope": "admin:policy",
+        "x-error-codes": [
+          "backup_busy",
+          "backup_off",
+          "bad_backup_password",
+          "bad_request",
+          "confirm_required",
+          "forbidden",
+          "forbidden_scope",
+          "machines_busy",
+          "storage",
+          "unauthorized"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The backup, sealed with the password (Argon2id and XChaCha20-Poly1305).",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused with `bad_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `backup_busy`, `backup_off`, `confirm_required`, `machines_busy`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "backup_busy",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused with `bad_backup_password`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_backup_password",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused with `storage`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "storage",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/system/restore": {
+      "get": {
+        "operationId": "get_system_restore",
+        "tags": [
+          "maintenance"
+        ],
+        "summary": "See the restore that waits",
+        "description": "Role admin. Scope `admin:policy` if the token is limited by scopes.",
+        "x-role": "admin",
+        "x-scope": "admin:policy",
+        "x-error-codes": [
+          "forbidden",
+          "forbidden_scope",
+          "unauthorized"
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoreState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_system_restore",
+        "tags": [
+          "maintenance"
+        ],
+        "summary": "Verify the uploaded backup and put it in place at the next start",
+        "description": "The whole file is opened and verified first; a wrong password or a damaged file changes nothing. The server has to be restarted: it then moves what it replaces to `restore-previous-<time>` in the data folder. What is changed between this call and the restart is in that folder, not in the restored data. Role admin. Scope `admin:policy` if the token is limited by scopes.",
+        "x-role": "admin",
+        "x-scope": "admin:policy",
+        "x-error-codes": [
+          "backup_busy",
+          "backup_off",
+          "bad_backup",
+          "bad_request",
+          "confirm_required",
+          "forbidden",
+          "forbidden_scope",
+          "machines_busy",
+          "no_backup_upload",
+          "storage",
+          "unauthorized"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoreStaged"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused with `bad_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused with `no_backup_upload`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "no_backup_upload",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `backup_busy`, `backup_off`, `confirm_required`, `machines_busy`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "backup_busy",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused with `bad_backup`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_backup",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused with `storage`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "storage",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_system_restore",
+        "tags": [
+          "maintenance"
+        ],
+        "summary": "Throw away the uploaded backup and the restore that waits",
+        "description": "Role admin. Scope `admin:policy` if the token is limited by scopes.",
+        "x-role": "admin",
+        "x-scope": "admin:policy",
+        "x-error-codes": [
+          "backup_busy",
+          "backup_off",
+          "forbidden",
+          "forbidden_scope",
+          "storage",
+          "unauthorized"
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                },
+                "example": {
+                  "ok": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `backup_busy`, `backup_off`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "backup_busy",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused with `storage`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "storage",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/system/restore/upload": {
+      "put": {
+        "operationId": "put_system_restore_upload",
+        "tags": [
+          "maintenance"
+        ],
+        "summary": "Upload a backup to restore",
+        "description": "Role admin. Scope `admin:policy` if the token is limited by scopes.",
+        "x-role": "admin",
+        "x-scope": "admin:policy",
+        "x-error-codes": [
+          "backup_busy",
+          "backup_off",
+          "bad_request",
+          "forbidden",
+          "forbidden_scope",
+          "storage",
+          "too_big",
+          "unauthorized"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupUploaded"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused with `bad_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `backup_busy`, `backup_off`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "backup_busy",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused with `too_big`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "too_big",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused with `storage`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "storage",
                   "detail": ""
                 }
               }
@@ -24215,6 +24882,124 @@
         },
         "required": [
           "components"
+        ],
+        "additionalProperties": false
+      },
+      "BackupRequest": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "The password of the backup: 12 characters or more. It is written nowhere.",
+            "writeOnly": true
+          },
+          "confirm": {
+            "type": "string",
+            "description": "The word `backup`."
+          }
+        },
+        "required": [
+          "password",
+          "confirm"
+        ],
+        "additionalProperties": false
+      },
+      "RestoreRequest": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "The password the backup was made with.",
+            "writeOnly": true
+          },
+          "confirm": {
+            "type": "string",
+            "description": "The word `restore`."
+          }
+        },
+        "required": [
+          "password",
+          "confirm"
+        ],
+        "additionalProperties": false
+      },
+      "SystemHealth": {
+        "type": "object",
+        "properties": {},
+        "description": "`cpu` (`cores`, `usage_pct`, `load_1m`), `memory` (`total_mb`, `available_mb`, `used_pct`), `disk` of the data folder (`total_mb`, `free_mb`, `used_pct`), `temperature_c`, `process` (`memory_mb`), `os`, `arch`, `uptime_s`, `at`, `warnings` (`disk_high`, `temperature_high`, `memory_high`) and `thresholds`. A figure the system does not offer is null."
+      },
+      "SupportBundle": {
+        "type": "object",
+        "properties": {},
+        "description": "`server`, `health`, `recovered_locks`, `settings` (only numbers and switches), `counts` and `recent_events` (moment, event, and of a refusal the method and the status). No name, address, path, password, token or key."
+      },
+      "RestoreState": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "max_mb": {
+            "type": "integer"
+          },
+          "uploaded_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "pending": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "enabled",
+          "max_mb",
+          "uploaded_bytes",
+          "pending"
+        ],
+        "additionalProperties": false
+      },
+      "RestoreStaged": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "restart_required": {
+            "type": "boolean"
+          },
+          "server_version": {
+            "type": "string"
+          },
+          "created": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok",
+          "restart_required",
+          "server_version",
+          "created"
+        ],
+        "additionalProperties": false
+      },
+      "BackupUploaded": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "uploaded_bytes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok",
+          "uploaded_bytes"
         ],
         "additionalProperties": false
       },

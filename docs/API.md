@@ -190,6 +190,26 @@ The phone asks when it is opened, tells its user, and only when the user accepts
 
 The components are `server` (EH3D-SERVER, installed as `/opt/eh3d-server`) and `studio` (EH3D-STUDIO, the folder of its pages). The helper checks the SHA-256 of each file against the one the release publishes, and keeps the old folder as `.previous` (and says in `previous.json` whether it is there and which version it holds).
 
+## The health, the support bundle and the backup
+
+For an administrator (a token needs the scope `admin:policy`).
+
+| Request | What it does |
+|---|---|
+| `GET /api/v1/system/health` | The computer of the server: `cpu` (`cores`, `usage_pct`, `load_1m`), `memory`, `disk` of the data folder, `temperature_c`, `process`, `os`, `arch`, `uptime_s`, `warnings` (`disk_high`, `temperature_high`, `memory_high`) and `thresholds` (`health_disk_warn_pct`, `health_temp_warn_c`; memory from 90 %). The figures are read from `/proc`, `/sys/class/thermal` and `df`; a figure the system does not offer is `null` (on Windows only the number of processors). |
+| `GET /api/v1/system/support-bundle` | A JSON file to find a fault with (`eh3d.support.bundle/1`): the version, the health, the settings that are a number or a switch, counts of users by role, tokens, machines by plugin and jobs by state, and the last `support_bundle_log_lines` events of the audit with the moment, the event and, of a refusal, the method and the status. It is built from that list, so it carries no name, address, path, password, token or key. |
+| `POST /api/v1/system/backup` | Body `{ "password", "confirm": "backup" }`: the encrypted backup of the data folder, as `application/octet-stream`. The password has at least 12 characters (`422 bad_backup_password`). |
+| `GET /api/v1/system/restore` | `{ "enabled", "max_mb", "uploaded_bytes", "pending": { "server_version", "created" } or null }`. |
+| `PUT /api/v1/system/restore/upload` | The backup file as the body; `413 too_big` over `backup_restore_max_mb`. |
+| `POST /api/v1/system/restore` | Body `{ "password", "confirm": "restore" }`: opens and verifies the whole uploaded file and leaves it for the next start. `422 bad_backup` for a wrong password, a damaged file or a backup of a newer server; nothing is changed then. Answers `restart_required`. |
+| `DELETE /api/v1/system/restore` | Throws away the uploaded file and the restore that waits. |
+
+The backup and the restore are for a **person** who is an administrator (a token of a program is `403 forbidden`), are off until `backup_enabled = true` in `server.cfg` (`409 backup_off`), ask for the word in `confirm` (`409 confirm_required`), wait for no job to be running (`409 machines_busy`) and go one at a time (`409 backup_busy`). The password is in no file and in no log, and without it the backup cannot be opened.
+
+**What is in a backup.** Every file of the data folder, except the open logins, what is half written, the scratch folders, the folders of the updates and of Studio when they sit inside it, and settings files. `server.cfg` is not in it: keep your own copy. **The file** is a header in the clear (`EH3DBKUP`, format 1, the costs of Argon2id, salt, nonce prefix) and chunks of 64 KiB sealed with XChaCha20-Poly1305; the key is Argon2id of the password (64 MiB, 3 passes).
+
+**A restore** takes effect when the server is started again (`sudo systemctl restart eh3d-server`): before it reads anything it moves what it replaces to `restore-previous-<time>/` in the data folder (nothing is deleted; remove that folder yourself once you are sure, it holds the accounts it replaced), and the audit of the server is kept as it is. What is changed between the restore and the restart ends up in that folder. Everybody has to log in again. Tried in the tests only, never on a real installation.
+
 ## The node of the drill head
 
 For a machine whose configuration names the node of its drill head (`head_node`, `head_address` and `head_token`, the keys of the programs' machine file). The server asks the node for the viewer or the operator, with the token of the machine, so the node's token never leaves the server.
@@ -423,10 +443,14 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `air_assist_off` | 409 | The air assist input of the laser machine says off and the machine requires it on. |
 | `artifact_in_use` | 409 | A task still works on this artifact or made it: remove the task first. |
 | `authorization_required` | 409 | The server asks for the authorization of a job of this plugin before it starts (work_require_authorization) and the job has none for its present hash. |
+| `backup_busy` | 409 | Another backup or restore is in progress. |
+| `backup_off` | 409 | Backups are off: the setting backup_enabled of server.cfg. |
 | `bad_address` | 422 | The address of a machine or of its drill head node is missing or is not host:port. |
 | `bad_app` | 422 | The name of the application is not one this server accepts (lower case letters, digits and hyphens, one of the known applications or of auth_extra_apps). |
 | `bad_artifact` | 422 | The description of an artifact does not fit (name, format, result_type, inputs or params). |
 | `bad_axis` | 422 | The axis of a jog is not one of x, y or z. |
+| `bad_backup` | 422 | The backup to restore was not opened (wrong password, damaged or not a backup) or was made by a newer server. |
+| `bad_backup_password` | 422 | The password of a new backup is shorter than 12 characters or longer than 1024 bytes. |
 | `bad_bgcode` | 422 | A binary G-code file (.bgcode) cannot be read or written: it is cut, its checksum is wrong, a block is out of order, of a type or a compression the format does not have, or it is bigger than the limit. |
 | `bad_board` | 422 | board_mm is not from 0 to 50. |
 | `bad_catalog` | 422 | The dataset uploaded to a catalog does not fit: not JSON or CSV that reads, items that are not objects, an item without the field that names it (or repeated), a missing format, or more items than catalog_max_items. |
@@ -467,6 +491,7 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `bad_setup` | 403 | The set-up code is wrong, or the server already has a user. |
 | `bad_share` | 422 | The sharing does not fit: give a user or a token, not the owner, with an access that exists for it. |
 | `bad_sorting` | 422 | The sorting of the holes is not one the program knows. |
+| `confirm_required` | 409 | The request needs its confirmation word in confirm. |
 | `machine_limit_looser` | 422 | A limit of a machine can only be made stricter through the API; loosen it in the file of the machines on the server. |
 | `bad_spindle` | 422 | The spindle, the switch or the limits of a spindle are not valid. |
 | `bad_station` | 422 | The station of a machine is not made of lowercase letters, digits and hyphens (up to 32). |
@@ -526,6 +551,7 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `missing_layer` | 422 | The job brings no file, or the check needs a copper layer and none of the files is one. |
 | `motion_locked` | 403 | A login of Studio has to type its password again before it moves a machine by hand or test-fires (POST /api/v1/auth/motion-unlock): it was never typed, or motion_unlock_s passed without use. |
 | `no_app_release` | 404 | The server offers no Android app: the switch app_update_offer is off or no app has been installed from an upload. |
+| `no_backup_upload` | 404 | There is no uploaded backup to restore. |
 | `no_head` | 404 | The machine has no node of the drill head. |
 | `no_hole` | 409 | The picture of the drill head shows no hole to calibrate with. |
 | `no_inspection` | 404 | No quality check has been made on this machine since the server started. |
