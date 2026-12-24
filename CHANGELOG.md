@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.4.2] - A login of Studio types its password again before it moves a machine or test-fires
+
 ### Added
 
 - **A contract test between EH3D-SERVER and the node of the drill head runs in the CI:** every route the server asks the node for, the words of its queries and the fields it reads of the answer have to be in the firmware (`suite_contract.py --only nodes` of EH3D-DOCS; it reads both sources, nothing is run against a board).
