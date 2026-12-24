@@ -895,7 +895,9 @@ pub fn pem_fingerprint(pem: &str) -> Option<String> {
 }
 
 /// One element of a DER text: its tag, its content, the whole element and what follows it.
-fn der_element(data: &[u8]) -> Option<(u8, &[u8], &[u8], &[u8])> {
+type DerElement<'a> = (u8, &'a [u8], &'a [u8], &'a [u8]);
+
+fn der_element(data: &[u8]) -> Option<DerElement<'_>> {
     let (&tag, after_tag) = data.split_first()?;
     let (&first, mut after) = after_tag.split_first()?;
     let mut length = usize::from(first);
