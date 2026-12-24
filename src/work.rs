@@ -690,6 +690,8 @@ impl Work {
 
 /// How often the thread of the server reads the state of the jobs that are open.
 const REFRESH_EVERY: Duration = Duration::from_millis(500);
+/// How often the printers are looked at for heaters left hot with no job.
+const HEAT_LOOK_EVERY: Duration = Duration::from_secs(15);
 
 impl AppState {
     /// Starts the thread that reads the jobs of the plugins every half second. It holds the state only while it works, so it ends when the server is dropped.
@@ -706,6 +708,34 @@ impl AppState {
             });
         if let Err(e) = spawned {
             eprintln!("eh3d-server: the thread that reads the jobs of the plugins did not start ({e}); they are read when somebody asks");
+        }
+    }
+
+    /// Starts the thread that looks for heaters left hot with no job. It is not the one of the jobs: a printer that answers slowly holds back no job.
+    pub fn start_heat_thread(self: &Arc<Self>) {
+        let weak = Arc::downgrade(self);
+        let spawned = std::thread::Builder::new()
+            .name("eh3d-heat".into())
+            .spawn(move || loop {
+                std::thread::sleep(HEAT_LOOK_EVERY);
+                match weak.upgrade() {
+                    Some(state) => state.look_at_idle_heaters(std::time::Instant::now()),
+                    None => break,
+                }
+            });
+        if let Err(e) = spawned {
+            eprintln!("eh3d-server: the thread that switches off heaters left hot did not start ({e}); no heater is switched off by itself");
+        }
+    }
+
+    /// One look at every heater of the plugins, with the switch and the time in force now.
+    pub fn look_at_idle_heaters(self: &Arc<Self>, now: std::time::Instant) {
+        let hot = self.policy.get();
+        let after = hot
+            .printer_idle_heat_off
+            .then(|| Duration::from_secs(hot.printer_idle_heat_off_min * 60));
+        for plugin in self.plugins.all() {
+            plugin.idle_heaters(self, after, now);
         }
     }
 

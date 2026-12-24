@@ -626,7 +626,7 @@ impl<H: Http> PrinterDriver for MoonrakerDriver<H> {
     fn state(&self) -> DriverResult<PrinterState> {
         let r = self.call(
             "GET",
-            "/printer/objects/query?extruder&heater_bed&heater_generic%20chamber&print_stats&virtual_sdcard&webhooks&toolhead",
+            "/printer/objects/query?extruder&heater_bed&heater_generic%20chamber&print_stats&virtual_sdcard&webhooks&toolhead&idle_timeout",
             HttpBody::None,
         )?;
         ok_status(&r)?;
@@ -635,11 +635,17 @@ impl<H: Http> PrinterDriver for MoonrakerDriver<H> {
             .get("result")
             .and_then(|r| r.get("status"))
             .ok_or_else(|| DriverError::Refused("the answer has no status".into()))?;
-        let word = status
+        let said = status
             .get("print_stats")
             .and_then(|p| p.get("state"))
+            .and_then(Value::as_str);
+        let word = said.unwrap_or("standby");
+        // Klipper is at work with no print of its own: a program that another one sends line by line
+        let at_work = status
+            .get("idle_timeout")
+            .and_then(|t| t.get("state"))
             .and_then(Value::as_str)
-            .unwrap_or("standby");
+            == Some("Printing");
         let down = status
             .get("webhooks")
             .and_then(|w| w.get("state"))
@@ -648,7 +654,13 @@ impl<H: Http> PrinterDriver for MoonrakerDriver<H> {
         let (state, raw) = if down {
             ("emergency", "shutdown".to_string())
         } else {
-            (moonraker_state(word), word.to_string())
+            let state = moonraker_state(word);
+            let raw = match said {
+                Some(_) if at_work && matches!(state, "idle" | "finished" | "cancelled") => "busy",
+                Some(word) => word,
+                None => "",
+            };
+            (state, raw.to_string())
         };
         let mut heaters = Vec::new();
         for (name, key) in [
@@ -1046,6 +1058,7 @@ pub mod fakes {
         pub uploaded: Vec<(String, usize)>,
         pub calls: Vec<String>,
         pub shutdown: bool,
+        pub working: bool,
         pub closed: bool,
         pub key_seen: Option<String>,
     }
@@ -1095,6 +1108,7 @@ pub mod fakes {
                         "virtual_sdcard": {"progress": f.progress},
                         "webhooks": {"state": if f.shutdown { "shutdown" } else { "ready" }},
                         "toolhead": {"position": [1.0, 2.0, 0.6, 0.0]},
+                        "idle_timeout": {"state": if f.working { "Printing" } else { "Ready" }},
                     }}})),
                     ("POST", "/server/files/upload") => {
                         if let HttpBody::Upload {

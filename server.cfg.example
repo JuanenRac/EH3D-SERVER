@@ -129,6 +129,11 @@ bambu_write_print_enabled = false
 # switches of the security page of Studio that take effect at once.
 phone_files_cnc_enabled = false
 phone_files_laser_enabled = false
+# ---- heaters of 3D printers left hot with no job (docs/MACHINE_PLUGINS.md). A printer of the plugin printer3d that stays hot for this many minutes (1 to 1440) with no job and no new
+# order has its heaters switched off. A printer with a job running or held, one that does not answer or one whose state is not known is left alone. On by default; both are
+# on the security page of Studio and take effect at once.
+printer_idle_heat_off = true
+printer_idle_heat_off_min = 30
 # The hottest the nozzle (1 to 300) and the bed (1 to 100) may be asked, in degrees; a client can only lower them.
 bambu_write_nozzle_max_c = 300
 bambu_write_bed_max_c = 100

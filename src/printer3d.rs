@@ -97,6 +97,33 @@ const MISSED_POLLS: u32 = 3;
 /// After a start that got no answer, how many times and how far apart the printer is asked whether it took the job after all, before the heaters are switched off.
 const SETTLE_LOOKS: u32 = 3;
 const SETTLE_WAIT: Duration = Duration::from_millis(if cfg!(test) { 5 } else { 1000 });
+/// The states in which a printer is known to have no job. A printer that is busy, held, in error, in emergency or offline is not one of them.
+const NO_JOB_STATES: [&str; 4] = ["idle", "finished", "cancelled", "failed"];
+/// The longest there may be between two looks at a hot printer: after a longer gap nothing is known of what it did meanwhile and the count starts again.
+const IDLE_LOOK_GAP: Duration = Duration::from_secs(300);
+
+/// A printer seen hot with no job.
+struct IdleHot {
+    since: Instant,
+    seen: Instant,
+    targets: Vec<(&'static str, f64)>,
+    /// The order to switch off was not taken; it is said once.
+    refused: bool,
+}
+
+/// What a look at a printer left hot did: the heaters it told to go off and whether every order was taken.
+#[derive(Debug, Clone, PartialEq)]
+pub struct IdleOff {
+    pub heaters: Vec<&'static str>,
+    pub sent: bool,
+}
+
+/// Whether the printer is known to have no job. A word of Klipper that the server does not know, or none at all, is not taken for idle.
+fn known_to_have_no_job(cfg: &PrinterConfig, st: &PrinterState) -> bool {
+    NO_JOB_STATES.contains(&st.state)
+        && (!matches!(cfg.connection, Connection::Moonraker { .. })
+            || matches!(st.raw.as_str(), "standby" | "complete" | "cancelled"))
+}
 
 /// How the printer is reached.
 #[derive(Debug, Clone, PartialEq)]
@@ -1772,6 +1799,9 @@ struct MachineRt {
     last: Option<PrinterState>,
     /// When the printer was last asked.
     polled: Option<Instant>,
+    /// Held while a job is started, a target is set or a printer left hot is switched off, so that the last never crosses the others.
+    orders: Arc<Mutex<()>>,
+    idle_hot: Option<IdleHot>,
 }
 
 struct PJob {
@@ -1890,6 +1920,109 @@ impl Printer3dEngine {
             .locked()
             .values()
             .any(|j| j.machine == machine && (j.state.active() || j.starting))
+    }
+
+    fn orders(&self, machine: &str) -> Arc<Mutex<()>> {
+        self.rt
+            .locked()
+            .entry(machine.to_string())
+            .or_default()
+            .orders
+            .clone()
+    }
+
+    /// The count of a printer left hot starts again: an order came, it has a job or nothing is known of it.
+    fn not_idle(&self, machine: &str) {
+        if let Some(m) = self.rt.locked().get_mut(machine) {
+            m.idle_hot = None;
+        }
+    }
+
+    /// Every count starts again (the switch is off).
+    pub fn forget_idle_heaters(&self) {
+        for m in self.rt.locked().values_mut() {
+            m.idle_hot = None;
+        }
+    }
+
+    /// Looks at a printer and switches its heaters off when they have been hot for `after` with no job and no new order. It does nothing to a printer that has a
+    /// job, running or held, one that does not answer or one whose state is not known to be free. `None` when nothing was told to the printer.
+    pub fn switch_off_idle_heaters(
+        &self,
+        machine: &str,
+        cfg: &PrinterConfig,
+        after: Duration,
+        now: Instant,
+    ) -> Option<IdleOff> {
+        let orders = self.orders(machine);
+        // an order on its way to the printer: it is not idle
+        let Ok(_held) = orders.try_lock() else {
+            self.not_idle(machine);
+            return None;
+        };
+        if self.busy(machine) {
+            self.not_idle(machine);
+            return None;
+        }
+        let looked = self.driver(machine, cfg).ok().and_then(|driver| {
+            driver.simulate(&cfg.sim_fault);
+            driver.state().ok().map(|state| (driver, state))
+        });
+        let Some((driver, state)) = looked else {
+            self.not_idle(machine);
+            return None;
+        };
+        let hot: Vec<(&'static str, f64)> = state
+            .heaters
+            .iter()
+            .filter(|h| h.target_c > 0.0)
+            .map(|h| (h.name, h.target_c))
+            .collect();
+        if hot.is_empty() || !known_to_have_no_job(cfg, &state) {
+            self.not_idle(machine);
+            return None;
+        }
+        {
+            let mut rt = self.rt.locked();
+            let m = rt.entry(machine.to_string()).or_default();
+            let since = match &mut m.idle_hot {
+                // a target that changed is a new order, from here or from the panel of the printer
+                Some(w) if w.targets == hot && now.duration_since(w.seen) <= IDLE_LOOK_GAP => {
+                    w.seen = now;
+                    w.since
+                }
+                slot => {
+                    *slot = Some(IdleHot {
+                        since: now,
+                        seen: now,
+                        targets: hot.clone(),
+                        refused: false,
+                    });
+                    now
+                }
+            };
+            if now.duration_since(since) < after {
+                return None;
+            }
+        }
+        let mut sent = true;
+        for (heater, _) in &hot {
+            sent &= driver.set_target(heater, 0.0).is_ok();
+        }
+        let mut rt = self.rt.locked();
+        let m = rt.entry(machine.to_string()).or_default();
+        if sent {
+            m.idle_hot = None;
+        } else if let Some(w) = &mut m.idle_hot {
+            // asked again at every look; said the first time only
+            if std::mem::replace(&mut w.refused, true) {
+                return None;
+            }
+        }
+        Some(IdleOff {
+            heaters: hot.iter().map(|h| h.0).collect(),
+            sent,
+        })
     }
 
     /// [`Self::latched`] without waiting: `None` when another thread holds the lock.
@@ -2304,6 +2437,9 @@ impl Printer3dEngine {
         if let Some(why) = self.latched(machine) {
             return Err(latched_error(&why));
         }
+        let orders = self.orders(machine);
+        let _held = orders.locked();
+        self.not_idle(machine);
         // the look at the other jobs and the claim of this one are one step under one lock: two requests at once cannot both pass it
         let claim = {
             let mut jobs = self.jobs.locked();
@@ -2802,6 +2938,9 @@ impl Printer3dEngine {
             .into());
         }
         let driver = self.driver(machine, cfg)?;
+        let orders = self.orders(machine);
+        let _held = orders.locked();
+        self.not_idle(machine);
         let sent = driver.set_target(heater, target);
         // also with no answer: the printer may have taken the target after the stop
         if let Some(why) = self.latched(machine) {
@@ -3000,6 +3139,174 @@ mod tests {
 
     fn print(text: &str) -> Value {
         json!({"kind": "print", "text": text, "name": "part"})
+    }
+
+    /// Looks every minute from `from` for `minutes` and gives what was told to the printer.
+    fn looks(
+        e: &Printer3dEngine,
+        cfg: &PrinterConfig,
+        from: Instant,
+        minutes: u64,
+    ) -> Vec<IdleOff> {
+        (0..=minutes)
+            .filter_map(|m| {
+                let now = from + Duration::from_secs(m * 60);
+                e.switch_off_idle_heaters("p1", cfg, Duration::from_secs(30 * 60), now)
+            })
+            .collect()
+    }
+
+    fn targets(e: &Printer3dEngine, cfg: &PrinterConfig) -> Vec<f64> {
+        let t = e.temperatures("p1", cfg).unwrap();
+        ["hotend", "bed"]
+            .iter()
+            .map(|n| {
+                let all = t["heaters"].as_array().unwrap();
+                let h = all.iter().find(|h| h["name"] == *n).unwrap();
+                h["target_c"].as_f64().unwrap()
+            })
+            .collect()
+    }
+
+    fn heat(e: &Printer3dEngine, cfg: &PrinterConfig, heater: &str, target: f64) {
+        e.set_temperature("p1", cfg, &json!({"heater": heater, "target_c": target}))
+            .unwrap();
+    }
+
+    #[test]
+    fn a_printer_left_hot_with_no_job_is_switched_off_after_the_time() {
+        let (e, cfg) = (engine(), quick());
+        let start = Instant::now();
+        heat(&e, &cfg, "hotend", 200.0);
+        assert!(looks(&e, &cfg, start, 29).is_empty());
+        assert_eq!(targets(&e, &cfg), [200.0, 0.0]);
+        let done = e.switch_off_idle_heaters(
+            "p1",
+            &cfg,
+            Duration::from_secs(30 * 60),
+            start + Duration::from_secs(30 * 60),
+        );
+        assert_eq!(
+            done,
+            Some(IdleOff {
+                heaters: vec!["hotend"],
+                sent: true
+            })
+        );
+        assert_eq!(targets(&e, &cfg), [0.0, 0.0]);
+        assert!(e.latched("p1").is_none());
+    }
+
+    #[test]
+    fn a_new_order_a_changed_target_and_a_long_gap_start_the_count_again() {
+        let (e, cfg) = (engine(), quick());
+        let start = Instant::now();
+        let at = |m: u64| start + Duration::from_secs(m * 60);
+        heat(&e, &cfg, "bed", 60.0);
+        assert!(looks(&e, &cfg, start, 20).is_empty());
+        // the same target ordered again is a new order
+        heat(&e, &cfg, "bed", 60.0);
+        assert!(looks(&e, &cfg, at(21), 20).is_empty());
+        // a target set at the panel of the printer
+        e.driver("p1", &cfg)
+            .unwrap()
+            .set_target("bed", 70.0)
+            .unwrap();
+        assert!(looks(&e, &cfg, at(42), 29).is_empty());
+        // nothing is known of an hour with no look
+        assert!(looks(&e, &cfg, at(131), 29).is_empty());
+        assert_eq!(targets(&e, &cfg), [0.0, 70.0]);
+        assert_eq!(looks(&e, &cfg, at(160), 1).len(), 1);
+    }
+
+    #[test]
+    fn a_printer_with_a_job_running_or_held_is_left_alone() {
+        let e = engine();
+        let slow = PrinterConfig {
+            sim_rate: 1.0,
+            step_ms: 3_600_000.0,
+            ..PrinterConfig::default()
+        };
+        let a = e.prepare("p1", &slow, &print(PART)).unwrap();
+        e.start("p1", &slow, &a.native_id).unwrap();
+        heat(&e, &slow, "hotend", 200.0);
+        let start = Instant::now();
+        assert!(looks(&e, &slow, start, 120).is_empty());
+        e.pause("p1", &slow, &a.native_id).unwrap();
+        assert!(looks(&e, &slow, start, 120).is_empty());
+        assert_eq!(targets(&e, &slow)[0], 200.0);
+        // a print that the printer runs and the server does not know of
+        let other = engine();
+        let driver = other.driver("p1", &slow).unwrap();
+        driver.start_print("x.gcode", PART).unwrap();
+        driver.set_target("bed", 60.0).unwrap();
+        assert!(looks(&other, &slow, start, 120).is_empty());
+        driver.pause().unwrap();
+        assert!(looks(&other, &slow, start, 120).is_empty());
+        assert_eq!(targets(&other, &slow)[1], 60.0);
+    }
+
+    #[test]
+    fn a_printer_whose_state_is_not_known_is_left_alone() {
+        let (e, cfg) = (engine(), quick());
+        heat(&e, &cfg, "hotend", 200.0);
+        let gone = PrinterConfig {
+            sim_fault: "disconnect".into(),
+            ..cfg.clone()
+        };
+        let start = Instant::now();
+        assert!(looks(&e, &cfg, start, 20).is_empty());
+        assert!(looks(&e, &gone, start + Duration::from_secs(21 * 60), 60).is_empty());
+        // back: the count starts again
+        assert!(looks(&e, &cfg, start + Duration::from_secs(82 * 60), 29).is_empty());
+        assert_eq!(targets(&e, &cfg)[0], 200.0);
+    }
+
+    #[test]
+    fn moonraker_is_switched_off_only_when_it_says_it_is_free() {
+        struct Shared(Arc<FakePrinter>);
+        impl Http for Shared {
+            fn send(&self, r: &HttpRequest) -> Result<HttpResponse, String> {
+                self.0.send(r)
+            }
+        }
+        let fake = Arc::new(FakePrinter::new("moonraker"));
+        let driver: Arc<dyn PrinterDriver> =
+            Arc::new(MoonrakerDriver::new(Shared(fake.clone()), None));
+        let e = Printer3dEngine::with_factory(Box::new(move |_| Ok(driver.clone())));
+        let cfg = PrinterConfig {
+            connection: Connection::Moonraker {
+                url: "http://192.168.0.9:7125".into(),
+                api_key: None,
+            },
+            ..PrinterConfig::default()
+        };
+        fake.inner.lock().unwrap().hot = (200.0, 200.0);
+        let start = Instant::now();
+        for word in ["printing", "paused", "error", "something new"] {
+            fake.inner.lock().unwrap().state = word.into();
+            assert!(looks(&e, &cfg, start, 60).is_empty(), "{word}");
+        }
+        {
+            let mut f = fake.inner.lock().unwrap();
+            // at work with no print of its own, before and after one
+            f.state = "standby".into();
+            f.working = true;
+        }
+        assert!(looks(&e, &cfg, start, 60).is_empty());
+        fake.inner.lock().unwrap().state = "complete".into();
+        assert!(looks(&e, &cfg, start, 60).is_empty());
+        {
+            let mut f = fake.inner.lock().unwrap();
+            f.state = "standby".into();
+            f.working = false;
+            f.down = true;
+        }
+        assert!(looks(&e, &cfg, start, 60).is_empty());
+        assert_eq!(fake.inner.lock().unwrap().hot.1, 200.0);
+        fake.inner.lock().unwrap().down = false;
+        assert_eq!(looks(&e, &cfg, start, 30).len(), 1);
+        assert_eq!(fake.inner.lock().unwrap().hot.1, 0.0);
     }
 
     #[test]

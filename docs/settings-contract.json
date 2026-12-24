@@ -8093,6 +8093,113 @@
       }
     },
     {
+      "key": "printer_idle_heat_off",
+      "group": "machines",
+      "type": "boolean",
+      "default": true,
+      "apply": "now",
+      "write": {
+        "via": "policy",
+        "method": "PUT",
+        "path": "/api/v1/auth/policy",
+        "body": {
+          "key": "printer_idle_heat_off",
+          "value": "<value>",
+          "confirm_weak": "<true when the new value is looser than recommended>"
+        }
+      },
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": true,
+      "secret": false,
+      "risk": "security",
+      "label": {
+        "en": "Switch off idle printer heaters",
+        "es": "Apagar los calentadores de impresoras sin trabajo",
+        "de": "Heizungen unbenutzter Drucker abschalten",
+        "fr": "Couper le chauffage des imprimantes inactives",
+        "it": "Spegnere i riscaldatori delle stampanti inattive",
+        "ja": "放置されたプリンターのヒーターを切る",
+        "zh": "关闭闲置打印机的加热器",
+        "pt": "Desligar os aquecedores de impressoras sem trabalho"
+      },
+      "help": {
+        "en": "A 3D printer left hot with no job has its heaters switched off after the time of printer_idle_heat_off_min. A printer with a job running or held, or whose state is not known, is left alone.",
+        "es": "Una impresora 3D que queda caliente sin ningún trabajo apaga sus calentadores pasado el tiempo de printer_idle_heat_off_min. No se toca una impresora con un trabajo en marcha o en pausa, o de estado desconocido.",
+        "de": "Bleibt ein 3D-Drucker ohne Auftrag heiß, werden seine Heizungen nach der Zeit aus printer_idle_heat_off_min abgeschaltet. Ein Drucker mit laufendem oder angehaltenem Auftrag oder unbekanntem Zustand bleibt unberührt.",
+        "fr": "Une imprimante 3D restée chaude sans travail voit son chauffage coupé après le délai de printer_idle_heat_off_min. Une imprimante avec un travail en cours ou en pause, ou dont l'état est inconnu, n'est pas touchée.",
+        "it": "Una stampante 3D rimasta calda senza lavori ha i riscaldatori spenti dopo il tempo di printer_idle_heat_off_min. Una stampante con un lavoro in corso o in pausa, o dallo stato sconosciuto, non viene toccata.",
+        "ja": "ジョブがないまま高温になっている 3D プリンターは、printer_idle_heat_off_min の時間が過ぎるとヒーターが切られます。実行中や一時停止中のジョブがあるプリンターや、状態が分からないプリンターには何もしません。",
+        "zh": "没有作业却一直保持高温的 3D 打印机，会在 printer_idle_heat_off_min 设定的时间后关闭加热器。有正在运行或暂停的作业、或状态未知的打印机不会被操作。",
+        "pt": "Uma impressora 3D que fica quente sem qualquer trabalho tem os aquecedores desligados passado o tempo de printer_idle_heat_off_min. Não se mexe numa impressora com um trabalho em curso ou em pausa, ou de estado desconhecido."
+      },
+      "warning": {
+        "en": "Takes effect at once. A looser value weakens the protection of the server.",
+        "es": "Se aplica al instante. Un valor más laxo debilita la protección del servidor.",
+        "de": "Wirkt sofort. Ein lockererer Wert schwächt den Schutz des Servers.",
+        "fr": "Prend effet immédiatement. Une valeur plus souple affaiblit la protection du serveur.",
+        "it": "Ha effetto subito. Un valore meno rigido indebolisce la protezione del server.",
+        "ja": "すぐに反映されます。緩い値にするとサーバーの保護が弱まります。",
+        "zh": "立即生效。较宽松的值会削弱服务器的保护。",
+        "pt": "Aplica-se de imediato. Um valor mais permissivo enfraquece a proteção do servidor."
+      }
+    },
+    {
+      "key": "printer_idle_heat_off_min",
+      "group": "machines",
+      "type": "integer",
+      "min": 1,
+      "max": 1440,
+      "default": 30,
+      "unit": "minutes",
+      "apply": "now",
+      "write": {
+        "via": "policy",
+        "method": "PUT",
+        "path": "/api/v1/auth/policy",
+        "body": {
+          "key": "printer_idle_heat_off_min",
+          "value": "<value>",
+          "confirm_weak": "<true when the new value is looser than recommended>"
+        }
+      },
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": true,
+      "secret": false,
+      "risk": "security",
+      "label": {
+        "en": "Minutes before an idle heater is switched off",
+        "es": "Minutos antes de apagar un calentador sin trabajo",
+        "de": "Minuten bis zum Abschalten einer unbenutzten Heizung",
+        "fr": "Minutes avant de couper un chauffage inactif",
+        "it": "Minuti prima di spegnere un riscaldatore inattivo",
+        "ja": "放置されたヒーターを切るまでの分数",
+        "zh": "关闭闲置加热器前的分钟数",
+        "pt": "Minutos até desligar um aquecedor sem trabalho"
+      },
+      "help": {
+        "en": "Minutes a heater may stay hot with no job and no new order (1 to 1440; 30 by default).",
+        "es": "Minutos que un calentador puede seguir caliente sin trabajo ni orden nueva (1 a 1440; 30 por defecto).",
+        "de": "Minuten, die eine Heizung ohne Auftrag und ohne neuen Befehl heiß bleiben darf (1 bis 1440; Vorgabe 30).",
+        "fr": "Minutes pendant lesquelles un chauffage peut rester chaud sans travail ni nouvel ordre (1 à 1440 ; 30 par défaut).",
+        "it": "Minuti in cui un riscaldatore può restare caldo senza lavori né nuovi comandi (da 1 a 1440; 30 predefinito).",
+        "ja": "ジョブも新しい指示もないままヒーターを高温にしておける分数 (1〜1440、既定は 30)。",
+        "zh": "在没有作业和新指令时加热器可保持高温的分钟数（1 至 1440；默认 30）。",
+        "pt": "Minutos que um aquecedor pode ficar quente sem trabalho nem nova ordem (1 a 1440; 30 por omissão)."
+      },
+      "warning": {
+        "en": "Takes effect at once. A looser value weakens the protection of the server.",
+        "es": "Se aplica al instante. Un valor más laxo debilita la protección del servidor.",
+        "de": "Wirkt sofort. Ein lockererer Wert schwächt den Schutz des Servers.",
+        "fr": "Prend effet immédiatement. Une valeur plus souple affaiblit la protection du serveur.",
+        "it": "Ha effetto subito. Un valore meno rigido indebolisce la protezione del server.",
+        "ja": "すぐに反映されます。緩い値にするとサーバーの保護が弱まります。",
+        "zh": "立即生效。较宽松的值会削弱服务器的保护。",
+        "pt": "Aplica-se de imediato. Um valor mais permissivo enfraquece a proteção do servidor."
+      }
+    },
+    {
       "key": "backup_enabled",
       "group": "system",
       "type": "boolean",
