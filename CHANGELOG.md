@@ -8,6 +8,15 @@ All notable changes to this project are documented here.
 
 - **An encrypted backup of the data folder and its restore (tested in the tests only, never on a real installation):** `POST /api/v1/system/backup` sends the data folder sealed with a password its maker chooses (Argon2id and XChaCha20-Poly1305, at least 12 characters, kept nowhere); `PUT /api/v1/system/restore/upload` and `POST /api/v1/system/restore` verify the whole file and put it in place at the next start, keeping what it replaces in `restore-previous-<time>`. A person who is an administrator only, with a confirmation, and off until `backup_enabled`. **Clients:** new routes, settings and error codes.
 - **The health of the computer and a support bundle:** `GET /api/v1/system/health` (processor, memory, disk, temperature and warnings, with `health_disk_warn_pct` and `health_temp_warn_c`) and `GET /api/v1/system/support-bundle`, a file built from a list of what may go in, with no name, address, path, password, token or key (`support_bundle_log_lines`). For an administrator. **Clients:** new routes.
+- **A fixed certificate for HTTPS:** `deploy/eh3d-cert.sh` makes, and renews with the same key, a self-signed ECDSA P-256 certificate valid 825 days, and prints the fingerprint, the pin of the key and the pairing code. Tried by the tests only, not on a real installation.
+- **The pairing code of the phones and screens:** `GET /auth/keys` also tells `tls.spki` and `tls.pin_code` (`eh3d-pin:...`) of the certificate named by `tls_cert_file`.
+- Setting `mdns_https_port` (443; 0 announces nothing).
+- The CI builds the aarch64 binary and starts it on Debian 12, and the release build does the same for both Linux packages.
+
+### Changed
+
+- **`deploy/Caddyfile.example` uses the fixed certificate** instead of `tls internal`, whose 12 hour certificate broke every pin, and answers devices that connect by address.
+- **The announcement on the local network is HTTPS only (security):** the port of the proxy with `scheme=https`, and only while `tls_cert_file` is set; the plain HTTP port is never announced, and the Avahi file publishes 443. An installation that used the announcement without HTTPS is no longer found by it.
 
 ## [0.4.2] - A login of Studio types its password again before it moves a machine or test-fires
 

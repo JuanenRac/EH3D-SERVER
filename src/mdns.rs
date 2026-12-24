@@ -7,8 +7,9 @@
 //!
 //! It is off by default: the switch `mdns_announce` (`server.cfg` and the security page of Studio, `PUT /api/v1/auth/policy`) turns it on and off while the server runs. While it
 //! is on, the server answers the multicast questions that ask for `_eh3d._tcp.local`, for its own instance name or for its host name, with what it knows and nothing else: the
-//! port it listens on, its version, the path of the interface and the address of this computer when one can be told (a server that listens on this computer only is not
-//! announced at all, and a computer with no address that can be told announces no address). The code is plain `std`: one UDP socket on port 5353, a packet no bigger than the
+//! port of the HTTPS proxy in front of it (`mdns_https_port`, and only while `tls_cert_file` names the certificate of that proxy: the plain HTTP port the server listens on is
+//! never announced), its version, the path of the interface and the address of this computer when one can be told (a computer with no address that can be told announces no
+//! address). The code is plain `std`: one UDP socket on port 5353, a packet no bigger than the
 //! limits below, no more than a few answers per second. When another program owns the port (a system responder such as Avahi), the server does not take it: it says so and tries
 //! again later; `docs/DEPLOY.md` has the file for Avahi to publish the same service.
 
@@ -224,13 +225,15 @@ struct Want {
 }
 
 impl Announce {
-    /// The settings and the address the server listens on, made into what is announced. `bound` is the address the server listens on; `local` the address of this computer.
+    /// The settings and the address the server listens on, made into what is announced. `bound` is the address the server listens on; `local` the address of this computer;
+    /// `https_port` the port of the proxy that terminates TLS, which is the one announced.
     pub fn new(
         name: &str,
         host: &str,
         bound: SocketAddr,
         local: Option<Ipv4Addr>,
         version: &str,
+        https_port: u16,
     ) -> Announce {
         let host = host_label(host);
         let instance = if name.trim().is_empty() {
@@ -238,19 +241,21 @@ impl Announce {
         } else {
             clean_label(name, "EH3D Server")
         };
-        // an address the server was told to listen on is the one to announce; the address of the computer only when it listens on all of them
+        // an address the server was told to listen on is the one to announce; the address of the computer when it listens on all of them, or only here behind the proxy
         let addr = match bound.ip() {
             std::net::IpAddr::V4(a) if !a.is_unspecified() && !a.is_loopback() => Some(a),
             std::net::IpAddr::V4(_) => local,
+            std::net::IpAddr::V6(a) if a.is_loopback() => local,
             std::net::IpAddr::V6(_) => None,
         };
         Announce {
             instance,
             host,
-            port: bound.port(),
+            port: https_port,
             addr,
             txt: vec![
                 "txtvers=1".to_string(),
+                "scheme=https".to_string(),
                 "path=/api/v1".to_string(),
                 format!("version={version}"),
             ],
@@ -431,7 +436,7 @@ fn run(state: &Arc<AppState>, bound: SocketAddr) {
     let mut last_announce = Instant::now();
     let mut window = Instant::now();
     let mut sent = 0u32;
-    let mut said_loopback = false;
+    let mut said_plain = false;
     loop {
         let on = state.policy.get().mdns_announce;
         if !on {
@@ -441,14 +446,14 @@ fn run(state: &Arc<AppState>, bound: SocketAddr) {
                 }
                 println!("eh3d-server: the announcement on the local network is off");
             }
-            said_loopback = false;
+            said_plain = false;
             std::thread::sleep(Duration::from_millis(500));
             continue;
         }
-        if bound.ip().is_loopback() {
-            if !said_loopback {
-                eprintln!("eh3d-server: mdns_announce is on but the server listens on this computer only; it is not announced (open the network first)");
-                said_loopback = true;
+        if state.cfg.tls_cert_file.is_none() || state.cfg.mdns_https_port == 0 {
+            if !said_plain {
+                eprintln!("eh3d-server: mdns_announce is on but nothing is announced: only HTTPS is, so tls_cert_file has to name the certificate of the proxy and mdns_https_port its port (docs/DEPLOY.md)");
+                said_plain = true;
             }
             std::thread::sleep(Duration::from_millis(500));
             continue;
@@ -467,6 +472,7 @@ fn run(state: &Arc<AppState>, bound: SocketAddr) {
                         bound,
                         local_ipv4(),
                         env!("CARGO_PKG_VERSION"),
+                        state.cfg.mdns_https_port,
                     );
                     if let Some(p) = a.announcement(TTL) {
                         send(&s, &p, group);
@@ -532,6 +538,7 @@ mod tests {
             "0.0.0.0:18200".parse().unwrap(),
             Some(Ipv4Addr::new(192, 168, 0, 40)),
             "0.1.9",
+            443,
         )
     }
 
@@ -574,22 +581,30 @@ mod tests {
             "0.0.0.0:18200".parse().unwrap(),
             None,
             "0.1.9",
+            8443,
         );
         assert_eq!(a.instance, "EH3D Server taller-pc");
-        assert_eq!((a.port, a.host.as_str()), (18200, "taller-pc"));
+        assert_eq!((a.port, a.host.as_str()), (8443, "taller-pc"));
     }
 
     #[test]
     fn the_address_comes_from_where_the_server_listens_and_is_never_made_up() {
         let local = Some(Ipv4Addr::new(10, 0, 0, 7));
-        let all = Announce::new("x", "h", "0.0.0.0:18200".parse().unwrap(), local, "1");
-        assert_eq!(all.addr, local);
-        let named = Announce::new("x", "h", "192.168.1.9:18200".parse().unwrap(), local, "1");
-        assert_eq!(named.addr, Some(Ipv4Addr::new(192, 168, 1, 9)));
-        let none = Announce::new("x", "h", "0.0.0.0:18200".parse().unwrap(), None, "1");
-        assert_eq!(none.addr, None);
-        let six = Announce::new("x", "h", "[::]:18200".parse().unwrap(), local, "1");
-        assert_eq!(six.addr, None);
+        let new =
+            |bound: &str, local| Announce::new("x", "h", bound.parse().unwrap(), local, "1", 443);
+        assert_eq!(new("0.0.0.0:18200", local).addr, local);
+        assert_eq!(
+            new("192.168.1.9:18200", local).addr,
+            Some(Ipv4Addr::new(192, 168, 1, 9))
+        );
+        assert_eq!(new("0.0.0.0:18200", None).addr, None);
+        assert_eq!(new("[::]:18200", local).addr, None);
+        // behind the proxy the server listens only here: the address of the computer is announced, with the port of the proxy
+        for bound in ["127.0.0.1:18200", "[::1]:18200"] {
+            let a = new(bound, local);
+            assert_eq!((a.addr, a.port), (local, 443), "{bound}");
+            assert!(a.txt.iter().any(|t| t == "scheme=https"));
+        }
     }
 
     #[test]
@@ -605,8 +620,10 @@ mod tests {
             text.contains("_eh3d") && text.contains("Bench server") && text.contains("taller-pc")
         );
         assert!(text.contains("path=/api/v1") && text.contains("version=0.1.9"));
-        // the port is in the SRV record
-        assert!(reply.windows(2).any(|w| w == 18200u16.to_be_bytes()));
+        // the port of the SRV record is the one of the HTTPS proxy, never the plain HTTP one, and the announcement says so
+        assert!(reply.windows(2).any(|w| w == 443u16.to_be_bytes()));
+        assert!(!reply.windows(2).any(|w| w == 18200u16.to_be_bytes()));
+        assert!(text.contains("scheme=https"));
         // the address of the computer is in the A record
         assert!(reply.windows(4).any(|w| w == [192, 168, 0, 40]));
     }

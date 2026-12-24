@@ -49,8 +49,10 @@ pub struct ServerConfig {
     /// How long, in seconds, the logins kept for an update stay good: they are used only by a server that starts within this time of the request to update (30 to 900).
     pub update_keep_logins_s: u64,
     /// Whether the server announces itself on the local network (mDNS, `_eh3d._tcp`) so that the programs can find it. Off by default. It is a switch of the security page
-    /// (`PUT /api/v1/auth/policy`) and takes effect at once. A server that listens on this computer only is never announced.
+    /// (`PUT /api/v1/auth/policy`) and takes effect at once. Only HTTPS is announced: with no `tls_cert_file` or with `mdns_https_port = 0` nothing is.
     pub mdns_announce: bool,
+    /// The port of the HTTPS proxy in front of the server, the one that is announced (443; 0: nothing is announced).
+    pub mdns_https_port: u16,
     /// The name of the instance in the announcement (empty: `EH3D Server` and the name of the computer).
     pub mdns_name: String,
     /// Whether the routes of Moonraker and OctoPrint at the root of the address answer (for the machines that have a key for them, `POST /api/v1/work/machines/:id/compat/key`).
@@ -416,6 +418,7 @@ impl Default for ServerConfig {
             update_keep_logins: false,
             update_keep_logins_s: 300,
             mdns_announce: false,
+            mdns_https_port: 443,
             mdns_name: String::new(),
             compat_api: false,
             compat_write: false,
@@ -841,6 +844,9 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
             }
             "update_keep_logins" => c.update_keep_logins = flag(&key, value).map_err(at)?,
             "mdns_announce" => c.mdns_announce = flag(&key, value).map_err(at)?,
+            "mdns_https_port" => {
+                c.mdns_https_port = number(&key, value, 0, 65535).map_err(at)? as u16
+            }
             "mdns_name" => {
                 if value.chars().count() > 63
                     || value.contains('.')

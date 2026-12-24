@@ -894,6 +894,115 @@ pub fn pem_fingerprint(pem: &str) -> Option<String> {
     (!der.is_empty()).then(|| hex::encode(Sha256::digest(&der)))
 }
 
+/// One element of a DER text: its tag, its content, the whole element and what follows it.
+fn der_element(data: &[u8]) -> Option<(u8, &[u8], &[u8], &[u8])> {
+    let (&tag, after_tag) = data.split_first()?;
+    let (&first, mut after) = after_tag.split_first()?;
+    let mut length = usize::from(first);
+    if first & 0x80 != 0 {
+        let count = usize::from(first & 0x7f);
+        if count == 0 || count > 4 || after.len() < count {
+            return None;
+        }
+        length = after[..count]
+            .iter()
+            .fold(0, |n, &b| (n << 8) | usize::from(b));
+        after = &after[count..];
+    }
+    let content = after.get(..length)?;
+    let rest = &after[length..];
+    Some((tag, content, &data[..data.len() - rest.len()], rest))
+}
+
+/// The SubjectPublicKeyInfo of a certificate in DER.
+fn der_spki(cert: &[u8]) -> Option<&[u8]> {
+    let (0x30, certificate, ..) = der_element(cert)? else {
+        return None;
+    };
+    let (0x30, mut tbs, ..) = der_element(certificate)? else {
+        return None;
+    };
+    // the version is there only when it is not 1
+    if tbs.first() == Some(&0xa0) {
+        tbs = der_element(tbs)?.3;
+    }
+    // serial number, signature algorithm, issuer, validity, subject
+    for _ in 0..5 {
+        tbs = der_element(tbs)?.3;
+    }
+    let (0x30, _, whole, _) = der_element(tbs)? else {
+        return None;
+    };
+    Some(whole)
+}
+
+/// The pin of the public key (SHA-256 of the SubjectPublicKeyInfo, base64) of the first certificate of a PEM text: what the phones and the screens pin. It stays the same when
+/// the certificate is made again with the same key.
+pub fn pem_spki_pin(pem: &str) -> Option<String> {
+    use base64::Engine;
+    use sha2::{Digest, Sha256};
+    let begin = pem.find("-----BEGIN CERTIFICATE-----")? + "-----BEGIN CERTIFICATE-----".len();
+    let end = begin + pem[begin..].find("-----END CERTIFICATE-----")?;
+    let body: String = pem[begin..end]
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    let engine = base64::engine::general_purpose::STANDARD;
+    let der = engine.decode(body).ok()?;
+    Some(engine.encode(Sha256::digest(der_spki(&der)?)))
+}
+
+/// The text of the pairing code (the QR code of Studio) for a pin.
+pub fn pin_code(spki: &str) -> String {
+    format!("eh3d-pin:{spki}")
+}
+
+#[cfg(test)]
+mod pin_tests {
+    use super::*;
+
+    // a certificate made only for this test (its key was thrown away); the two values are the ones openssl gives for it
+    const CERT: &str = "-----BEGIN CERTIFICATE-----
+MIIBSjCB8aADAgECAhRTm/HMD6sSXasHEJf9Bgzz0LmO8jAKBggqhkjOPQQDAjAU
+MRIwEAYDVQQDDAllaDNkLXRlc3QwHhcNMjYxMjI0MDcyMTAxWhcNMjkwMzI4MDcy
+MTAxWjAUMRIwEAYDVQQDDAllaDNkLXRlc3QwWTATBgcqhkjOPQIBBggqhkjOPQMB
+BwNCAATjuKHuEiEsBhJdO+Wg0O5iQKls9DAmK+x/nbMA6mMzjlxVHqZBKtKPQttz
+1DYcD7RrW+phFaTKxBrsbwI7/KGYoyEwHzAdBgNVHQ4EFgQUeKM7kE+v4PZyjf0e
+UUOpLw0IIKIwCgYIKoZIzj0EAwIDSAAwRQIhAP2vBfF7DaUwK3SG5NLpqgmFSaXu
+dpJlvxGnH/qHgylvAiBnm6apO0XZ3eFY0jv+F2p/o65vBlXRXU1Dyi8CH1uknQ==
+-----END CERTIFICATE-----";
+
+    #[test]
+    fn the_pins_are_the_ones_openssl_gives() {
+        assert_eq!(
+            pem_spki_pin(CERT).as_deref(),
+            Some("5iCL9HJgfsCFE4moFZe92mL1PGGNkLJJuL8o90zBqVo=")
+        );
+        assert_eq!(
+            pem_fingerprint(CERT).as_deref(),
+            Some("5e10f53390c8303c0074a60caf5b8120e09bba365be04589c268243b81ad8dc6")
+        );
+        assert_eq!(pin_code("x="), "eh3d-pin:x=");
+    }
+
+    #[test]
+    fn what_is_not_a_certificate_has_no_pin() {
+        for text in [
+            "",
+            "not a certificate",
+            "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----",
+            "-----BEGIN CERTIFICATE-----\nMIIBSjCB8aADAgEC\n-----END CERTIFICATE-----",
+            "-----BEGIN CERTIFICATE-----\n!!\n-----END CERTIFICATE-----",
+        ] {
+            assert_eq!(pem_spki_pin(text), None, "{text}");
+        }
+        // lengths that run past the end, or are too long to be real
+        assert!(der_element(&[0x30, 0x85, 1, 1, 1, 1, 1]).is_none());
+        assert!(der_element(&[0x30, 0x82, 0xff, 0xff, 0]).is_none());
+        assert!(der_element(&[0x30]).is_none());
+    }
+}
+
 /// The keys of the server by their identifiers: the tokens of programs (never their secret) and the certificate the proxy in front of the server shows, when the settings
 /// name it. The server does not terminate TLS itself.
 async fn keys(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
@@ -917,9 +1026,12 @@ async fn keys(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
     let tls = tokio::task::spawn_blocking(move || {
         cert.map(|path| {
             let text = std::fs::read_to_string(&path).ok();
+            let spki = text.as_deref().and_then(pem_spki_pin);
             json!({
                 "configured": true,
                 "sha256": text.as_deref().and_then(pem_fingerprint),
+                "spki": spki,
+                "pin_code": spki.as_deref().map(pin_code),
             })
         })
     })
@@ -927,7 +1039,7 @@ async fn keys(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
     .map_err(|_| internal())?;
     Ok(Json(json!({
         "tokens": tokens,
-        "tls": tls.unwrap_or_else(|| json!({ "configured": false, "sha256": null })),
+        "tls": tls.unwrap_or_else(|| json!({ "configured": false, "sha256": null, "spki": null, "pin_code": null })),
     })))
 }
 
