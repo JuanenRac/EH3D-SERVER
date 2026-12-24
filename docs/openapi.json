@@ -290,12 +290,15 @@
           "auth"
         ],
         "summary": "Log in",
-        "description": "Five wrong passwords block the name for a while. The login survives a restart only with `persist_sessions`. No login.",
+        "description": "Five wrong passwords block the name for a while. The login survives a restart only with `persist_sessions`. A person with two-step sign-in sends `code` too. No login.",
         "x-role": "none",
         "x-error-codes": [
           "bad_credentials",
           "bad_request",
-          "throttled"
+          "throttled",
+          "totp_invalid",
+          "totp_required",
+          "totp_used"
         ],
         "requestBody": {
           "required": true,
@@ -338,7 +341,7 @@
             }
           },
           "401": {
-            "description": "Refused with `bad_credentials`.",
+            "description": "Refused with `bad_credentials`, `totp_invalid`, `totp_required`, `totp_used`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -807,7 +810,7 @@
           "maintenance"
         ],
         "summary": "Make an encrypted backup of the data folder",
-        "description": "A person only (never a token of a program), with `backup_enabled` on and no job running. The password is kept nowhere: without it the file cannot be opened. Role admin. Scope `admin:policy` if the token is limited by scopes.",
+        "description": "A person only (never a token of a program), with the switch `backup_enabled` on (`PUT /auth/policy`) and no job running. The password is kept nowhere: without it the file cannot be opened. Role admin. Scope `admin:policy` if the token is limited by scopes.",
         "x-role": "admin",
         "x-scope": "admin:policy",
         "x-error-codes": [
@@ -21502,7 +21505,10 @@
           "bad_app",
           "bad_credentials",
           "bad_request",
-          "throttled"
+          "throttled",
+          "totp_invalid",
+          "totp_required",
+          "totp_used"
         ],
         "requestBody": {
           "required": true,
@@ -21546,7 +21552,7 @@
             }
           },
           "401": {
-            "description": "Refused with `bad_credentials`.",
+            "description": "Refused with `bad_credentials`, `totp_invalid`, `totp_required`, `totp_used`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -22606,6 +22612,689 @@
         }
       }
     },
+    "/auth/totp": {
+      "get": {
+        "operationId": "get_auth_totp",
+        "tags": [
+          "auth"
+        ],
+        "summary": "Whether the own account signs in with a second step",
+        "description": "A person logged in (not a token).",
+        "x-role": "person",
+        "x-error-codes": [
+          "forbidden",
+          "unauthorized"
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TotpStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/totp/setup": {
+      "post": {
+        "operationId": "post_auth_totp_setup",
+        "tags": [
+          "auth"
+        ],
+        "summary": "Make the secret of an authenticator app",
+        "description": "It waits 10 minutes for its first code; nothing changes until then. A person logged in (not a token).",
+        "x-role": "person",
+        "x-error-codes": [
+          "bad_request",
+          "forbidden",
+          "storage",
+          "throttled",
+          "totp_already_enabled",
+          "unauthorized",
+          "wrong_password"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TotpPassword"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TotpSetup"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused with `bad_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `wrong_password`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `totp_already_enabled`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "totp_already_enabled",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Refused with `throttled`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "throttled",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused with `storage`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "storage",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/totp/enable": {
+      "post": {
+        "operationId": "post_auth_totp_enable",
+        "tags": [
+          "auth"
+        ],
+        "summary": "Turn two-step sign-in on with the first code",
+        "description": "Closes the other logins of the person. A person logged in (not a token).",
+        "x-role": "person",
+        "x-error-codes": [
+          "bad_request",
+          "forbidden",
+          "storage",
+          "throttled",
+          "totp_already_enabled",
+          "totp_invalid",
+          "totp_no_setup",
+          "unauthorized"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TotpCode"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TotpCodes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused with `bad_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `totp_invalid`, `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "totp_invalid",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `totp_already_enabled`, `totp_no_setup`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "totp_already_enabled",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Refused with `throttled`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "throttled",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused with `storage`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "storage",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/totp/disable": {
+      "post": {
+        "operationId": "post_auth_totp_disable",
+        "tags": [
+          "auth"
+        ],
+        "summary": "Turn two-step sign-in off",
+        "description": "A person logged in (not a token).",
+        "x-role": "person",
+        "x-error-codes": [
+          "bad_request",
+          "forbidden",
+          "storage",
+          "throttled",
+          "totp_invalid",
+          "totp_not_enabled",
+          "totp_used",
+          "unauthorized",
+          "wrong_password"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TotpProof"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                },
+                "example": {
+                  "ok": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused with `bad_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `totp_invalid`, `totp_used`, `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "totp_invalid",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `wrong_password`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `totp_not_enabled`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "totp_not_enabled",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Refused with `throttled`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "throttled",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused with `storage`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "storage",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/totp/recovery-codes": {
+      "post": {
+        "operationId": "post_auth_totp_recovery_codes",
+        "tags": [
+          "auth"
+        ],
+        "summary": "Make new recovery codes",
+        "description": "A person logged in (not a token).",
+        "x-role": "person",
+        "x-error-codes": [
+          "bad_request",
+          "forbidden",
+          "storage",
+          "throttled",
+          "totp_invalid",
+          "totp_not_enabled",
+          "totp_used",
+          "unauthorized",
+          "wrong_password"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TotpProof"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TotpCodes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused with `bad_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `totp_invalid`, `totp_used`, `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "totp_invalid",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `wrong_password`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `totp_not_enabled`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "totp_not_enabled",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Refused with `throttled`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "throttled",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused with `storage`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "storage",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/users/{name}/totp": {
+      "delete": {
+        "operationId": "delete_users_name_totp",
+        "tags": [
+          "admin"
+        ],
+        "summary": "Take two-step sign-in off another person",
+        "description": "A person who is an administrator only, and not their own account. Their logins are closed. Role admin. Scope `admin:users` if the token is limited by scopes.",
+        "x-role": "admin",
+        "x-scope": "admin:users",
+        "x-error-codes": [
+          "forbidden",
+          "forbidden_scope",
+          "storage",
+          "totp_not_enabled",
+          "unauthorized",
+          "unknown_user"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The name of the user.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                },
+                "example": {
+                  "ok": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused with `unknown_user`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unknown_user",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `totp_not_enabled`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "totp_not_enabled",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused with `storage`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "storage",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/apps": {
       "get": {
         "operationId": "get_auth_apps",
@@ -23482,6 +24171,10 @@
           },
           "password": {
             "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "description": "The code of the authenticator app or a recovery code, for a person with the second step on."
           }
         },
         "required": [
@@ -23563,6 +24256,10 @@
           },
           "disabled": {
             "type": "boolean"
+          },
+          "totp": {
+            "type": "boolean",
+            "description": "True when the person signs in with a second step."
           }
         },
         "required": [
@@ -28668,6 +29365,10 @@
           "station_key": {
             "type": "string",
             "description": "The key of a registered station: the login is made at it, with the application it was registered as."
+          },
+          "code": {
+            "type": "string",
+            "description": "The code of the authenticator app or a recovery code, for a person with the second step on (not asked at a station)."
           }
         },
         "required": [
@@ -29337,6 +30038,110 @@
         ],
         "additionalProperties": false,
         "description": "The light, read-only view of the settings: a few kilobytes, no texts, no secret and no path."
+      },
+      "TotpStatus": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "recovery_left": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "recovery_left"
+        ],
+        "additionalProperties": false
+      },
+      "TotpPassword": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "additionalProperties": false
+      },
+      "TotpCode": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The 6 digits of the authenticator app."
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "additionalProperties": false
+      },
+      "TotpProof": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "description": "A code of the app or a recovery code."
+          }
+        },
+        "required": [
+          "password",
+          "code"
+        ],
+        "additionalProperties": false
+      },
+      "TotpSetup": {
+        "type": "object",
+        "properties": {
+          "secret": {
+            "type": "string",
+            "description": "Base32, shown this once."
+          },
+          "uri": {
+            "type": "string",
+            "description": "The `otpauth://` address a QR code carries."
+          },
+          "digits": {
+            "type": "integer"
+          },
+          "period_s": {
+            "type": "integer"
+          },
+          "expires_in_s": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "secret",
+          "uri",
+          "digits",
+          "period_s",
+          "expires_in_s"
+        ],
+        "additionalProperties": false
+      },
+      "TotpCodes": {
+        "type": "object",
+        "properties": {
+          "recovery_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Shown this once; each works one time."
+          }
+        },
+        "required": [
+          "recovery_codes"
+        ],
+        "additionalProperties": false
       },
       "SettingChange": {
         "type": "object",

@@ -141,15 +141,21 @@ impl From<AuthError> for ApiError {
             | AuthError::BadDays
             | AuthError::BadTemplate
             | AuthError::BadScope => StatusCode::UNPROCESSABLE_ENTITY,
-            AuthError::BadCredentials => StatusCode::UNAUTHORIZED,
+            AuthError::BadCredentials
+            | AuthError::TotpRequired
+            | AuthError::TotpInvalid
+            | AuthError::TotpUsed => StatusCode::UNAUTHORIZED,
             AuthError::Throttled => StatusCode::TOO_MANY_REQUESTS,
             AuthError::UnknownUser
             | AuthError::UnknownToken
             | AuthError::UnknownSession
             | AuthError::UnknownStation => StatusCode::NOT_FOUND,
-            AuthError::UserExists | AuthError::LastAdmin | AuthError::StationLimit => {
-                StatusCode::CONFLICT
-            }
+            AuthError::UserExists
+            | AuthError::LastAdmin
+            | AuthError::StationLimit
+            | AuthError::TotpEnabled
+            | AuthError::TotpNotEnabled
+            | AuthError::TotpNoSetup => StatusCode::CONFLICT,
             AuthError::Storage => StatusCode::INTERNAL_SERVER_ERROR,
         };
         ApiError::new(status, e.code(), "")
@@ -577,6 +583,7 @@ pub fn router(state: Shared) -> Router {
         .merge(crate::api_compat::routes())
         .merge(crate::api_slice::routes())
         .merge(crate::api_system::routes())
+        .merge(crate::api_totp::routes())
         .merge(crate::api_auth::routes())
         .merge(crate::design::routes())
         .layer(DefaultBodyLimit::max(limit))
@@ -758,6 +765,9 @@ async fn setup(
 struct LoginBody {
     name: String,
     password: String,
+    /// The code of the authenticator app or a recovery code, for a user with the second step on.
+    #[serde(default)]
+    code: Option<String>,
 }
 
 async fn login(
@@ -772,21 +782,33 @@ async fn login(
     let name = b.name.clone();
     let audit = s.clone();
     let result = tokio::task::spawn_blocking(move || {
-        s.auth.locked().login_from(&b.name, &b.password, now(), ip)
+        s.auth
+            .locked()
+            .login_from_code(&b.name, &b.password, b.code.as_deref(), now(), ip)
     })
     .await
     .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", ""))?;
     match &result {
-        Ok((_, role, _)) => audit.audit.event(
-            "login",
-            &[("who", &name), ("role", role.name()), ("ip", &shown_ip)],
-        ),
+        Ok((_, role, _, _, recovery)) => {
+            audit.audit.event(
+                "login",
+                &[("who", &name), ("role", role.name()), ("ip", &shown_ip)],
+            );
+            if *recovery {
+                audit
+                    .audit
+                    .event("totp_recovery_used", &[("who", &name), ("ip", &shown_ip)]);
+            }
+        }
+        Err(AuthError::TotpRequired) => audit
+            .audit
+            .event("login_code_needed", &[("who", &name), ("ip", &shown_ip)]),
         Err(e) => audit.audit.event(
             "login_failed",
             &[("who", &name), ("ip", &shown_ip), ("code", e.code())],
         ),
     }
-    let (token, role, expires) = result?;
+    let (token, role, expires, ..) = result?;
     Ok(Json(
         json!({ "token": token, "name": name, "role": role, "expires_s": expires }),
     ))
@@ -1174,12 +1196,14 @@ async fn updates_upload_apply(
 async fn list_users(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
     need(&who, Role::Admin)?;
     need_scope(&who, "admin:users")?;
-    let users: Vec<Value> = s
-        .auth
-        .locked()
+    let auth = s.auth.locked();
+    let users: Vec<Value> = auth
         .users()
         .into_iter()
-        .map(|(name, role, disabled)| json!({ "name": name, "role": role, "disabled": disabled }))
+        .map(|(name, role, disabled)| {
+            let totp = auth.totp_status(&name).0;
+            json!({ "name": name, "role": role, "disabled": disabled, "totp": totp })
+        })
         .collect();
     Ok(Json(Value::Array(users)))
 }

@@ -77,11 +77,11 @@ SCHEMAS: dict[str, dict] = {
     }, ["name", "version", "api_revision", "status"], description="`uptime_s`, `storage`, `recovered_locks` and `features` come only with a valid token."),
     "SetupState": obj({"needed": B}, ["needed"]),
     "SetupRequest": obj({"code": s("The set-up code the server prints on its console."), "name": s(), "password": s(minLength=8, maxLength=128)}, ["code", "name", "password"]),
-    "LoginRequest": obj({"name": s(), "password": s()}, ["name", "password"]),
+    "LoginRequest": obj({"name": s(), "password": s(), "code": s("The code of the authenticator app or a recovery code, for a person with the second step on.")}, ["name", "password"]),
     "LoginResponse": obj({"token": s(), "name": s(), "role": ref("Role"), "expires_s": I}, ["token", "name", "role", "expires_s"]),
     "Session": obj({"name": s(), "role": ref("Role"), "is_token": B}, ["name", "role", "is_token"]),
     "PasswordChange": obj({"old": s(), "new": s(minLength=8, maxLength=128)}, ["old", "new"]),
-    "User": obj({"name": s(), "role": ref("Role"), "disabled": B}, ["name", "role", "disabled"]),
+    "User": obj({"name": s(), "role": ref("Role"), "disabled": B, "totp": {"type": "boolean", "description": "True when the person signs in with a second step."}}, ["name", "role", "disabled"]),
     "NewUser": obj({"name": s("Letters, digits, `.`, `_` and `-`, up to 32.", maxLength=32), "role": ref("Role"), "password": s(minLength=8, maxLength=128)},
                    ["name", "role", "password"]),
     "UserChange": obj({"role": ref("Role"), "password": s(minLength=8, maxLength=128), "disabled": B}),
@@ -336,8 +336,8 @@ op("GET", "/setup", "system", "none", "Ask whether the first administrator is st
 op("POST", "/setup", "system", "none", "Make the first administrator", body="SetupRequest", errors=["bad_setup", "bad_name", "weak_password", "local_only"],
    desc="Needs the set-up code the server prints on its console. With `local_until_setup` on, only the computer the server runs on may call it while there is no user.",
    example={"code": "123456", "name": "juan", "password": "a long password"})
-op("POST", "/login", "auth", "none", "Log in", body="LoginRequest", ok=(200, "LoginResponse", "application/json"), errors=["bad_credentials", "throttled"],
-   desc="Five wrong passwords block the name for a while. The login survives a restart only with `persist_sessions`.",
+op("POST", "/login", "auth", "none", "Log in", body="LoginRequest", ok=(200, "LoginResponse", "application/json"), errors=["bad_credentials", "throttled", "totp_required", "totp_invalid", "totp_used"],
+   desc="Five wrong passwords block the name for a while. The login survives a restart only with `persist_sessions`. A person with two-step sign-in sends `code` too.",
    example={"name": "juan", "password": "a long password"})
 op("POST", "/logout", "auth", "any", "End the login")
 op("GET", "/session", "auth", "any", "Say who is logged in", ok=(200, "Session", "application/json"), example={"name": "juan", "role": "admin", "is_token": False})
@@ -359,7 +359,7 @@ op("GET", "/system/support-bundle", "maintenance", "admin", "Download the suppor
 op("POST", "/system/backup", "maintenance", "admin", "Make an encrypted backup of the data folder", scope="admin:policy", body="BackupRequest",
    ok=(200, {"type": "string", "format": "binary"}, "application/octet-stream"), ok_desc="The backup, sealed with the password (Argon2id and XChaCha20-Poly1305).",
    errors=["backup_off", "forbidden", "confirm_required", "bad_backup_password", "machines_busy", "backup_busy", "storage"],
-   desc="A person only (never a token of a program), with `backup_enabled` on and no job running. The password is kept nowhere: without it the file cannot be opened.")
+   desc="A person only (never a token of a program), with the switch `backup_enabled` on (`PUT /auth/policy`) and no job running. The password is kept nowhere: without it the file cannot be opened.")
 op("GET", "/system/restore", "maintenance", "admin", "See the restore that waits", scope="admin:policy", ok=(200, "RestoreState", "application/json"))
 op("PUT", "/system/restore/upload", "maintenance", "admin", "Upload a backup to restore", scope="admin:policy", body={"type": "string", "format": "binary"}, body_media="application/octet-stream",
    ok=(200, "BackupUploaded", "application/json"), errors=["backup_off", "forbidden", "backup_busy", "too_big", "bad_request", "storage"])
@@ -1116,7 +1116,8 @@ op("GET", "/work/machines/{id}/compat/octoprint", "work", "viewer", "The state o
 # -- the single login of every application (docs/AUTH.md)
 SCHEMAS.update({
     "AppLoginRequest": obj({"name": s(), "password": s(), "app": s("The application the login is for: one of `GET /auth/apps` (`studio`, `android`, `ios`, `watch`, `hmi`, `pcb`, `cam`...)."),
-                            "station_key": s("The key of a registered station: the login is made at it, with the application it was registered as.")},
+                            "station_key": s("The key of a registered station: the login is made at it, with the application it was registered as."),
+                            "code": s("The code of the authenticator app or a recovery code, for a person with the second step on (not asked at a station).")},
                            ["name", "password", "app"]),
     "AppLoginResponse": obj({"token": s(), "name": s(), "role": ref("Role"), "app": s(), "session_id": s("Shown in the list of sessions; the token never is."), "expires_s": I,
                              "station": {"type": "boolean", "description": "True when the login was made at a registered station."},
@@ -1175,7 +1176,7 @@ SCHEMAS.update({
 })
 
 op("POST", "/auth/login", "auth", "none", "Log in for an application", body="AppLoginRequest", ok=(200, "AppLoginResponse", "application/json"),
-   errors=["bad_credentials", "throttled", "bad_app"],
+   errors=["bad_credentials", "throttled", "bad_app", "totp_required", "totp_invalid", "totp_used"],
    desc="Like `POST /login`, and the login says which application it is for. Wrong passwords block the name (`auth_max_failures`, `auth_lockout_s`) and the address (`login_ip_limit`); "
         "a person has at most `auth_max_sessions` logins open (the oldest is closed). Every login, failure and refusal is in the audit, never the password or the token. "
         "With `auth_remember_cookie` on, a login that sends the headers `X-EH3D-Remember: 1` and `X-EH3D-Client` (and, when it sends an `Origin`, the one of the server) also gets the token in an HttpOnly, "
@@ -1209,6 +1210,25 @@ op("POST", "/auth/stations", "auth", "admin", "Register a station", scope="admin
    example={"name": "bench-1", "app": "studio"})
 op("DELETE", "/auth/stations/{id}", "auth", "admin", "Remove a station", scope="admin:tokens", ok=(200, "MachineOperation", "application/json"), errors=["unknown_station"],
    desc="Its key no longer logs in and the logins made with it are closed (`closed`).")
+# -- two-step sign-in (docs/AUTH.md)
+SCHEMAS.update({
+    "TotpStatus": obj({"enabled": B, "recovery_left": I}, ["enabled", "recovery_left"]),
+    "TotpPassword": obj({"password": s()}, ["password"]),
+    "TotpCode": obj({"code": s("The 6 digits of the authenticator app.")}, ["code"]),
+    "TotpProof": obj({"password": s(), "code": s("A code of the app or a recovery code.")}, ["password", "code"]),
+    "TotpSetup": obj({"secret": s("Base32, shown this once."), "uri": s("The `otpauth://` address a QR code carries."), "digits": I, "period_s": I, "expires_in_s": I}, ["secret", "uri", "digits", "period_s", "expires_in_s"]),
+    "TotpCodes": obj({"recovery_codes": arr(S, description="Shown this once; each works one time.")}, ["recovery_codes"]),
+})
+op("GET", "/auth/totp", "auth", "person", "Whether the own account signs in with a second step", ok=(200, "TotpStatus", "application/json"), errors=["forbidden"])
+op("POST", "/auth/totp/setup", "auth", "person", "Make the secret of an authenticator app", body="TotpPassword", ok=(200, "TotpSetup", "application/json"),
+   errors=["wrong_password", "throttled", "totp_already_enabled", "forbidden", "storage"], desc="It waits 10 minutes for its first code; nothing changes until then.")
+op("POST", "/auth/totp/enable", "auth", "person", "Turn two-step sign-in on with the first code", body="TotpCode", ok=(200, "TotpCodes", "application/json"),
+   errors=["totp_invalid", "totp_no_setup", "totp_already_enabled", "throttled", "forbidden", "storage"], desc="Closes the other logins of the person.")
+op("POST", "/auth/totp/disable", "auth", "person", "Turn two-step sign-in off", body="TotpProof", errors=["wrong_password", "totp_invalid", "totp_used", "totp_not_enabled", "throttled", "forbidden", "storage"])
+op("POST", "/auth/totp/recovery-codes", "auth", "person", "Make new recovery codes", body="TotpProof", ok=(200, "TotpCodes", "application/json"),
+   errors=["wrong_password", "totp_invalid", "totp_used", "totp_not_enabled", "throttled", "forbidden", "storage"])
+op("DELETE", "/users/{name}/totp", "admin", "admin", "Take two-step sign-in off another person", scope="admin:users", errors=["unknown_user", "totp_not_enabled", "forbidden", "storage"],
+   desc="A person who is an administrator only, and not their own account. Their logins are closed.")
 op("GET", "/auth/apps", "auth", "any", "The applications the server accepts", ok=(200, "AuthApps", "application/json"))
 op("GET", "/settings/contract", "admin", "admin", "The contract of the settings and their values", scope="admin:policy", ok=(200, "SettingsContract", "application/json"),
    desc="Every key of `server.cfg` with its type, range, default, group, label, short help and warning in eight languages, whether a change is read at once or when the server starts, "

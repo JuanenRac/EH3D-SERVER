@@ -101,8 +101,6 @@ pub const FILE_ONLY: &[&str] = &[
     "tls_cert_file",
     "plain_http_private_only",
     "studio_csp",
-    // the backup carries every account and key of the server
-    "backup_enabled",
     "bambu_lan_port",
     "bambu_lan_timeout_s",
     "printers_enabled",

@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::store;
+use crate::totp::{Factor, Totp, TotpError};
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 #[serde(rename_all = "lowercase")]
@@ -314,7 +315,30 @@ pub enum AuthError {
     UnknownStation,
     /// The server already keeps as many stations as it may.
     StationLimit,
+    /// The password is right and this user also needs the code of their authenticator app.
+    TotpRequired,
+    /// The code of the app, or the recovery code, is not right.
+    TotpInvalid,
+    /// The code was used already.
+    TotpUsed,
+    TotpEnabled,
+    TotpNotEnabled,
+    /// No secret waits for its first code, or it waited too long.
+    TotpNoSetup,
     Storage,
+}
+
+impl From<TotpError> for AuthError {
+    fn from(e: TotpError) -> Self {
+        match e {
+            TotpError::Invalid => AuthError::TotpInvalid,
+            TotpError::Used => AuthError::TotpUsed,
+            TotpError::AlreadyEnabled => AuthError::TotpEnabled,
+            TotpError::NotEnabled => AuthError::TotpNotEnabled,
+            TotpError::NoSetup => AuthError::TotpNoSetup,
+            TotpError::Storage => AuthError::Storage,
+        }
+    }
 }
 
 impl AuthError {
@@ -337,6 +361,12 @@ impl AuthError {
             AuthError::ForbiddenScope => "forbidden_scope",
             AuthError::UnknownStation => "unknown_station",
             AuthError::StationLimit => "station_limit",
+            AuthError::TotpRequired => "totp_required",
+            AuthError::TotpInvalid => "totp_invalid",
+            AuthError::TotpUsed => "totp_used",
+            AuthError::TotpEnabled => "totp_already_enabled",
+            AuthError::TotpNotEnabled => "totp_not_enabled",
+            AuthError::TotpNoSetup => "totp_no_setup",
             AuthError::Storage => "storage",
         }
     }
@@ -477,7 +507,22 @@ pub struct Auth {
     /// The longest a login can be renewed in all, in seconds from the moment it was made.
     refresh_max_secs: u64,
     next_seq: u64,
+    /// The second step of the logins (`src/totp.rs`).
+    totp: Totp,
+    /// Wrong codes of the second step per name: apart from the wrong passwords, so that a right password never starts the count again.
+    code_failures: HashMap<String, (u32, u64)>,
 }
+
+/// What a login shows besides the password.
+#[derive(Clone, Copy)]
+enum Second<'a> {
+    /// The login is made at a registered station, whose key it already holds: no code is asked.
+    Station,
+    Code(Option<&'a str>),
+}
+
+/// A login that was made: the token, the role, how long it lasts, the id of the session and whether a recovery code was spent for it.
+pub type Login = (String, Role, u64, String, bool);
 
 pub const TOKEN_PREFIX: &str = "eh3d_";
 const MAX_FAILURES: u32 = 5;
@@ -581,6 +626,8 @@ impl Auth {
             policy: PasswordPolicy::default(),
             refresh_max_secs: 168 * 3600,
             next_seq: 1,
+            totp: Totp::open(dir)?,
+            code_failures: HashMap::new(),
         })
     }
 
@@ -856,6 +903,41 @@ impl Auth {
             .map(|(token, role, secs, _)| (token, role, secs))
     }
 
+    /// `POST /login` with the code of the second step, when the person has it on.
+    pub fn login_from_code(
+        &mut self,
+        name: &str,
+        password: &str,
+        code: Option<&str>,
+        now: u64,
+        ip: Option<std::net::IpAddr>,
+    ) -> Result<Login, AuthError> {
+        self.login_checked(name, password, Second::Code(code), now, ip, "", 0)
+    }
+
+    /// The login of an application with the code of the second step.
+    #[allow(clippy::too_many_arguments)]
+    pub fn login_with_code(
+        &mut self,
+        name: &str,
+        password: &str,
+        code: Option<&str>,
+        now: u64,
+        ip: Option<std::net::IpAddr>,
+        app: &str,
+        max_sessions: usize,
+    ) -> Result<Login, AuthError> {
+        self.login_checked(
+            name,
+            password,
+            Second::Code(code),
+            now,
+            ip,
+            app,
+            max_sessions,
+        )
+    }
+
     /// The login of an application: the same checks, and the session remembers the application and the address. With `max_sessions` above 0 the oldest login of the
     /// person is closed when they already have that many. Gives the token, the role, how long it lasts in seconds and the id of the session.
     pub fn login_with(
@@ -867,8 +949,43 @@ impl Auth {
         app: &str,
         max_sessions: usize,
     ) -> Result<(String, Role, u64, String), AuthError> {
+        self.login_checked(
+            name,
+            password,
+            Second::Code(None),
+            now,
+            ip,
+            app,
+            max_sessions,
+        )
+        .map(|(token, role, secs, id, _)| (token, role, secs, id))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn login_checked(
+        &mut self,
+        name: &str,
+        password: &str,
+        second: Second<'_>,
+        now: u64,
+        ip: Option<std::net::IpAddr>,
+        app: &str,
+        max_sessions: usize,
+    ) -> Result<Login, AuthError> {
         let shown_ip = ip.map(|a| a.to_string()).unwrap_or_default();
-        self.check_password(name, password, now, ip)?;
+        self.verify_password(name, password, now, ip)?;
+        let mut recovery = false;
+        if let Second::Code(code) = second {
+            let uid = self.uid_of(name).filter(|uid| self.totp.enabled(uid));
+            if let Some(uid) = uid {
+                let code = code
+                    .map(str::trim)
+                    .filter(|c| !c.is_empty())
+                    .ok_or(AuthError::TotpRequired)?;
+                recovery = self.second_step(&uid, name, code, now, ip)? == Factor::Recovery;
+            }
+        }
+        self.clear_failures(name, ip);
         let user = self.users.iter().find(|u| u.name == name && !u.disabled);
         let role = user.map(|u| u.role).unwrap_or(Role::Viewer);
         let uid = user.map(|u| u.uid.clone());
@@ -915,7 +1032,190 @@ impl Auth {
         );
         self.next_seq += 1;
         self.save_sessions(now);
-        Ok((token, role, self.session_secs, id))
+        Ok((token, role, self.session_secs, id, recovery))
+    }
+
+    fn uid_of(&self, name: &str) -> Option<String> {
+        self.users
+            .iter()
+            .find(|u| u.name == name)
+            .map(|u| u.uid.clone())
+    }
+
+    /// The address the limit of wrong passwords counts, if it counts any.
+    fn counted_ip(&self, ip: Option<std::net::IpAddr>) -> Option<std::net::IpAddr> {
+        ip.filter(|a| self.ip_limit > 0 && !self.ip_trusted.contains(a))
+    }
+
+    fn count_address(&mut self, ip: Option<std::net::IpAddr>, now: u64) {
+        let Some(a) = self.counted_ip(ip) else {
+            return;
+        };
+        if self.ip_failures.len() >= MAX_TRACKED_ADDRESSES {
+            self.ip_failures.retain(|_, &mut (_, until)| until > now);
+        }
+        if self.ip_failures.len() < MAX_TRACKED_ADDRESSES || self.ip_failures.contains_key(&a) {
+            let e = self.ip_failures.entry(a).or_insert((0, 0));
+            e.0 += 1;
+            if e.0 >= self.ip_limit {
+                e.1 = now + (self.lockout_base << (e.0 - self.ip_limit).min(6));
+            }
+        }
+    }
+
+    /// Nothing wrong is remembered about who got in.
+    fn clear_failures(&mut self, name: &str, ip: Option<std::net::IpAddr>) {
+        self.failures.remove(name);
+        if let Some(a) = self.counted_ip(ip) {
+            self.ip_failures.remove(&a);
+        }
+    }
+
+    /// The code of the second step, with its own slowdown by name and the one of the address.
+    fn second_step(
+        &mut self,
+        uid: &str,
+        name: &str,
+        code: &str,
+        now: u64,
+        ip: Option<std::net::IpAddr>,
+    ) -> Result<Factor, AuthError> {
+        self.code_throttle(name, now)?;
+        match self.totp.verify(uid, code, now) {
+            Ok(factor) => {
+                self.code_failures.remove(name);
+                Ok(factor)
+            }
+            Err(e) => {
+                if matches!(e, TotpError::Invalid | TotpError::Used) {
+                    self.count_code(name, now, ip);
+                }
+                Err(e.into())
+            }
+        }
+    }
+
+    fn code_throttle(&self, name: &str, now: u64) -> Result<(), AuthError> {
+        match self.code_failures.get(name) {
+            Some(&(_, until)) if until > now => Err(AuthError::Throttled),
+            _ => Ok(()),
+        }
+    }
+
+    fn count_code(&mut self, name: &str, now: u64, ip: Option<std::net::IpAddr>) {
+        let entry = self.code_failures.entry(name.to_string()).or_insert((0, 0));
+        entry.0 = entry.0.saturating_add(1);
+        if entry.0 >= self.max_failures {
+            entry.1 = now + (self.lockout_base << (entry.0 - self.max_failures).min(6));
+        }
+        self.count_address(ip, now);
+    }
+
+    // ---- the second step, as each person manages their own
+
+    /// Whether the person has the second step on and how many recovery codes are left.
+    pub fn totp_status(&self, name: &str) -> (bool, usize) {
+        self.uid_of(name).map_or((false, 0), |uid| {
+            (self.totp.enabled(&uid), self.totp.recovery_left(&uid))
+        })
+    }
+
+    /// A new secret for the person, after their password: the secret in base32 and the address for the app.
+    pub fn totp_begin(
+        &mut self,
+        name: &str,
+        password: &str,
+        now: u64,
+        ip: Option<std::net::IpAddr>,
+    ) -> Result<(String, String), AuthError> {
+        self.check_password(name, password, now, ip)?;
+        let uid = self.uid_of(name).ok_or(AuthError::UnknownUser)?;
+        let secret = self.totp.begin(&uid, now)?;
+        let uri = crate::totp::otpauth_uri(name, &secret);
+        Ok((secret, uri))
+    }
+
+    /// The first code turns it on: the other logins of the person are closed. Gives the recovery codes.
+    pub fn totp_enable(
+        &mut self,
+        name: &str,
+        token: &str,
+        code: &str,
+        now: u64,
+        ip: Option<std::net::IpAddr>,
+    ) -> Result<Vec<String>, AuthError> {
+        let uid = self.uid_of(name).ok_or(AuthError::UnknownUser)?;
+        self.code_throttle(name, now)?;
+        let codes = match self.totp.confirm(&uid, code, now) {
+            Ok(codes) => codes,
+            Err(e) => {
+                if e == TotpError::Invalid {
+                    self.count_code(name, now, ip);
+                }
+                return Err(e.into());
+            }
+        };
+        self.code_failures.remove(name);
+        let kept = sha(token);
+        self.sessions
+            .retain(|hash, s| s.who.name != name || *hash == kept);
+        self.save_sessions(now);
+        Ok(codes)
+    }
+
+    /// The password and a code, both, before the person changes their second step.
+    fn prove(
+        &mut self,
+        name: &str,
+        password: &str,
+        code: &str,
+        now: u64,
+        ip: Option<std::net::IpAddr>,
+    ) -> Result<String, AuthError> {
+        self.verify_password(name, password, now, ip)?;
+        let uid = self.uid_of(name).ok_or(AuthError::UnknownUser)?;
+        if !self.totp.enabled(&uid) {
+            return Err(AuthError::TotpNotEnabled);
+        }
+        self.second_step(&uid, name, code, now, ip)?;
+        self.clear_failures(name, ip);
+        Ok(uid)
+    }
+
+    pub fn totp_disable(
+        &mut self,
+        name: &str,
+        password: &str,
+        code: &str,
+        now: u64,
+        ip: Option<std::net::IpAddr>,
+    ) -> Result<(), AuthError> {
+        let uid = self.prove(name, password, code, now, ip)?;
+        self.totp.remove(&uid)?;
+        Ok(())
+    }
+
+    pub fn totp_new_codes(
+        &mut self,
+        name: &str,
+        password: &str,
+        code: &str,
+        now: u64,
+        ip: Option<std::net::IpAddr>,
+    ) -> Result<Vec<String>, AuthError> {
+        let uid = self.prove(name, password, code, now, ip)?;
+        Ok(self.totp.renew_recovery(&uid)?)
+    }
+
+    /// An administrator takes the second step off another user (a lost phone): their logins are closed.
+    pub fn totp_reset(&mut self, name: &str) -> Result<(), AuthError> {
+        let uid = self.uid_of(name).ok_or(AuthError::UnknownUser)?;
+        if !self.totp.remove(&uid)? {
+            return Err(AuthError::TotpNotEnabled);
+        }
+        self.code_failures.remove(name);
+        self.close_sessions_of(name);
+        Ok(())
     }
 
     /// The password of a login, with the slowdown of the wrong ones by name and by address: the same for a new login and for asking it again.
@@ -926,8 +1226,20 @@ impl Auth {
         now: u64,
         ip: Option<std::net::IpAddr>,
     ) -> Result<(), AuthError> {
-        let ip = ip.filter(|a| self.ip_limit > 0 && !self.ip_trusted.contains(a));
-        if let Some(a) = ip {
+        self.verify_password(name, password, now, ip)?;
+        self.clear_failures(name, ip);
+        Ok(())
+    }
+
+    /// The same without forgetting the wrong ones: a login that still has a code to show has not got in yet.
+    fn verify_password(
+        &mut self,
+        name: &str,
+        password: &str,
+        now: u64,
+        ip: Option<std::net::IpAddr>,
+    ) -> Result<(), AuthError> {
+        if let Some(a) = self.counted_ip(ip) {
             if matches!(self.ip_failures.get(&a), Some(&(_, until)) if until > now) {
                 return Err(AuthError::Throttled);
             }
@@ -953,20 +1265,7 @@ impl Auth {
             }
         };
         if !good {
-            if let Some(a) = ip {
-                if self.ip_failures.len() >= MAX_TRACKED_ADDRESSES {
-                    self.ip_failures.retain(|_, &mut (_, until)| until > now);
-                }
-                if self.ip_failures.len() < MAX_TRACKED_ADDRESSES
-                    || self.ip_failures.contains_key(&a)
-                {
-                    let e = self.ip_failures.entry(a).or_insert((0, 0));
-                    e.0 += 1;
-                    if e.0 >= self.ip_limit {
-                        e.1 = now + (self.lockout_base << (e.0 - self.ip_limit).min(6));
-                    }
-                }
-            }
+            self.count_address(ip, now);
             // names that were never real must not make the map grow for ever: the blocks that ended are forgotten, and a name that is a user is
             // always counted (there are as many as there are users), whatever the invented names have filled
             let table = if exists {
@@ -987,10 +1286,6 @@ impl Auth {
                 entry.1 = now + (self.lockout_base << (entry.0 - self.max_failures).min(6));
             }
             return Err(AuthError::BadCredentials);
-        }
-        self.failures.remove(name);
-        if let Some(a) = ip {
-            self.ip_failures.remove(&a);
         }
         Ok(())
     }
@@ -1185,8 +1480,8 @@ impl Auth {
             }
             return Err(AuthError::BadCredentials);
         };
-        let (token, role, secs, id) =
-            self.login_with(name, password, now, ip, &app, max_sessions)?;
+        let (token, role, secs, id, _) =
+            self.login_checked(name, password, Second::Station, now, ip, &app, max_sessions)?;
         if let Some(session) = self.sessions.get_mut(&sha(&token)) {
             session.station = station;
             session.web |= declared == WEB_APP;
@@ -1453,6 +1748,9 @@ impl Auth {
         {
             return Err(AuthError::LastAdmin);
         }
+        // the second step goes with the user: a file that cannot be written leaves both
+        self.totp.remove(&self.users[index].uid.clone())?;
+        self.code_failures.remove(name);
         self.users.remove(index);
         self.sessions.retain(|_, s| s.who.name != name);
         self.save_sessions(crate::jobs::now());

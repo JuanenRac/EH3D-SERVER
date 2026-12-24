@@ -53,8 +53,10 @@ pub const PREVIOUS_PREFIX: &str = "restore-previous-";
 
 /// What the server itself keeps in the data folder: a restore moves these aside also when the backup has none of them, so that nothing of the present state is
 /// mixed with the restored one. The audit is not here: it is kept as it is.
-const OWN_NAMES: [&str; 32] = [
+const OWN_NAMES: [&str; 34] = [
     "users.json",
+    "totp.json",
+    "totp.key",
     "tokens.json",
     "stations.json",
     "sessions.json",
