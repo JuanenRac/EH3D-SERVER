@@ -503,6 +503,56 @@
       }
     },
     {
+      "key": "mdns_https_port",
+      "group": "network",
+      "type": "integer",
+      "min": 0,
+      "max": 65535,
+      "default": 443,
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "none",
+      "label": {
+        "en": "HTTPS port in the announcement",
+        "es": "Puerto HTTPS del anuncio",
+        "de": "HTTPS-Port in der Ankündigung",
+        "fr": "Port HTTPS de l'annonce",
+        "it": "Porta HTTPS nell'annuncio",
+        "ja": "告知する HTTPS ポート",
+        "zh": "公告中的 HTTPS 端口",
+        "pt": "Porta HTTPS no anúncio"
+      },
+      "help": {
+        "en": "Port of the HTTPS proxy that is announced; 0 announces nothing. Needs tls_cert_file.",
+        "es": "Puerto del proxy HTTPS que se anuncia; 0 no anuncia nada. Requiere tls_cert_file.",
+        "de": "Angekündigter Port des HTTPS-Proxys; 0 kündigt nichts an. Braucht tls_cert_file.",
+        "fr": "Port annoncé du proxy HTTPS ; 0 n'annonce rien. Nécessite tls_cert_file.",
+        "it": "Porta annunciata del proxy HTTPS; 0 non annuncia nulla. Richiede tls_cert_file.",
+        "ja": "告知する HTTPS プロキシのポート。0 は告知しません。tls_cert_file が必要です。",
+        "zh": "公告的 HTTPS 代理端口；0 表示不公告。需要 tls_cert_file。",
+        "pt": "Porta anunciada do proxy HTTPS; 0 não anuncia nada. Requer tls_cert_file."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor."
+      }
+    },
+    {
       "key": "mdns_name",
       "group": "network",
       "type": "string",

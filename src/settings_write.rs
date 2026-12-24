@@ -94,6 +94,7 @@ pub const FILE_ONLY: &[&str] = &[
     // the network, TLS and what the server listens on or reaches
     "listen",
     "mdns_name",
+    "mdns_https_port",
     "trust_forwarded_for",
     "local_until_setup",
     "auth_remember_cookie",

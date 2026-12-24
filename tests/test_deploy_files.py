@@ -5,8 +5,13 @@
 # =============================================================================
 # EH3D-SERVER - tests/test_deploy_files.py: the files of the deployment (systemd units, the Caddy example) say what the guide says they do.    python -I tests/test_deploy_files.py
 import importlib.util
+import os
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -94,7 +99,10 @@ class BackupUnits(unittest.TestCase):
 class Caddy(unittest.TestCase):
     def test_the_proxy_points_at_the_port_the_server_listens_on_by_default(self):
         text = (DEPLOY / "Caddyfile.example").read_text(encoding="utf-8")
-        self.assertIn("tls internal", text)
+        # a fixed certificate of its own: never the short-lived one of Caddy's own authority
+        self.assertNotRegex(text, r"(?m)^\s*tls internal")
+        self.assertRegex(text, r"(?m)^\s*tls /etc/caddy/eh3d\.crt /etc/caddy/eh3d\.key$")
+        self.assertRegex(text, r"(?m)^\s*default_sni cm5\.local$")
         self.assertRegex(text, r"reverse_proxy 127\.0\.0\.1:18200")
         config = (ROOT / "src" / "config.rs").read_text(encoding="utf-8")
         self.assertIn('"0.0.0.0:18200"', config)
@@ -105,11 +113,67 @@ class Caddy(unittest.TestCase):
         self.assertIn("login_ip_limit", guide)
 
 
+@unittest.skipUnless(os.name == "posix" and shutil.which("openssl") and shutil.which("sh"), "needs a POSIX shell and openssl")
+class Certificate(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.dir = Path(self.temp.name)
+        (self.dir / "caddy").mkdir()
+        (self.dir / "server").mkdir()
+
+    def run_script(self, *names):
+        env = dict(os.environ, EH3D_CADDY_DIR=str(self.dir / "caddy"), EH3D_SERVER_DIR=str(self.dir / "server"))
+        return subprocess.run(["sh", str(DEPLOY / "eh3d-cert.sh"), *names], env=env, capture_output=True, text=True, timeout=60)
+
+    def openssl(self, *args):
+        return subprocess.run(["openssl", "x509", "-in", str(self.dir / "caddy" / "eh3d.crt"), "-noout", *args], capture_output=True, text=True, check=True, timeout=60).stdout
+
+    def test_a_renewal_keeps_the_key_and_the_pin(self):
+        first = self.run_script("cm5.local", "192.0.2.10")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        key = (self.dir / "caddy" / "eh3d.key").read_bytes()
+        serial = self.openssl("-serial")
+        pin = re.search(r"eh3d-pin:(\S{44})", first.stdout).group(1)
+        second = self.run_script("cm5.local", "192.0.2.10")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual((self.dir / "caddy" / "eh3d.key").read_bytes(), key)
+        self.assertNotEqual(self.openssl("-serial"), serial)
+        self.assertIn("eh3d-pin:" + pin, second.stdout)
+        self.assertEqual((self.dir / "server" / "eh3d.crt").read_bytes(), (self.dir / "caddy" / "eh3d.crt").read_bytes())
+
+    def test_the_certificate_is_for_a_server_for_825_days_and_names_what_was_given(self):
+        done = self.run_script("cm5.local", "192.0.2.10")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        text = self.openssl("-text")
+        self.assertIn("CA:FALSE", text)
+        self.assertIn("TLS Web Server Authentication", text)
+        self.assertIn("DNS:cm5.local", text)
+        self.assertIn("IP Address:192.0.2.10", text)
+        dates = dict(line.split("=", 1) for line in self.openssl("-dates").splitlines())
+        stamp = "%b %d %H:%M:%S %Y %Z"
+        life = datetime.strptime(dates["notAfter"], stamp) - datetime.strptime(dates["notBefore"], stamp)
+        self.assertEqual(life.days, 825)
+        fingerprint = self.openssl("-fingerprint", "-sha256").strip().split("=", 1)[1].replace(":", "").lower()
+        self.assertIn(fingerprint, done.stdout)
+
+    def test_a_lost_key_is_not_replaced_by_itself_and_a_bad_name_is_refused(self):
+        self.assertEqual(self.run_script("cm5.local").returncode, 0)
+        (self.dir / "caddy" / "eh3d.key").unlink()
+        self.assertNotEqual(self.run_script("cm5.local").returncode, 0)
+        self.assertFalse((self.dir / "caddy" / "eh3d.key").exists())
+        for bad in ("a b", "x\ny", "-days", ""):
+            self.assertNotEqual(self.run_script(bad).returncode, 0, repr(bad))
+        self.assertNotEqual(self.run_script().returncode, 0)
+
+
 class AvahiService(unittest.TestCase):
     def test_the_file_for_avahi_publishes_the_service_the_server_announces(self):
         text = (DEPLOY / "eh3d-server.avahi.service").read_text(encoding="utf-8")
         self.assertIn("<type>_eh3d._tcp</type>", text)
-        self.assertIn("<port>18200</port>", text)
+        self.assertIn("<port>443</port>", text)
+        self.assertIn("scheme=https", text)
+        self.assertNotIn("18200", text)
         self.assertIn("path=/api/v1", text)
         mdns = (ROOT / "src" / "mdns.rs").read_text(encoding="utf-8")
         self.assertIn('"_eh3d", "_tcp", "local"', mdns)

@@ -100,3 +100,52 @@ jobs:
           git -C "$RUNNER_TEMP/notices" fetch -q --depth 1 https://github.com/JuanenRac/EH3D-COMMON.git ea71ffba79e0b9f37b1d6c80e992df662332eb8a
           git -C "$RUNNER_TEMP/notices" checkout -q FETCH_HEAD
           python3 -I "$RUNNER_TEMP/notices/tools/third_party_notices.py" --output docs/THIRD_PARTY_NOTICES --check
+
+  debian12:
+    # the package for the CM5 is built on Ubuntu 22.04 (glibc 2.35) so that it starts on Debian 12 (2.36) and newer: this says so before a release, not after
+    name: The aarch64 binary starts on Debian 12
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 60
+    steps:
+      # the server uses the libraries of the programs, which have to be next to it
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: EH3D-SERVER
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: JuanenRac/EH3D-COMMON
+          ref: 6d3c5f795ca91e734cfc4188271b5bb948402541
+          path: EH3D-COMMON
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: JuanenRac/EH3D-DRILLPRO
+          ref: b243596d24bccfcc2be82d1f65723d72451457c7
+          path: EH3D-DRILLPRO
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: JuanenRac/EH3D-ROUTEPRO
+          ref: 21df0f51056b4fb3f2b502070bdaa01748392522
+          path: EH3D-ROUTEPRO
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: JuanenRac/EH3D-CORE-LIBS
+          ref: v0.1.9
+          path: EH3D-CORE-LIBS
+      - name: Rust toolchain
+        shell: bash
+        working-directory: EH3D-SERVER
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: EH3D-SERVER
+      - name: Build as the release does
+        working-directory: EH3D-SERVER
+        run: cargo build --release --features serial
+      - name: It starts on Debian 12 and answers its health check
+        working-directory: EH3D-SERVER
+        run: docker run --rm --network none -v "$PWD":/w:ro -w /w python:3.12-slim-bookworm python -I tools/smoke_binary.py target/release/eh3d-server

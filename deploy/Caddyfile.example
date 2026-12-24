@@ -1,10 +1,16 @@
-# HTTPS for the EH3D server with Caddy and its own certificate authority (no domain and no internet needed). Install: see "HTTPS" in docs/DEPLOY.md.
-# Copy to /etc/caddy/Caddyfile, put the name or the address of the computer where `cm5.local` is, and `sudo systemctl reload caddy`.
+# HTTPS for the EH3D server with Caddy and a fixed certificate of its own (no domain and no internet needed). Install: see "HTTPS" in docs/DEPLOY.md.
+# First make the certificate (`sudo sh deploy/eh3d-cert.sh cm5.local 192.0.2.10`), then copy this file to /etc/caddy/Caddyfile, put the name and the address of the
+# computer where `cm5.local` and `192.0.2.10` are (the same ones given to the script), and `sudo systemctl reload caddy`.
 #
 # The server itself then listens only on this computer (listen = 127.0.0.1:18200 in server.cfg), so the only way in from the network is this door.
-cm5.local {
-	# a certificate made by the CA that Caddy creates on this computer; install its root certificate on the devices that open the server (see docs/DEPLOY.md)
-	tls internal
+{
+	# a device that connects by address sends no name: it gets the certificate of this site
+	default_sni cm5.local
+}
+
+cm5.local, 192.0.2.10 {
+	# always the same certificate and key, made by deploy/eh3d-cert.sh: the watch, the programs, the phones and the screens pin them
+	tls /etc/caddy/eh3d.crt /etc/caddy/eh3d.key
 
 	# the API, the websocket of the events and the pages of the Studio, all on the same address
 	reverse_proxy 127.0.0.1:18200 {
