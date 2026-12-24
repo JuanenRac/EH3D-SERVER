@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.4.3] - Two-step sign-in, encrypted backups and HTTPS pairing (not tried on a real installation)
+
 ### Added
 
 - **Two-step sign-in with an authenticator app (off by default) and the switch of the encrypted backup:** a person turns on TOTP for their own account (10 one-time recovery codes, stored hashed; secrets sealed; used codes refused; wrong codes limited), an administrator can take it off another person, and `backup_enabled` can now be changed with `PUT /api/v1/auth/policy` by a person who is an administrator. Station keys and tokens of programs keep working without a code. Tried in the tests only, never with a real phone. **Clients:** new routes, the field `code` of the logins and new error codes.
