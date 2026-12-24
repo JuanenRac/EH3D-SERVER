@@ -899,17 +899,25 @@ fn printer_words(written: &str, code: &str) -> Result<Vec<(char, f64)>, String> 
         && chars
             .find(|c| !c.is_whitespace())
             .is_some_and(|c| c.is_ascii_digit() || matches!(c, '-' | '+' | '.'));
-    let text_command = words
-        .iter()
-        .find(|w| w.0 == 'M')
-        .is_some_and(|w| TEXT_COMMANDS.iter().any(|&m| f64::from(m) == w.1));
+    // only the command of the line: an `M117` after a move is one more word of the move
+    let command = words.iter().find(|w| w.0 != 'N');
+    let text_command =
+        command.is_some_and(|w| w.0 == 'M' && TEXT_COMMANDS.iter().any(|&m| f64::from(m) == w.1));
     if !classic || text_command {
         return Ok(words);
     }
     if let Some(what) = glued_number(code) {
         return Err(format!("`{what}...` can be read as one number (hexadecimal or with an exponent) or as two words: write a space between them"));
     }
-    if !asks_something_limited(&words) && !asks_something_limited(&gcode::words(code)) {
+    // the factors of feed and flow are bounded: their `S` is read for certain too (`M220 B` and `M220 R` have none)
+    let factor = words
+        .iter()
+        .any(|w| w.0 == 'M' && (w.1 == 220.0 || w.1 == 221.0));
+    let parentheses = written.split(';').next().unwrap_or("").contains(['(', ')']);
+    if !asks_something_limited(&words)
+        && !asks_something_limited(&gcode::words(code))
+        && !(factor && (parentheses || code.contains(['S', 's'])))
+    {
         return Ok(words);
     }
     if let Some(d) = program
@@ -919,8 +927,8 @@ fn printer_words(written: &str, code: &str) -> Result<Vec<(char, f64)>, String> 
     {
         return Err(format!("{}: {}", d.code, d.message));
     }
-    if written.split(';').next().unwrap_or("").contains(['(', ')']) {
-        return Err("parentheses in a line that moves or heats: the firmware need not take them for a comment".into());
+    if parentheses {
+        return Err("parentheses in a line that moves, heats or sets a factor: the firmware need not take them for a comment".into());
     }
     for (i, (letter, _)) in words.iter().enumerate() {
         if !matches!(letter, 'G' | 'M') && words[..i].iter().any(|w| w.0 == *letter) {
@@ -1816,6 +1824,13 @@ fn disconnected(text: &str) -> PluginError {
     .into()
 }
 
+/// What is known of the heaters after a start that failed.
+enum Heaters {
+    Off,
+    Printing,
+    Unknown,
+}
+
 fn latched_error(why: &str) -> PluginError {
     Fault {
         code: "printer_latched",
@@ -2366,14 +2381,23 @@ impl Printer3dEngine {
         ) {
             return Err(PluginError::Busy);
         }
+        // nothing more is sent once an emergency stop or a fault has latched the machine
         let tell = || -> DriverResult<()> {
             for (heater, target) in &preheat {
+                if self.latched(machine).is_some() {
+                    return Ok(());
+                }
                 driver.set_target(heater, *target)?;
             }
             match kind {
-                "print" => driver.start_print(&name, program.as_deref().unwrap_or(""))?,
+                "print" if self.latched(machine).is_none() => {
+                    driver.start_print(&name, program.as_deref().unwrap_or(""))?
+                }
                 "gcode" => {
                     for line in &commands {
+                        if self.latched(machine).is_some() {
+                            break;
+                        }
                         driver.gcode(line)?;
                     }
                 }
@@ -2383,15 +2407,15 @@ impl Printer3dEngine {
         };
         if let Err(e) = tell() {
             let unanswered = matches!(e, DriverError::Disconnected(_));
-            let cooled = Self::cool_after_failed_start(&driver, unanswered);
+            let heaters = Self::cool_after_failed_start(&driver, unanswered);
             // an emergency stop that came meanwhile: it is stopped again, after what was sent
             if self.latched(machine).is_some() {
                 let _ = driver.emergency_stop();
             } else if let Some(job) = self.jobs.locked().get_mut(native_id) {
-                job.message = if cooled {
-                    "start_failed: the heaters were switched off; if the printer took the job after all, look at it"
-                } else {
-                    "start_failed: the printer is printing, its heaters were left on: look at it"
+                job.message = match heaters {
+                    Heaters::Off => "start_failed: the heaters were switched off; if the printer took the job after all, look at it",
+                    Heaters::Printing => "start_failed: the printer is printing, its heaters were left on: look at it",
+                    Heaters::Unknown => "start_failed: the heaters could not be switched off: look at the printer",
                 }
                 .into();
             }
@@ -2438,9 +2462,9 @@ impl Printer3dEngine {
     }
 
     /// A start that failed half way leaves no heater on with no job: unless the printer is printing (another one started it, or ours did after all), they go off.
-    /// A start that got no answer may still be taken by the printer, which says it is idle for a moment: it is looked at a few times before. Gives whether the
-    /// heaters were switched off.
-    fn cool_after_failed_start(driver: &Arc<dyn PrinterDriver>, unanswered: bool) -> bool {
+    /// A start that got no answer may still be taken by the printer, which says it is idle for a moment: it is looked at a few times before. Gives what is known
+    /// of the heaters: an order that was lost, or refused with a target still shown, does not count as off.
+    fn cool_after_failed_start(driver: &Arc<dyn PrinterDriver>, unanswered: bool) -> Heaters {
         let printing = || {
             driver.state().is_ok_and(|s| {
                 matches!(
@@ -2457,12 +2481,28 @@ impl Printer3dEngine {
             std::thread::sleep(SETTLE_WAIT);
             running = printing();
         }
-        if !running {
-            for h in ["hotend", "bed", "chamber"] {
-                let _ = driver.set_target(h, 0.0);
+        if running {
+            return Heaters::Printing;
+        }
+        let (mut lost, mut refused) = (false, false);
+        for h in ["hotend", "bed", "chamber"] {
+            match driver.set_target(h, 0.0) {
+                Ok(()) => {}
+                Err(DriverError::Disconnected(_)) => lost = true,
+                Err(DriverError::Refused(_)) => refused = true,
             }
         }
-        !running
+        // a printer with no chamber refuses the order for it: what it shows then says whether anything is still set
+        let off = !lost
+            && (!refused
+                || driver
+                    .state()
+                    .is_ok_and(|s| s.heaters.iter().all(|h| h.target_c <= 0.0)));
+        if off {
+            Heaters::Off
+        } else {
+            Heaters::Unknown
+        }
     }
 
     pub fn pause(&self, machine: &str, cfg: &PrinterConfig, native_id: &str) -> PluginResult<()> {
@@ -2499,18 +2539,50 @@ impl Printer3dEngine {
         {
             return Err(PluginError::NotInState);
         }
-        let driver = self.driver(machine, cfg)?;
-        if pause {
-            driver.pause().map_err(from_driver)?;
-        } else {
-            driver.resume().map_err(from_driver)?;
+        if !pause {
+            if let Some(why) = self.latched(machine) {
+                return Err(latched_error(&why));
+            }
         }
-        if let Some(j) = self.jobs.locked().get_mut(native_id) {
-            j.state = if pause {
-                WorkState::Paused
-            } else {
-                WorkState::Running
-            };
+        let driver = self.driver(machine, cfg)?;
+        let sent = if pause {
+            driver.pause()
+        } else {
+            driver.resume()
+        };
+        // an emergency stop that came while the printer was being told: a resume that was on its way is followed by the stop again, answered or not
+        if let Some(why) = self.latched(machine) {
+            if !pause {
+                let _ = driver.emergency_stop();
+            }
+            return Err(latched_error(&why));
+        }
+        sent.map_err(from_driver)?;
+        // a job that a stop ended meanwhile is not brought back
+        let ended = match self.jobs.locked().get_mut(native_id) {
+            Some(j)
+                if matches!(
+                    j.state,
+                    WorkState::Cancelled | WorkState::Failed | WorkState::Stopping
+                ) =>
+            {
+                true
+            }
+            Some(j) => {
+                j.state = if pause {
+                    WorkState::Paused
+                } else {
+                    WorkState::Running
+                };
+                false
+            }
+            None => false,
+        };
+        if ended {
+            if !pause {
+                let _ = Self::stop_printer(&driver);
+            }
+            return Err(PluginError::NotInState);
         }
         Ok(())
     }
@@ -2730,11 +2802,13 @@ impl Printer3dEngine {
             .into());
         }
         let driver = self.driver(machine, cfg)?;
-        driver.set_target(heater, target).map_err(from_driver)?;
+        let sent = driver.set_target(heater, target);
+        // also with no answer: the printer may have taken the target after the stop
         if let Some(why) = self.latched(machine) {
             let _ = driver.set_target(heater, 0.0);
             return Err(latched_error(&why));
         }
+        sent.map_err(from_driver)?;
         Ok(json!({"heater": heater, "target_c": target, "limit_c": limit}))
     }
 
@@ -3922,6 +3996,220 @@ mod tests {
         let targets: Vec<f64> = asked.try_iter().collect();
         assert!(targets.iter().any(|t| *t > 0.0), "{targets:?}");
         assert_eq!(targets[targets.len() - 3..], [0.0, 0.0, 0.0]);
+    }
+
+    /// A printer that has the emergency stop pressed while it is being told one thing (`at`), and can lose the orders to a heater or refuse a print.
+    struct StopsMeanwhile {
+        engine: Arc<std::sync::OnceLock<std::sync::Weak<Printer3dEngine>>>,
+        at: &'static str,
+        heaters_lost: bool,
+        start_refused: bool,
+        told: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl StopsMeanwhile {
+        fn tell(&self, what: &str) {
+            self.told.lock().unwrap().push(what.to_string());
+            if what.split(' ').next() == Some(self.at) {
+                let engine = self
+                    .engine
+                    .get()
+                    .and_then(std::sync::Weak::upgrade)
+                    .unwrap();
+                engine
+                    .emergency_stop("p1", &PrinterConfig::default())
+                    .unwrap();
+            }
+        }
+    }
+
+    impl PrinterDriver for StopsMeanwhile {
+        fn state(&self) -> DriverResult<PrinterState> {
+            Ok(PrinterState {
+                state: "idle",
+                raw: "scripted".into(),
+                heaters: Vec::new(),
+                job: PrinterJob::default(),
+                t_s: 0.0,
+            })
+        }
+
+        fn start_print(&self, _: &str, _: &str) -> DriverResult<()> {
+            self.tell("print");
+            if self.start_refused {
+                return Err(DriverError::Refused("no room for the file".into()));
+            }
+            Ok(())
+        }
+
+        fn pause(&self) -> DriverResult<()> {
+            self.tell("pause");
+            Ok(())
+        }
+
+        fn resume(&self) -> DriverResult<()> {
+            self.tell("resume");
+            Ok(())
+        }
+
+        fn cancel(&self) -> DriverResult<()> {
+            self.tell("cancel");
+            Ok(())
+        }
+
+        fn set_target(&self, _: &str, t: f64) -> DriverResult<()> {
+            self.tell(&format!("heat {t}"));
+            if self.heaters_lost {
+                return Err(DriverError::Disconnected("the link is down".into()));
+            }
+            Ok(())
+        }
+
+        fn emergency_stop(&self) -> DriverResult<()> {
+            self.tell("stop");
+            Ok(())
+        }
+
+        fn gcode(&self, _: &str) -> DriverResult<()> {
+            self.tell("gcode");
+            Ok(())
+        }
+    }
+
+    fn stops_meanwhile(
+        at: &'static str,
+        heaters_lost: bool,
+        start_refused: bool,
+    ) -> (Arc<Printer3dEngine>, Arc<Mutex<Vec<String>>>) {
+        let slot = Arc::new(std::sync::OnceLock::new());
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let (engine_slot, log) = (slot.clone(), told.clone());
+        let engine = Arc::new(Printer3dEngine::with_factory(Box::new(move |_| {
+            Ok(Arc::new(StopsMeanwhile {
+                engine: engine_slot.clone(),
+                at,
+                heaters_lost,
+                start_refused,
+                told: log.clone(),
+            }) as Arc<dyn PrinterDriver>)
+        })));
+        slot.set(Arc::downgrade(&engine)).unwrap();
+        (engine, told)
+    }
+
+    #[test]
+    fn an_emergency_stop_while_a_print_is_resumed_stops_the_printer_again() {
+        let (engine, told) = stops_meanwhile("resume", false, false);
+        let cfg = PrinterConfig::default();
+        let job = engine.prepare("p1", &cfg, &print(PART)).unwrap();
+        engine.start("p1", &cfg, &job.native_id).unwrap();
+        engine.pause("p1", &cfg, &job.native_id).unwrap();
+        let refused = engine.resume("p1", &cfg, &job.native_id).unwrap_err();
+        assert_eq!(refused.code(), "printer_latched");
+        assert_eq!(told.lock().unwrap().last().unwrap(), "stop");
+        let status = engine.status("p1", &cfg, &job.native_id).unwrap();
+        assert_eq!(status.state, WorkState::Cancelled);
+    }
+
+    #[test]
+    fn nothing_more_of_a_job_is_sent_after_an_emergency_stop() {
+        let cfg = PrinterConfig::default();
+        let (engine, told) = stops_meanwhile("heat", false, false);
+        let job = engine
+            .prepare(
+                "p1",
+                &cfg,
+                &json!({"kind": "print", "text": PART, "preheat": true}),
+            )
+            .unwrap();
+        assert_eq!(
+            engine.start("p1", &cfg, &job.native_id).unwrap_err().code(),
+            "printer_latched"
+        );
+        let sent = told.lock().unwrap().clone();
+        assert!(!sent.iter().any(|t| t == "print"), "{sent:?}");
+        assert_eq!(
+            sent.iter().filter(|t| t.starts_with("heat ")).count(),
+            1,
+            "{sent:?}"
+        );
+        let (engine, told) = stops_meanwhile("gcode", false, false);
+        let job = engine
+            .prepare(
+                "p1",
+                &cfg,
+                &json!({"kind": "gcode", "text": "M104 S200\nM140 S60\nM106 S255"}),
+            )
+            .unwrap();
+        assert!(engine.start("p1", &cfg, &job.native_id).is_err());
+        let sent = told.lock().unwrap().clone();
+        assert_eq!(sent.iter().filter(|t| *t == "gcode").count(), 1, "{sent:?}");
+    }
+
+    #[test]
+    fn a_target_with_no_answer_is_switched_off_when_a_stop_came_meanwhile() {
+        let (engine, told) = stops_meanwhile("heat", true, false);
+        let refused = engine
+            .set_temperature(
+                "p1",
+                &PrinterConfig::default(),
+                &json!({"heater": "hotend", "target_c": 200}),
+            )
+            .unwrap_err();
+        assert_eq!(refused.code(), "printer_latched");
+        assert!(told.lock().unwrap().iter().any(|t| t == "heat 0"));
+    }
+
+    #[test]
+    fn a_failed_start_does_not_say_the_heaters_are_off_when_the_order_was_lost() {
+        let cfg = PrinterConfig::default();
+        let (engine, _) = stops_meanwhile("never", true, false);
+        let job = engine
+            .prepare(
+                "p1",
+                &cfg,
+                &json!({"kind": "preheat", "hotend_c": 200, "bed_c": 60}),
+            )
+            .unwrap();
+        assert!(engine.start("p1", &cfg, &job.native_id).is_err());
+        let status = engine.status("p1", &cfg, &job.native_id).unwrap();
+        assert!(
+            status.message.contains("could not be switched off"),
+            "{}",
+            status.message
+        );
+    }
+
+    #[test]
+    fn feed_and_flow_factors_and_lines_with_a_text_word_are_judged_whole() {
+        let cfg = PrinterConfig::default();
+        for hostile in [
+            "M220 S50 S500",
+            "M221 S100 S999",
+            "M220 S 500",
+            "M220 S50 (S500)",
+            "M221 (S999)",
+            "G1 X10 X9999 M117",
+            "G1 F100 F999999 M117",
+            "G1 X0x64 M117",
+            "G1 X10 (X9999) M117",
+        ] {
+            assert_eq!(
+                scan_program(hostile, &cfg).unwrap_err().code,
+                "bad_gcode",
+                "{hostile}"
+            );
+        }
+        for plain in [
+            "M220 S100",
+            "M220 B",
+            "M220 R",
+            "M221 S95",
+            "M117 G1 X1 X2 (layer 2)",
+            "N5 M117 0x1e2",
+        ] {
+            assert!(scan_program(plain, &cfg).is_ok(), "{plain}");
+        }
     }
 
     #[test]
