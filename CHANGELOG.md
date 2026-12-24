@@ -11,6 +11,8 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- **The workflows are checked by zizmor, as advice:** `.github/workflows/zizmor.yml` calls the shared reusable workflow, pinned by its full commit; only a finding of high severity fails the run, and everything from low severity up is listed in the summary of the run.
+- **A clone of a sibling repository is tried again, three times, when the network fails:** the step of the workflow that clones the sibling repositories waits a few seconds and tries again before it fails, so that a runner that is slow to reach GitHub does not turn the run red.
 - A jog or a test fire of a login of Studio needs a live hold-to-run as one of a phone does, also at a registered station, so that a page that is closed, hidden or cut off the network stops the machine.
 
 ## [0.4.1] - With station presence required, a phone can no longer switch heaters on or start a print (simulators only)

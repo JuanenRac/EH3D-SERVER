@@ -1,0 +1,39 @@
+# =============================================================================
+# EH3D-SERVER - .github/workflows/zizmor.yml
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
+# Static analysis of the workflows with zizmor, from the shared reusable workflow pinned by its full commit.
+# It is advice: the findings below high severity are listed in the Job Summary and never fail the run.
+
+name: zizmor
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/**"
+      - ".github/actions/**"
+      - ".github/zizmor.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/**"
+      - ".github/actions/**"
+      - ".github/zizmor.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: zizmor-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  zizmor:
+    name: zizmor
+    permissions:
+      contents: read
+    uses: JuanenRac/JuanenRac/.github/workflows/zizmor.yml@f8fe1010f26372e218756e3d06b5941f817484c4 # main
+    with:
+      min-severity: high

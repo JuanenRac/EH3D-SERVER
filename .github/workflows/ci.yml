@@ -79,6 +79,8 @@ jobs:
           python-version: "3.12"
       - name: Bring the other side and the check of the suite
         run: |
+          # a clone that fails on the network is tried again, three times
+          git() { local n=1; until command git "$@"; do [ "$n" -ge 3 ] && return 1; sleep $((n * 5)); n=$((n + 1)); done; }
           git clone --quiet --depth 1 https://github.com/JuanenRac/EH3D-NODE-BUNGARD-AUX.git
           git clone --quiet --depth 1 https://github.com/JuanenRac/EH3D-DOCS.git
       - name: The routes, query words and fields that the server asks for are in the firmware of the head node
