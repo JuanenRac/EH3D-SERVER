@@ -901,6 +901,53 @@ async fn a_deleted_project_is_hidden_and_only_an_administrator_purges_it() {
 }
 
 #[tokio::test]
+async fn the_list_of_projects_comes_whole_or_in_pages() {
+    let s = server("project-pages");
+    let a = admin(&s).await;
+    let (_, ana) = token(&s, &a, "ana", "operator").await;
+    for name in ["one", "two", "three"] {
+        let (st, b) = call(
+            &s,
+            Method::POST,
+            "/api/v1/projects",
+            Some(&ana),
+            Some(json!({ "name": name })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED, "{b}");
+    }
+    let names = |b: &Value| -> Vec<String> {
+        b.as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    for (query, wanted) in [
+        ("", vec!["three", "two", "one"]),
+        ("?limit=2", vec!["three", "two"]),
+        ("?limit=2&offset=2", vec!["one"]),
+        ("?offset=1", vec!["two", "one"]),
+        ("?offset=9", vec![]),
+        ("?limit=0", vec!["three"]),
+    ] {
+        let path = format!("/api/v1/projects{query}");
+        let (st, b) = call(&s, Method::GET, &path, Some(&ana), None).await;
+        assert_eq!(st, StatusCode::OK, "{query}");
+        assert_eq!(names(&b), wanted, "{query}");
+    }
+    let (st, _) = call(
+        &s,
+        Method::GET,
+        "/api/v1/projects?limit=x",
+        Some(&ana),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn a_token_of_a_design_program_can_never_hold_a_scope_of_the_machines() {
     let s = server("templates");
     let a = admin(&s).await;

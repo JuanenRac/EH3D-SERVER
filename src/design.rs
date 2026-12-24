@@ -189,7 +189,7 @@ pub(crate) fn too_many_lingering() -> bool {
     left.len() >= MOST_LINGERING
 }
 
-/// Makes the program the leader of a group of its own, so that what it starts can be stopped with it (not on Windows, where the tree is found by its parent).
+/// Makes the program the leader of a group of its own, so that what it starts can be stopped with it (on Windows the job object of [`Started`] does that).
 pub(crate) fn own_group(command: &mut Command) {
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(command, 0);
@@ -197,37 +197,123 @@ pub(crate) fn own_group(command: &mut Command) {
     let _ = command;
 }
 
-/// Stops what the program of process `id` started: its group, or on Windows its tree (which is found only while the program itself still runs).
-fn stop_started(id: u32) {
+/// What a program that was just started is stopped with, together with what it starts: its group, or on Windows a job object, which still holds the
+/// processes after the program itself has ended.
+pub(crate) struct Started {
     #[cfg(unix)]
-    let mut stopper = {
-        let mut c = Command::new("/bin/kill");
-        c.args(["-KILL", "--", &format!("-{id}")]);
-        c
-    };
+    id: u32,
     #[cfg(windows)]
-    let mut stopper = {
-        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-        let mut c = Command::new(Path::new(&root).join("System32").join("taskkill.exe"));
-        c.args(["/T", "/F", "/PID", &id.to_string()]);
-        c
-    };
-    let _ = stopper
+    job: Option<job::Job>,
+    #[cfg(windows)]
+    id: u32,
+}
+
+impl Started {
+    pub(crate) fn of(child: &std::process::Child) -> Started {
+        Started {
+            id: child.id(),
+            #[cfg(windows)]
+            job: job::Job::of(child),
+        }
+    }
+
+    /// Stops the group or the job. `ended` says that the program itself is over: without a job object its tree cannot be found then, and its number may
+    /// be of another process by now.
+    fn stop(&self, ended: bool) {
+        #[cfg(unix)]
+        {
+            let _ = ended;
+            run_stopper(Command::new("/bin/kill").args(["-KILL", "--", &format!("-{}", self.id)]));
+        }
+        #[cfg(windows)]
+        {
+            if let Some(job) = &self.job {
+                job.stop();
+            }
+            if !ended {
+                let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+                let taskkill = Path::new(&root).join("System32").join("taskkill.exe");
+                run_stopper(Command::new(taskkill).args([
+                    "/T",
+                    "/F",
+                    "/PID",
+                    &self.id.to_string(),
+                ]));
+            }
+        }
+    }
+}
+
+fn run_stopper(command: &mut Command) {
+    let _ = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
 }
 
+#[cfg(windows)]
+mod job {
+    // calls of Windows that have no safe form in the standard library; each gets a handle that is owned here or by the child
+    #![allow(unsafe_code)]
+
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, TerminateJobObject,
+    };
+
+    /// A job object with one program in it; closing it stops nothing.
+    pub(crate) struct Job(HANDLE);
+
+    // a handle of a job may be used from any thread
+    unsafe impl Send for Job {}
+    unsafe impl Sync for Job {}
+
+    impl Job {
+        pub(crate) fn of(child: &std::process::Child) -> Option<Job> {
+            // SAFETY: no attributes and no name; the handle is closed when the value is dropped
+            let handle = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+            if handle.is_null() {
+                return None;
+            }
+            let job = Job(handle);
+            // SAFETY: both handles are open: ours, and the one the child holds while it is borrowed
+            let put = unsafe { AssignProcessToJobObject(job.0, child.as_raw_handle() as HANDLE) };
+            (put != 0).then_some(job)
+        }
+
+        pub(crate) fn stop(&self) {
+            // SAFETY: the handle is open until the value is dropped
+            unsafe {
+                TerminateJobObject(self.0, 1);
+            }
+        }
+    }
+
+    impl Drop for Job {
+        fn drop(&mut self) {
+            // SAFETY: the handle was opened by `of` and is closed once
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
+    }
+}
+
 /// Stops the program and what it started.
-pub(crate) fn kill_tree(child: &mut std::process::Child) {
-    stop_started(child.id());
+pub(crate) fn kill_tree(child: &mut std::process::Child, started: &Started) {
+    started.stop(false);
     let _ = child.kill();
 }
 
 /// What a reader read, waiting no longer than `wait`. When the pipe is still held by something the program started, that is stopped where it can be; a reader that
 /// still does not end is left behind and `None` is given.
-pub(crate) fn collect(reader: Reader, id: u32, wait: Duration) -> Option<(Vec<u8>, bool)> {
+pub(crate) fn collect(
+    reader: Reader,
+    started: &Started,
+    wait: Duration,
+) -> Option<(Vec<u8>, bool)> {
     let done = |reader: &Reader, wait: Duration| {
         let started = Instant::now();
         while !reader.is_finished() && started.elapsed() < wait {
@@ -236,10 +322,8 @@ pub(crate) fn collect(reader: Reader, id: u32, wait: Duration) -> Option<(Vec<u8
         reader.is_finished()
     };
     if !done(&reader, wait) {
-        // the group outlives its leader; a tree of Windows does not, and the number of an ended process may be of another by now
-        if cfg!(unix) {
-            stop_started(id);
-        }
+        // the group and the job outlive the program
+        started.stop(true);
         if !done(&reader, Duration::from_millis(500)) {
             LINGERING.locked().push(reader);
             return None;
@@ -281,6 +365,7 @@ pub fn run_limited(
     let mut child = command
         .spawn()
         .map_err(|e| format!("the design program did not start ({:?})", e.kind()))?;
+    let group = Started::of(&child);
     let out = drain(child.stdout.take(), max);
     let err = drain(child.stderr.take(), max);
     let started = Instant::now();
@@ -291,20 +376,19 @@ pub fn run_limited(
             Ok(None) => {
                 if started.elapsed() >= timeout {
                     timed_out = true;
-                    kill_tree(&mut child);
+                    kill_tree(&mut child, &group);
                     break child.wait().ok();
                 }
                 std::thread::sleep(Duration::from_millis(25));
             }
             Err(_) => {
-                kill_tree(&mut child);
+                kill_tree(&mut child, &group);
                 break child.wait().ok();
             }
         }
     };
-    let id = child.id();
-    let out = collect(out, id, PIPE_WAIT);
-    let err = collect(err, id, PIPE_WAIT);
+    let out = collect(out, &group, PIPE_WAIT);
+    let err = collect(err, &group, PIPE_WAIT);
     // an output that never ends is a run that did not end in time
     let timed_out = timed_out || out.is_none() || err.is_none();
     let (stdout, cut_out) = out.unwrap_or_default();
@@ -662,17 +746,47 @@ mod tests {
         let (end, held) = std::sync::mpsc::channel();
         let reader = super::drain(Some(Held(held)), 16);
         // no process has this number: nothing is stopped
-        let got = super::collect(reader, u32::MAX - 1, std::time::Duration::from_millis(100));
+        let none = super::Started {
+            id: u32::MAX - 1,
+            #[cfg(windows)]
+            job: None,
+        };
+        let got = super::collect(reader, &none, std::time::Duration::from_millis(100));
         assert!(got.is_none());
         drop(end);
         let (end, held) = std::sync::mpsc::channel::<()>();
         drop(end);
         let reader = super::drain(Some(Held(held)), 16);
-        let got = super::collect(reader, u32::MAX - 1, std::time::Duration::from_secs(10));
+        let got = super::collect(reader, &none, std::time::Duration::from_secs(10));
         assert_eq!(got, Some((Vec::new(), false)));
     }
 
     use super::*;
+
+    /// The program ends at once and leaves a child of its own holding its output: the job object still finds it.
+    #[cfg(windows)]
+    #[test]
+    fn what_an_ended_program_left_behind_is_stopped_on_windows() {
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        let system = Path::new(&root).join("System32");
+        let ping = system.join("ping.exe");
+        let mut child = Command::new(system.join("cmd.exe"))
+            .args(["/d", "/c", "start", "/b"])
+            .arg(&ping)
+            .args(["-n", "60", "127.0.0.1"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let group = super::Started::of(&child);
+        let reader = super::drain(child.stdout.take(), 4096);
+        assert!(child.wait().unwrap().success());
+        let started = Instant::now();
+        let got = super::collect(reader, &group, Duration::from_millis(500));
+        assert!(got.is_some(), "the reader of the pipe ended");
+        assert!(started.elapsed() < Duration::from_secs(20));
+    }
 
     fn running(server: &Path) -> usize {
         let running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());

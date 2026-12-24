@@ -122,8 +122,9 @@ async fn printer_voice(
     let tag = crate::printer_access::LANGS[lang.min(7)].to_string();
     let args = s.cfg.voice_args.clone();
     let timeout = std::time::Duration::from_secs(s.cfg.voice_timeout_s);
+    let asker = who.owner();
     let audio = tokio::task::spawn_blocking(move || {
-        crate::voice::speak(&program, &args, &tag, &text, timeout)
+        crate::voice::speak(&asker, &program, &args, &tag, &text, timeout)
     })
     .await
     .map_err(|_| {
@@ -139,6 +140,11 @@ async fn printer_voice(
             StatusCode::TOO_MANY_REQUESTS,
             "queue_full",
             "as many voices are being made as the server allows",
+        ),
+        crate::voice::VoiceError::TooMany => ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "queue_full",
+            "you have asked for as many voices as one person may in a minute",
         ),
         crate::voice::VoiceError::Failed(why) => {
             ApiError::new(StatusCode::BAD_GATEWAY, "voice_failed", why)
