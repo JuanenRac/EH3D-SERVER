@@ -354,6 +354,17 @@ pub struct ServerConfig {
     /// The pages of Studio carry a Content-Security-Policy that lets them load only from this server. On by default; the headers against framing and sniffing go
     /// out in any case.
     pub studio_csp: bool,
+    /// Whether an administrator may make an encrypted backup of the data folder from a client and restore one (`/api/v1/system/backup` and `restore`). Off by
+    /// default: a backup carries every account and every key of the server, under the password of whoever makes it.
+    pub backup_enabled: bool,
+    /// The largest backup that can be uploaded to be restored, in megabytes.
+    pub backup_restore_max_mb: u64,
+    /// The share of the disk of the data folder in use, in per cent, from which the health of the system warns.
+    pub health_disk_warn_pct: u64,
+    /// The temperature of the computer, in degrees Celsius, from which the health of the system warns.
+    pub health_temp_warn_c: u64,
+    /// How many of the last lines of the audit the support bundle summarises (0: none).
+    pub support_bundle_log_lines: u64,
 }
 
 impl ServerConfig {
@@ -540,6 +551,11 @@ impl Default for ServerConfig {
             motion_unlock_s: 300,
             plain_http_private_only: true,
             studio_csp: true,
+            backup_enabled: false,
+            backup_restore_max_mb: 4096,
+            health_disk_warn_pct: 90,
+            health_temp_warn_c: 80,
+            support_bundle_log_lines: 200,
         }
     }
 }
@@ -1001,6 +1017,19 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
                 c.plain_http_private_only = flag(&key, value).map_err(at)?
             }
             "studio_csp" => c.studio_csp = flag(&key, value).map_err(at)?,
+            "backup_enabled" => c.backup_enabled = flag(&key, value).map_err(at)?,
+            "backup_restore_max_mb" => {
+                c.backup_restore_max_mb = number(&key, value, 1, 102_400).map_err(at)?
+            }
+            "health_disk_warn_pct" => {
+                c.health_disk_warn_pct = number(&key, value, 50, 99).map_err(at)?
+            }
+            "health_temp_warn_c" => {
+                c.health_temp_warn_c = number(&key, value, 40, 110).map_err(at)?
+            }
+            "support_bundle_log_lines" => {
+                c.support_bundle_log_lines = number(&key, value, 0, 5_000).map_err(at)?
+            }
             other => return Err(at(format!("unknown key '{other}'"))),
         }
     }

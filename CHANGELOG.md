@@ -4,6 +4,11 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **An encrypted backup of the data folder and its restore (tested in the tests only, never on a real installation):** `POST /api/v1/system/backup` sends the data folder sealed with a password its maker chooses (Argon2id and XChaCha20-Poly1305, at least 12 characters, kept nowhere); `PUT /api/v1/system/restore/upload` and `POST /api/v1/system/restore` verify the whole file and put it in place at the next start, keeping what it replaces in `restore-previous-<time>`. A person who is an administrator only, with a confirmation, and off until `backup_enabled`. **Clients:** new routes, settings and error codes.
+- **The health of the computer and a support bundle:** `GET /api/v1/system/health` (processor, memory, disk, temperature and warnings, with `health_disk_warn_pct` and `health_temp_warn_c`) and `GET /api/v1/system/support-bundle`, a file built from a list of what may go in, with no name, address, path, password, token or key (`support_bundle_log_lines`). For an administrator. **Clients:** new routes.
+
 ## [0.4.2] - A login of Studio types its password again before it moves a machine or test-fires
 
 ### Added

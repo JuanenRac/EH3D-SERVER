@@ -135,6 +135,13 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/slice` | POST | operator + `jobs:prepare` | Slice a mesh into G-code inside the limits of a printer profile |
 | `/api/v1/slice/bgcode` | POST | operator + `jobs:prepare` | Read a binary G-code file |
 | `/api/v1/stop-all` | POST | any login or token | Stop every machine now, by software |
+| `/api/v1/system/backup` | POST | admin + `admin:policy` | Make an encrypted backup of the data folder |
+| `/api/v1/system/health` | GET | admin + `admin:policy` | The health of the computer of the server |
+| `/api/v1/system/restore` | GET | admin + `admin:policy` | See the restore that waits |
+| `/api/v1/system/restore` | POST | admin + `admin:policy` | Verify the uploaded backup and put it in place at the next start |
+| `/api/v1/system/restore` | DELETE | admin + `admin:policy` | Throw away the uploaded backup and the restore that waits |
+| `/api/v1/system/restore/upload` | PUT | admin + `admin:policy` | Upload a backup to restore |
+| `/api/v1/system/support-bundle` | GET | admin + `admin:policy` | Download the support bundle |
 | `/api/v1/tasks` | GET | viewer + `tasks:read` | List the tasks the caller may see, newest first |
 | `/api/v1/tasks` | POST | operator + `tasks:run` | Make a task |
 | `/api/v1/tasks/:id` | GET | viewer + `tasks:read` | Read a task with its result |

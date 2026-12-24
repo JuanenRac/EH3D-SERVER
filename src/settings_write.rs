@@ -41,6 +41,10 @@ pub const WRITABLE: &[&str] = &[
     "bambu_read_min_interval_s",
     // a service of the server that touches no machine
     "tasks_enabled",
+    // what only changes the figures that are shown, never a protection
+    "health_disk_warn_pct",
+    "health_temp_warn_c",
+    "support_bundle_log_lines",
 ];
 
 /// The limits a client may change, and only to a stricter value: each is a ceiling (a size, a count, a time or a number of runs) whose LOWER value is the
@@ -50,6 +54,7 @@ pub const TIGHTEN_ONLY: &[&str] = &[
     "max_body_mb",
     "max_upload_mb",
     "update_upload_max_mb",
+    "backup_restore_max_mb",
     "artifact_store_gb",
     "catalog_max_mb",
     "catalog_max_items",
@@ -95,6 +100,8 @@ pub const FILE_ONLY: &[&str] = &[
     "tls_cert_file",
     "plain_http_private_only",
     "studio_csp",
+    // the backup carries every account and key of the server
+    "backup_enabled",
     "bambu_lan_port",
     "bambu_lan_timeout_s",
     "printers_enabled",

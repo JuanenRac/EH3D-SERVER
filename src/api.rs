@@ -576,6 +576,7 @@ pub fn router(state: Shared) -> Router {
         .merge(crate::api_app::routes())
         .merge(crate::api_compat::routes())
         .merge(crate::api_slice::routes())
+        .merge(crate::api_system::routes())
         .merge(crate::api_auth::routes())
         .merge(crate::design::routes())
         .layer(DefaultBodyLimit::max(limit))

@@ -322,6 +322,19 @@
       }
     },
     {
+      "id": "system",
+      "label": {
+        "en": "System, backup and diagnostics",
+        "es": "Sistema, copia de seguridad y diagnóstico",
+        "de": "System, Sicherung und Diagnose",
+        "fr": "Système, sauvegarde et diagnostic",
+        "it": "Sistema, copia di sicurezza e diagnostica",
+        "ja": "システム・バックアップ・診断",
+        "zh": "系统、备份与诊断",
+        "pt": "Sistema, cópia de segurança e diagnóstico"
+      }
+    },
+    {
       "id": "design",
       "label": {
         "en": "Design program",
@@ -8027,6 +8040,277 @@
         "ja": "クライアントからはより厳しい（低い）値にのみ変更でき、server.cfg では任意の値に変更できます。サーバーの再起動後に反映されます。低すぎると正当な作業が拒否され、高すぎるとメモリやディスクを消費します。",
         "zh": "客户端只能改为更严格（更低）的值，在 server.cfg 中可改为任意值；服务器重启后生效。过低会拒绝正常工作，过高会占用内存或磁盘。",
         "pt": "Altera-se num cliente apenas para um valor mais restritivo (mais baixo), ou em server.cfg para qualquer um; aplica-se após reiniciar o servidor. Um valor demasiado baixo recusa trabalho legítimo; demasiado alto gasta memória ou disco."
+      }
+    },
+    {
+      "key": "backup_enabled",
+      "group": "system",
+      "type": "boolean",
+      "default": false,
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "security",
+      "label": {
+        "en": "Encrypted backups",
+        "es": "Copias de seguridad cifradas",
+        "de": "Verschlüsselte Sicherungen",
+        "fr": "Sauvegardes chiffrées",
+        "it": "Copie di sicurezza cifrate",
+        "ja": "暗号化バックアップ",
+        "zh": "加密备份",
+        "pt": "Cópias de segurança cifradas"
+      },
+      "help": {
+        "en": "An administrator can download a backup of the data folder, sealed with a password, and restore one.",
+        "es": "Un administrador puede descargar una copia de la carpeta de datos, cifrada con una contraseña, y restaurarla.",
+        "de": "Ein Administrator kann eine mit Passwort verschlüsselte Sicherung des Datenordners herunterladen und wiederherstellen.",
+        "fr": "Un administrateur peut télécharger une sauvegarde du dossier de données, chiffrée avec un mot de passe, et la restaurer.",
+        "it": "Un amministratore può scaricare una copia della cartella dei dati, cifrata con una password, e ripristinarla.",
+        "ja": "管理者はパスワードで暗号化されたデータフォルダーのバックアップをダウンロードし、復元できます。",
+        "zh": "管理员可以下载用密码加密的数据文件夹备份，并进行恢复。",
+        "pt": "Um administrador pode descarregar uma cópia da pasta de dados, cifrada com uma palavra-passe, e repô-la."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts. A looser value weakens the protection of the server.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Un valor más laxo debilita la protección del servidor.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Ein lockererer Wert schwächt den Schutz des Servers.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Une valeur plus souple affaiblit la protection du serveur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Un valore meno rigido indebolisce la protezione del server.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。緩い値にするとサーバーの保護が弱まります。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。较宽松的值会削弱服务器的保护。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Um valor mais permissivo enfraquece a proteção do servidor."
+      }
+    },
+    {
+      "key": "backup_restore_max_mb",
+      "group": "system",
+      "type": "integer",
+      "min": 1,
+      "max": 102400,
+      "default": 4096,
+      "unit": "megabytes",
+      "apply": "restart",
+      "write": {
+        "via": "api",
+        "method": "PUT",
+        "path": "/api/v1/settings/values",
+        "body": {
+          "key": "backup_restore_max_mb",
+          "value": "<value>"
+        },
+        "file": "server.cfg",
+        "mode": "tighten_only",
+        "stricter": "lower"
+      },
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "capacity",
+      "label": {
+        "en": "Largest backup to restore",
+        "es": "Copia máxima a restaurar",
+        "de": "Größte wiederherstellbare Sicherung",
+        "fr": "Sauvegarde maximale à restaurer",
+        "it": "Copia massima da ripristinare",
+        "ja": "復元できるバックアップの最大サイズ",
+        "zh": "可恢复备份大小上限",
+        "pt": "Cópia máxima a repor"
+      },
+      "help": {
+        "en": "Largest backup that can be uploaded to be restored, in megabytes.",
+        "es": "Mayor copia que se puede subir para restaurarla, en megabytes.",
+        "de": "Größte Sicherung, die zum Wiederherstellen hochgeladen werden kann, in Megabyte.",
+        "fr": "Plus grande sauvegarde que l'on peut envoyer pour la restaurer, en mégaoctets.",
+        "it": "Copia più grande che si può caricare per ripristinarla, in megabyte.",
+        "ja": "復元のためにアップロードできるバックアップの最大サイズ (MB 単位)。",
+        "zh": "可上传用于恢复的备份最大值，单位 MB。",
+        "pt": "Maior cópia que se pode carregar para repor, em megabytes."
+      },
+      "warning": {
+        "en": "Changed from a client only to a stricter (lower) value, or in server.cfg to any value; it takes effect after the server restarts. A value too low refuses honest work; one too high spends memory or disk.",
+        "es": "Se cambia desde un cliente solo a un valor más estricto (más bajo), o en server.cfg a cualquiera; se aplica tras reiniciar el servidor. Un valor demasiado bajo rechaza trabajo legítimo; uno demasiado alto consume memoria o disco.",
+        "de": "Wird aus einem Programm nur auf einen strengeren (niedrigeren) Wert geändert, in server.cfg auf jeden; wirkt nach einem Neustart des Servers. Ein zu niedriger Wert weist rechtmäßige Arbeit ab, ein zu hoher verbraucht Speicher oder Platte.",
+        "fr": "Modifié depuis un client seulement vers une valeur plus stricte (plus basse), ou dans server.cfg vers n'importe laquelle ; effectif après le redémarrage du serveur. Une valeur trop basse refuse du travail légitime ; trop haute, elle consomme mémoire ou disque.",
+        "it": "Si cambia da un client solo verso un valore più restrittivo (più basso), o in server.cfg verso uno qualsiasi; ha effetto dopo il riavvio del server. Un valore troppo basso rifiuta lavoro legittimo; troppo alto consuma memoria o disco.",
+        "ja": "クライアントからはより厳しい（低い）値にのみ変更でき、server.cfg では任意の値に変更できます。サーバーの再起動後に反映されます。低すぎると正当な作業が拒否され、高すぎるとメモリやディスクを消費します。",
+        "zh": "客户端只能改为更严格（更低）的值，在 server.cfg 中可改为任意值；服务器重启后生效。过低会拒绝正常工作，过高会占用内存或磁盘。",
+        "pt": "Altera-se num cliente apenas para um valor mais restritivo (mais baixo), ou em server.cfg para qualquer um; aplica-se após reiniciar o servidor. Um valor demasiado baixo recusa trabalho legítimo; demasiado alto gasta memória ou disco."
+      }
+    },
+    {
+      "key": "health_disk_warn_pct",
+      "group": "system",
+      "type": "integer",
+      "min": 50,
+      "max": 99,
+      "default": 90,
+      "apply": "restart",
+      "write": {
+        "via": "api",
+        "method": "PUT",
+        "path": "/api/v1/settings/values",
+        "body": {
+          "key": "health_disk_warn_pct",
+          "value": "<value>"
+        },
+        "file": "server.cfg",
+        "mode": "any"
+      },
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "none",
+      "label": {
+        "en": "Disk warning",
+        "es": "Aviso de disco",
+        "de": "Warnung zum Datenträger",
+        "fr": "Alerte disque",
+        "it": "Avviso disco",
+        "ja": "ディスクの警告",
+        "zh": "磁盘警告",
+        "pt": "Aviso de disco"
+      },
+      "help": {
+        "en": "Share of the disk in use, in per cent, from which the health of the system warns.",
+        "es": "Porcentaje de disco ocupado a partir del cual avisa la salud del sistema.",
+        "de": "Belegter Anteil des Datenträgers in Prozent, ab dem der Systemzustand warnt.",
+        "fr": "Part du disque occupée, en pour cent, à partir de laquelle l'état du système alerte.",
+        "it": "Percentuale di disco occupato da cui lo stato del sistema avvisa.",
+        "ja": "システム状態が警告を出すディスク使用率 (%)。",
+        "zh": "系统状态发出警告的磁盘占用百分比。",
+        "pt": "Percentagem de disco ocupado a partir da qual o estado do sistema avisa."
+      },
+      "warning": {
+        "en": "Changed from a client or in server.cfg; it takes effect after the server restarts.",
+        "es": "Se cambia desde un cliente o en server.cfg; se aplica tras reiniciar el servidor.",
+        "de": "Wird aus einem Programm oder in server.cfg geändert und wirkt nach einem Neustart des Servers.",
+        "fr": "Modifié depuis un client ou dans server.cfg ; effectif après le redémarrage du serveur.",
+        "it": "Si cambia da un client o in server.cfg; ha effetto dopo il riavvio del server.",
+        "ja": "クライアントまたは server.cfg で変更し、サーバーの再起動後に反映されます。",
+        "zh": "可在客户端或 server.cfg 中修改；服务器重启后生效。",
+        "pt": "Altera-se num cliente ou em server.cfg; aplica-se após reiniciar o servidor."
+      }
+    },
+    {
+      "key": "health_temp_warn_c",
+      "group": "system",
+      "type": "integer",
+      "min": 40,
+      "max": 110,
+      "default": 80,
+      "apply": "restart",
+      "write": {
+        "via": "api",
+        "method": "PUT",
+        "path": "/api/v1/settings/values",
+        "body": {
+          "key": "health_temp_warn_c",
+          "value": "<value>"
+        },
+        "file": "server.cfg",
+        "mode": "any"
+      },
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "none",
+      "label": {
+        "en": "Temperature warning",
+        "es": "Aviso de temperatura",
+        "de": "Temperaturwarnung",
+        "fr": "Alerte de température",
+        "it": "Avviso di temperatura",
+        "ja": "温度の警告",
+        "zh": "温度警告",
+        "pt": "Aviso de temperatura"
+      },
+      "help": {
+        "en": "Temperature of the computer, in degrees Celsius, from which the health of the system warns.",
+        "es": "Temperatura del equipo, en grados Celsius, a partir de la cual avisa la salud del sistema.",
+        "de": "Temperatur des Rechners in Grad Celsius, ab der der Systemzustand warnt.",
+        "fr": "Température de l'ordinateur, en degrés Celsius, à partir de laquelle l'état du système alerte.",
+        "it": "Temperatura del computer, in gradi Celsius, da cui lo stato del sistema avvisa.",
+        "ja": "システム状態が警告を出すコンピューターの温度 (°C)。",
+        "zh": "系统状态发出警告的计算机温度（摄氏度）。",
+        "pt": "Temperatura do computador, em graus Celsius, a partir da qual o estado do sistema avisa."
+      },
+      "warning": {
+        "en": "Changed from a client or in server.cfg; it takes effect after the server restarts.",
+        "es": "Se cambia desde un cliente o en server.cfg; se aplica tras reiniciar el servidor.",
+        "de": "Wird aus einem Programm oder in server.cfg geändert und wirkt nach einem Neustart des Servers.",
+        "fr": "Modifié depuis un client ou dans server.cfg ; effectif après le redémarrage du serveur.",
+        "it": "Si cambia da un client o in server.cfg; ha effetto dopo il riavvio del server.",
+        "ja": "クライアントまたは server.cfg で変更し、サーバーの再起動後に反映されます。",
+        "zh": "可在客户端或 server.cfg 中修改；服务器重启后生效。",
+        "pt": "Altera-se num cliente ou em server.cfg; aplica-se após reiniciar o servidor."
+      }
+    },
+    {
+      "key": "support_bundle_log_lines",
+      "group": "system",
+      "type": "integer",
+      "min": 0,
+      "max": 5000,
+      "default": 200,
+      "unit": "lines",
+      "apply": "restart",
+      "write": {
+        "via": "api",
+        "method": "PUT",
+        "path": "/api/v1/settings/values",
+        "body": {
+          "key": "support_bundle_log_lines",
+          "value": "<value>"
+        },
+        "file": "server.cfg",
+        "mode": "any"
+      },
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "none",
+      "label": {
+        "en": "Events in the support bundle",
+        "es": "Sucesos en el paquete de soporte",
+        "de": "Ereignisse im Supportpaket",
+        "fr": "Événements dans le paquet d'assistance",
+        "it": "Eventi nel pacchetto di supporto",
+        "ja": "サポートバンドルのイベント数",
+        "zh": "支持包中的事件数",
+        "pt": "Eventos no pacote de suporte"
+      },
+      "help": {
+        "en": "How many of the last audit events the support bundle lists, without names or addresses (0: none).",
+        "es": "Cuántos de los últimos sucesos de auditoría lista el paquete de soporte, sin nombres ni direcciones (0: ninguno).",
+        "de": "Wie viele der letzten Audit-Ereignisse das Supportpaket auflistet, ohne Namen oder Adressen (0: keine).",
+        "fr": "Combien des derniers événements d'audit le paquet d'assistance liste, sans noms ni adresses (0 : aucun).",
+        "it": "Quanti degli ultimi eventi di audit elenca il pacchetto di supporto, senza nomi né indirizzi (0: nessuno).",
+        "ja": "サポートバンドルに含める直近の監査イベント数。名前やアドレスは含みません (0 はなし)。",
+        "zh": "支持包列出最近多少条审计事件，不含姓名和地址（0 表示不列出）。",
+        "pt": "Quantos dos últimos eventos de auditoria o pacote de suporte lista, sem nomes nem endereços (0: nenhum)."
+      },
+      "warning": {
+        "en": "Changed from a client or in server.cfg; it takes effect after the server restarts.",
+        "es": "Se cambia desde un cliente o en server.cfg; se aplica tras reiniciar el servidor.",
+        "de": "Wird aus einem Programm oder in server.cfg geändert und wirkt nach einem Neustart des Servers.",
+        "fr": "Modifié depuis un client ou dans server.cfg ; effectif après le redémarrage du serveur.",
+        "it": "Si cambia da un client o in server.cfg; ha effetto dopo il riavvio del server.",
+        "ja": "クライアントまたは server.cfg で変更し、サーバーの再起動後に反映されます。",
+        "zh": "可在客户端或 server.cfg 中修改；服务器重启后生效。",
+        "pt": "Altera-se num cliente ou em server.cfg; aplica-se após reiniciar o servidor."
       }
     }
   ],

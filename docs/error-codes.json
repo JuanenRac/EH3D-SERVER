@@ -15,6 +15,16 @@
     "status": 409
   },
   {
+    "code": "backup_busy",
+    "description": "Another backup or restore is in progress.",
+    "status": 409
+  },
+  {
+    "code": "backup_off",
+    "description": "Backups are off: the setting backup_enabled of server.cfg.",
+    "status": 409
+  },
+  {
     "code": "bad_address",
     "description": "The address of a machine or of its drill head node is missing or is not host:port.",
     "status": 422
@@ -32,6 +42,16 @@
   {
     "code": "bad_axis",
     "description": "The axis of a jog is not one of x, y or z.",
+    "status": 422
+  },
+  {
+    "code": "bad_backup",
+    "description": "The backup to restore was not opened (wrong password, damaged or not a backup) or was made by a newer server.",
+    "status": 422
+  },
+  {
+    "code": "bad_backup_password",
+    "description": "The password of a new backup is shorter than 12 characters or longer than 1024 bytes.",
     "status": 422
   },
   {
@@ -350,6 +370,11 @@
     "status": 404
   },
   {
+    "code": "confirm_required",
+    "description": "The request needs its confirmation word in confirm.",
+    "status": 409
+  },
+  {
     "code": "cutter_does_not_fit",
     "description": "The cutter the machine declares (cutter_mm) does not fit in one of the paths of a routing job, so the whole job is refused.",
     "status": 422
@@ -527,6 +552,11 @@
   {
     "code": "no_app_release",
     "description": "The server offers no Android app: the switch app_update_offer is off or no app has been installed from an upload.",
+    "status": 404
+  },
+  {
+    "code": "no_backup_upload",
+    "description": "There is no uploaded backup to restore.",
     "status": 404
   },
   {

@@ -199,6 +199,13 @@ SCHEMAS: dict[str, dict] = {
         "history": arr({"type": "object"}), "components": arr(obj({"id": s(), "name": s(), "installed": s(), "can_undo": B, "newer": B}, extra=True)),
     }, ["enabled"], extra=True),
     "UpdateComponents": obj({"components": arr(S)}, ["components"]),
+    "BackupRequest": obj({"password": s("The password of the backup: 12 characters or more. It is written nowhere.", writeOnly=True), "confirm": s("The word `backup`.")}, ["password", "confirm"]),
+    "RestoreRequest": obj({"password": s("The password the backup was made with.", writeOnly=True), "confirm": s("The word `restore`.")}, ["password", "confirm"]),
+    "SystemHealth": obj({}, extra=True, description="`cpu` (`cores`, `usage_pct`, `load_1m`), `memory` (`total_mb`, `available_mb`, `used_pct`), `disk` of the data folder (`total_mb`, `free_mb`, `used_pct`), `temperature_c`, `process` (`memory_mb`), `os`, `arch`, `uptime_s`, `at`, `warnings` (`disk_high`, `temperature_high`, `memory_high`) and `thresholds`. A figure the system does not offer is null."),
+    "SupportBundle": obj({}, extra=True, description="`server`, `health`, `recovered_locks`, `settings` (only numbers and switches), `counts` and `recent_events` (moment, event, and of a refusal the method and the status). No name, address, path, password, token or key."),
+    "RestoreState": obj({"enabled": B, "max_mb": I, "uploaded_bytes": {"type": ["integer", "null"]}, "pending": {"type": ["object", "null"]}}, ["enabled", "max_mb", "uploaded_bytes", "pending"]),
+    "RestoreStaged": obj({"ok": B, "restart_required": B, "server_version": S, "created": I}, ["ok", "restart_required", "server_version", "created"]),
+    "BackupUploaded": obj({"ok": B, "uploaded_bytes": I}, ["ok", "uploaded_bytes"]),
     "UpdateUploaded": obj({"ok": B, "file": s(), "size": I, "sha256": s()}, ["ok", "file", "size", "sha256"]),
     "AppOffer": obj({"offered": B, "available": B, "version": s(), "version_code": I, "size": I, "sha256": s()}, ["offered", "available"]),
     "HeadStatus": {"type": "object", "additionalProperties": True, "description": "As the node answers: `node`, `camera`, `camera_model`, `laser`, `rpm`, `temp_c`, `heat`, `protect_open`, `uptime_s`."},
@@ -291,7 +298,8 @@ TAGS = [
     ("folder-projects", "The .eh3d project files of one folder of the server and their branches, read only (off until the setting project_folder is set)."),
     ("store", "The project store of every application: projects, files with versions, editing locks and the .eh3dproj container."),
     ("catalogs", "Shared catalogs the applications read: materials, tools, machine profiles, footprints, symbols and components."),
-    ("slice", "Slicing a mesh into G-code inside the limits of a printer profile (off until the switch slice_enabled is on)."),    ("work", "Plugins and their machines, the generic queue of jobs with its history, the stream of events and the notifications."),
+    ("slice", "Slicing a mesh into G-code inside the limits of a printer profile (off until the switch slice_enabled is on)."),    ("maintenance", "The health of the computer, the support bundle and the encrypted backup of the data folder (administrators)."),
+    ("work", "Plugins and their machines, the generic queue of jobs with its history, the stream of events and the notifications."),
 ]
 SECURITY_BEARER = [{"bearerAuth": []}]
 SECURITY_OPEN = [{"bearerAuth": []}, {"ticketAuth": []}]
@@ -342,6 +350,23 @@ op("GET", "/events", "system", "viewer", "Open the websocket of the events", sec
           q("token", S, "The token itself; accepted only when `url_token` is on in `server.cfg`.")],
    desc="The first text is `hello` with the summaries of the jobs; then `job`, `job_removed`, `machine`, `task`, `task_removed`, `project`, `revision` and `project_removed`, "
         "the last four only for who may see them; `resync` tells a client that fell behind to ask again. The server pings every `events_ping_s` and closes idle connections.")
+
+# -- maintenance
+op("GET", "/system/health", "maintenance", "admin", "The health of the computer of the server", scope="admin:policy", ok=(200, "SystemHealth", "application/json"),
+   desc="Processor, memory, disk of the data folder and temperature, with the thresholds of `server.cfg` that are passed.")
+op("GET", "/system/support-bundle", "maintenance", "admin", "Download the support bundle", scope="admin:policy", ok=(200, "SupportBundle", "application/json"),
+   desc="A JSON file to find a fault with. It is built from a list of what may go in: it carries no name, address, path, password, token or key.")
+op("POST", "/system/backup", "maintenance", "admin", "Make an encrypted backup of the data folder", scope="admin:policy", body="BackupRequest",
+   ok=(200, {"type": "string", "format": "binary"}, "application/octet-stream"), ok_desc="The backup, sealed with the password (Argon2id and XChaCha20-Poly1305).",
+   errors=["backup_off", "forbidden", "confirm_required", "bad_backup_password", "machines_busy", "backup_busy", "storage"],
+   desc="A person only (never a token of a program), with `backup_enabled` on and no job running. The password is kept nowhere: without it the file cannot be opened.")
+op("GET", "/system/restore", "maintenance", "admin", "See the restore that waits", scope="admin:policy", ok=(200, "RestoreState", "application/json"))
+op("PUT", "/system/restore/upload", "maintenance", "admin", "Upload a backup to restore", scope="admin:policy", body={"type": "string", "format": "binary"}, body_media="application/octet-stream",
+   ok=(200, "BackupUploaded", "application/json"), errors=["backup_off", "forbidden", "backup_busy", "too_big", "bad_request", "storage"])
+op("POST", "/system/restore", "maintenance", "admin", "Verify the uploaded backup and put it in place at the next start", scope="admin:policy", body="RestoreRequest",
+   ok=(200, "RestoreStaged", "application/json"), errors=["backup_off", "forbidden", "confirm_required", "bad_backup", "no_backup_upload", "machines_busy", "backup_busy", "storage"],
+   desc="The whole file is opened and verified first; a wrong password or a damaged file changes nothing. The server has to be restarted: it then moves what it replaces to `restore-previous-<time>` in the data folder. What is changed between this call and the restart is in that folder, not in the restored data.")
+op("DELETE", "/system/restore", "maintenance", "admin", "Throw away the uploaded backup and the restore that waits", scope="admin:policy", errors=["backup_off", "forbidden", "backup_busy", "storage"])
 
 # -- admin
 op("GET", "/users", "admin", "admin", "List the users", scope="admin:users", ok=(200, arr(ref("User")), "application/json"))
