@@ -218,6 +218,11 @@ impl<L: SerialLink> PrinterDriver for MarlinDriver<L> {
             job.name = tr.name.clone();
             job.elapsed_s = tr.started.map_or(0.0, |s| s.elapsed().as_secs_f64());
         }
+        // a print from the card that the server did not start (at the panel of the printer, or before the server started)
+        if !tr.active && matches!(sd, SdStatus::Printing { .. }) {
+            state = "printing";
+            raw = "SD printing".into();
+        }
         Ok(PrinterState {
             state,
             raw,

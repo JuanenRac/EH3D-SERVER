@@ -228,6 +228,16 @@ pub trait MachinePlugin: Send + Sync {
     }
 
     /// The routes under `/api/v1/work/machines/{id}/` this plugin answers besides the generic ones.
+    /// Looks, now and then, for heaters of the machines of the kind that were left hot with no job, and switches them off after `after` (`None`: the switch
+    /// is off). Nothing to do for a kind that heats nothing by itself.
+    fn idle_heaters(
+        &self,
+        _st: &Arc<AppState>,
+        _after: Option<std::time::Duration>,
+        _now: std::time::Instant,
+    ) {
+    }
+
     fn routes(&self) -> &'static [MachineRoute] {
         &[]
     }

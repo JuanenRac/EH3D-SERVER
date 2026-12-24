@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **A 3D printer left hot with no job is switched off (safety; tested with the simulator and with models of a printer, nothing was tried on a printer):** the heaters of a machine of the plugin `printer3d` that stay hot for 30 minutes with no job and no new order go off. On by default, with `printer_idle_heat_off` and `printer_idle_heat_off_min` in `server.cfg` and on the security page. A printer with a job running or held, one that does not answer or one whose state is not known is left alone. A Marlin print from the card that the server did not start now shows as printing, and Klipper at work with no print of its own is not taken for idle.
+
 ## [0.4.4] - Printer stop and limit gaps closed (safety)
 
 ### Fixed

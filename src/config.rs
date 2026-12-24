@@ -359,6 +359,10 @@ pub struct ServerConfig {
     /// Whether an administrator may make an encrypted backup of the data folder from a client and restore one (`/api/v1/system/backup` and `restore`). Off by
     /// default: a backup carries every account and every key of the server, under the password of whoever makes it.
     pub backup_enabled: bool,
+    /// Whether the heaters of a 3D printer of the plugin `printer3d` that are left hot with no job are switched off. On by default.
+    pub printer_idle_heat_off: bool,
+    /// How long, in minutes, a heater stays hot with no job and no new order before it is switched off.
+    pub printer_idle_heat_off_min: u64,
     /// The largest backup that can be uploaded to be restored, in megabytes.
     pub backup_restore_max_mb: u64,
     /// The share of the disk of the data folder in use, in per cent, from which the health of the system warns.
@@ -555,6 +559,8 @@ impl Default for ServerConfig {
             plain_http_private_only: true,
             studio_csp: true,
             backup_enabled: false,
+            printer_idle_heat_off: true,
+            printer_idle_heat_off_min: 30,
             backup_restore_max_mb: 4096,
             health_disk_warn_pct: 90,
             health_temp_warn_c: 80,
@@ -1024,6 +1030,10 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
             }
             "studio_csp" => c.studio_csp = flag(&key, value).map_err(at)?,
             "backup_enabled" => c.backup_enabled = flag(&key, value).map_err(at)?,
+            "printer_idle_heat_off" => c.printer_idle_heat_off = flag(&key, value).map_err(at)?,
+            "printer_idle_heat_off_min" => {
+                c.printer_idle_heat_off_min = number(&key, value, 1, 1_440).map_err(at)?
+            }
             "backup_restore_max_mb" => {
                 c.backup_restore_max_mb = number(&key, value, 1, 102_400).map_err(at)?
             }

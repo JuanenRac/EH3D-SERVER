@@ -8,6 +8,7 @@
 //! Moonraker, OctoPrint) are in `src/printer_drivers.rs`. This file hands the engine the machines that were made with `POST /api/v1/work/machines` for the plugin `printer3d`.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
@@ -87,6 +88,33 @@ impl MachinePlugin for Printer3dPlugin {
             "limits": { "commands": MAX_COMMANDS },
             "evidence": "simulator",
         })
+    }
+
+    fn idle_heaters(&self, st: &Arc<AppState>, after: Option<Duration>, now: Instant) {
+        let Some(after) = after else {
+            self.engine.forget_idle_heaters();
+            return;
+        };
+        for (machine, _) in work_machine_ids(st, "printer3d") {
+            let Ok(cfg) = Self::config(st, &machine) else {
+                continue;
+            };
+            let Some(done) = self
+                .engine
+                .switch_off_idle_heaters(&machine, &cfg, after, now)
+            else {
+                continue;
+            };
+            st.audit.event(
+                "printer_heat_idle_off",
+                &[
+                    ("machine", &machine),
+                    ("heaters", &done.heaters.join(",")),
+                    ("minutes", &(after.as_secs() / 60).to_string()),
+                    ("result", if done.sent { "sent" } else { "failed" }),
+                ],
+            );
+        }
     }
 
     fn routes(&self) -> &'static [MachineRoute] {

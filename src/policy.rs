@@ -75,6 +75,9 @@ pub struct Hot {
     pub password_deny_name: bool,
     /// Whether an administrator may make and restore encrypted backups of the data folder.
     pub backup_enabled: bool,
+    /// Whether the heaters of a 3D printer left hot with no job are switched off, and after how many minutes. Read at each look.
+    pub printer_idle_heat_off: bool,
+    pub printer_idle_heat_off_min: u64,
 }
 
 /// The keys that can be changed, in the order the policy shows them.
@@ -112,6 +115,8 @@ pub const KEYS: &[&str] = &[
     "password_classes",
     "password_deny_name",
     "backup_enabled",
+    "printer_idle_heat_off",
+    "printer_idle_heat_off_min",
 ];
 
 /// The keys whose change is kept at once but is read when the server starts (the address cannot be changed under a server that is listening).
@@ -182,6 +187,8 @@ impl Hot {
             password_classes: c.password_classes,
             password_deny_name: c.password_deny_name,
             backup_enabled: c.backup_enabled,
+            printer_idle_heat_off: c.printer_idle_heat_off,
+            printer_idle_heat_off_min: c.printer_idle_heat_off_min,
         }
     }
 
@@ -221,6 +228,8 @@ impl Hot {
             "password_classes" => json!(self.password_classes),
             "password_deny_name" => json!(self.password_deny_name),
             "backup_enabled" => json!(self.backup_enabled),
+            "printer_idle_heat_off" => json!(self.printer_idle_heat_off),
+            "printer_idle_heat_off_min" => json!(self.printer_idle_heat_off_min),
             _ => return None,
         })
     }
@@ -261,6 +270,8 @@ impl Hot {
             "password_classes" => self.password_classes >= 2,
             "password_deny_name" => self.password_deny_name,
             "backup_enabled" => !self.backup_enabled,
+            "printer_idle_heat_off" => self.printer_idle_heat_off,
+            "printer_idle_heat_off_min" => self.printer_idle_heat_off_min <= 30,
             _ => true,
         }
     }
@@ -305,6 +316,10 @@ impl Hot {
             "password_classes" => self.password_classes = whole(value, key, 1, 4)? as usize,
             "password_deny_name" => self.password_deny_name = flag(value, key)?,
             "backup_enabled" => self.backup_enabled = flag(value, key)?,
+            "printer_idle_heat_off" => self.printer_idle_heat_off = flag(value, key)?,
+            "printer_idle_heat_off_min" => {
+                self.printer_idle_heat_off_min = whole(value, key, 1, 1_440)?
+            }
             other => {
                 return Err(PolicyError::Bad(format!(
                     "{other} cannot be changed while the server runs"

@@ -335,6 +335,7 @@ impl AppState {
         // the tasks that were queued when the server stopped go on, and what waited long enough is cleaned
         state.tasks_pump();
         state.start_work_thread();
+        state.start_heat_thread();
         state.artifact_housekeeping();
         Ok(state)
     }
