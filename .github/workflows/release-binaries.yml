@@ -90,7 +90,6 @@ jobs:
           - { os: ubuntu-22.04, label: linux-x86_64, ext: "", archive: tar.gz }
           - { os: ubuntu-22.04-arm, label: linux-aarch64, ext: "", archive: tar.gz }
           - { os: windows-latest, label: windows-x86_64, ext: ".exe", archive: zip }
-          - { os: macos-latest, label: macos-arm64, ext: "", archive: tar.gz }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
