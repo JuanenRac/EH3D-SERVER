@@ -8097,16 +8097,20 @@
       "group": "system",
       "type": "boolean",
       "default": false,
-      "apply": "restart",
+      "apply": "now",
       "write": {
-        "via": "file",
-        "method": null,
-        "path": null,
-        "file": "server.cfg"
+        "via": "policy",
+        "method": "PUT",
+        "path": "/api/v1/auth/policy",
+        "body": {
+          "key": "backup_enabled",
+          "value": "<value>",
+          "confirm_weak": "<true when the new value is looser than recommended>"
+        }
       },
-      "role": null,
-      "scope": null,
-      "confirm_when_looser": false,
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": true,
       "secret": false,
       "risk": "security",
       "label": {
@@ -8130,14 +8134,14 @@
         "pt": "Um administrador pode descarregar uma cópia da pasta de dados, cifrada com uma palavra-passe, e repô-la."
       },
       "warning": {
-        "en": "Set in server.cfg; it takes effect after the server restarts. A looser value weakens the protection of the server.",
-        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Un valor más laxo debilita la protección del servidor.",
-        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Ein lockererer Wert schwächt den Schutz des Servers.",
-        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Une valeur plus souple affaiblit la protection du serveur.",
-        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Un valore meno rigido indebolisce la protezione del server.",
-        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。緩い値にするとサーバーの保護が弱まります。",
-        "zh": "在 server.cfg 中设置；服务器重启后生效。较宽松的值会削弱服务器的保护。",
-        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Um valor mais permissivo enfraquece a proteção do servidor."
+        "en": "Takes effect at once. A looser value weakens the protection of the server.",
+        "es": "Se aplica al instante. Un valor más laxo debilita la protección del servidor.",
+        "de": "Wirkt sofort. Ein lockererer Wert schwächt den Schutz des Servers.",
+        "fr": "Prend effet immédiatement. Une valeur plus souple affaiblit la protection du serveur.",
+        "it": "Ha effetto subito. Un valore meno rigido indebolisce la protezione del server.",
+        "ja": "すぐに反映されます。緩い値にするとサーバーの保護が弱まります。",
+        "zh": "立即生效。较宽松的值会削弱服务器的保护。",
+        "pt": "Aplica-se de imediato. Um valor mais permissivo enfraquece a proteção do servidor."
       }
     },
     {

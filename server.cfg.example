@@ -34,7 +34,8 @@ update_allow_upload = false
 update_upload_max_mb = 64
 # Whether an administrator may make an encrypted backup of the data folder from a client (POST /api/v1/system/backup) and restore one. Off by default: a backup
 # carries every account and every key of the server, sealed with the password of whoever makes it (at least 12 characters, kept nowhere). A restore is verified
-# whole and put in place at the next start of the server; what it replaces is kept in a folder restore-previous-<time> of the data folder.
+# whole and put in place at the next start of the server; what it replaces is kept in a folder restore-previous-<time> of the data folder. A switch of the security
+# page of Studio too: a change made there is kept in policy.json and wins over this line.
 backup_enabled = false
 # The most megabytes of a backup uploaded to be restored (1 to 102400).
 backup_restore_max_mb = 4096

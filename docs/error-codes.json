@@ -21,7 +21,7 @@
   },
   {
     "code": "backup_off",
-    "description": "Backups are off: the setting backup_enabled of server.cfg.",
+    "description": "Backups are off: the switch backup_enabled (the security page or server.cfg).",
     "status": 409
   },
   {
@@ -903,6 +903,36 @@
     "code": "too_many_holes",
     "description": "More holes than one inspection takes.",
     "status": 422
+  },
+  {
+    "code": "totp_already_enabled",
+    "description": "Two-step sign-in is already on for this person.",
+    "status": 409
+  },
+  {
+    "code": "totp_invalid",
+    "description": "The code of the authenticator app, or the recovery code, is not right (403 on the routes of the account).",
+    "status": 401
+  },
+  {
+    "code": "totp_no_setup",
+    "description": "There is no set-up of two-step sign-in waiting for its first code: it ran out after 10 minutes or was never started.",
+    "status": 409
+  },
+  {
+    "code": "totp_not_enabled",
+    "description": "Two-step sign-in is not on for this person.",
+    "status": 409
+  },
+  {
+    "code": "totp_required",
+    "description": "The password is right and this person signs in with a second step: send the login again with code.",
+    "status": 401
+  },
+  {
+    "code": "totp_used",
+    "description": "That code was used already: wait for the next one (403 on the routes of the account).",
+    "status": 401
   },
   {
     "code": "unauthorized",

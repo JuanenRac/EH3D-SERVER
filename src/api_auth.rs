@@ -70,6 +70,9 @@ struct AppLogin {
     /// The key of a registered station: the login is then made at that station, with the application it was registered as.
     #[serde(default)]
     station_key: Option<String>,
+    /// The code of the authenticator app or a recovery code, for a user with the second step on (a login at a registered station is not asked for it).
+    #[serde(default)]
+    code: Option<String>,
 }
 
 async fn login(
@@ -105,17 +108,29 @@ async fn login(
         let mut auth = state.auth.locked();
         match &b.station_key {
             // the application is the station's, whatever the client named
-            Some(key) => auth.login_at_station(&b.name, &b.password, key, now(), ip, max, &b.app),
+            Some(key) => auth
+                .login_at_station(&b.name, &b.password, key, now(), ip, max, &b.app)
+                .map(|(token, role, secs, id, app)| (token, role, secs, id, app, false)),
             None => auth
-                .login_with(&b.name, &b.password, now(), ip, &b.app, max)
-                .map(|(token, role, secs, id)| (token, role, secs, id, b.app.clone())),
+                .login_with_code(
+                    &b.name,
+                    &b.password,
+                    b.code.as_deref(),
+                    now(),
+                    ip,
+                    &b.app,
+                    max,
+                )
+                .map(|(token, role, secs, id, recovery)| {
+                    (token, role, secs, id, b.app.clone(), recovery)
+                }),
         }
     })
     .await
     .map_err(|_| internal())?;
     let station = if at_station { "yes" } else { "no" };
     match &result {
-        Ok((_, role, _, id, app)) => s.audit.event(
+        Ok((_, role, _, id, app, _)) => s.audit.event(
             "login",
             &[
                 ("who", &name),
@@ -126,6 +141,10 @@ async fn login(
                 ("session", id),
                 ("ip", &shown_ip),
             ],
+        ),
+        Err(AuthError::TotpRequired) => s.audit.event(
+            "login_code_needed",
+            &[("who", &name), ("app", &declared), ("ip", &shown_ip)],
         ),
         Err(e) => s.audit.event(
             "login_failed",
@@ -138,7 +157,11 @@ async fn login(
             ],
         ),
     }
-    let (token, role, expires, id, app) = result?;
+    let (token, role, expires, id, app, recovery) = result?;
+    if recovery {
+        s.audit
+            .event("totp_recovery_used", &[("who", &name), ("ip", &shown_ip)]);
+    }
     // "remember me" in the cookie: only when the switch is on, the page asked for it and it is the page the server serves
     let asks = headers
         .get(crate::api::REMEMBER_HEADER)
@@ -585,6 +608,11 @@ async fn policy(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
             json!(h.mdns_announce),
             h.is_safe("mdns_announce"),
         ),
+        switch(
+            "backup_enabled",
+            json!(h.backup_enabled),
+            h.is_safe("backup_enabled"),
+        ),
         switch("compat_api", json!(h.compat_api), h.is_safe("compat_api")),
         switch(
             "compat_write",
@@ -804,6 +832,14 @@ async fn write_setting(
     })))
 }
 
+fn person_only_switch() -> ApiError {
+    ApiError::new(
+        StatusCode::FORBIDDEN,
+        "forbidden",
+        "only a person who is an administrator switches the backup: log in",
+    )
+}
+
 #[derive(Deserialize)]
 struct PolicyChange {
     key: String,
@@ -821,6 +857,10 @@ async fn change_policy(
 ) -> ApiResult {
     crate::api::need(&who, Role::Admin)?;
     crate::api::need_scope(&who, "admin:policy")?;
+    // the backup carries every account and key of the server: a person switches it, never a token of a program
+    if b.key == "backup_enabled" && who.is_token {
+        return Err(person_only_switch());
+    }
     // a key of server.cfg that the policy does not change: say where it is set instead of a bare refusal
     if !crate::policy::KEYS.contains(&b.key.as_str()) && crate::settings::entry(&b.key).is_some() {
         return Err(ApiError::new(

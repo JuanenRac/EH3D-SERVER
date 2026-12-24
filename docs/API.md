@@ -13,6 +13,7 @@ Everything is under `/api/v1/` and answers JSON. A mistake is `{"error": "<code>
 | `POST /setup` | none | `{"code","name","password"}`: makes the first administrator with the set-up code the server prints on its console |
 | `POST /login` | none | `{"name","password"}` gives `{"token","name","role","expires_s"}`; five wrong passwords block the name for a while (`429 throttled`). The login survives a restart of the server (`persist_sessions` of `server.cfg`, off by default: only the SHA-256 of the token is kept on the disk) until it expires or is ended with `POST /logout` |
 | `POST /logout` | any | ends the login |
+| `GET /api/v1/auth/totp` and the routes under it, `DELETE /api/v1/users/:name/totp` | a person; admin for the last | two-step sign-in with an authenticator app (`docs/AUTH.md`, "Two-step sign-in"); `POST /login` then takes `code` too |
 | `GET /session` | any | `{"name","role","is_token"}` |
 | `PUT /account` | a person | `{"old","new"}`: changes the own password; wrong old passwords count like wrong passwords of a login (`429 throttled`) |
 | `GET /users`, `POST /users` | admin | `{"name","role","password"}` creates |
@@ -204,7 +205,7 @@ For an administrator (a token needs the scope `admin:policy`).
 | `POST /api/v1/system/restore` | Body `{ "password", "confirm": "restore" }`: opens and verifies the whole uploaded file and leaves it for the next start. `422 bad_backup` for a wrong password, a damaged file or a backup of a newer server; nothing is changed then. Answers `restart_required`. |
 | `DELETE /api/v1/system/restore` | Throws away the uploaded file and the restore that waits. |
 
-The backup and the restore are for a **person** who is an administrator (a token of a program is `403 forbidden`), are off until `backup_enabled = true` in `server.cfg` (`409 backup_off`), ask for the word in `confirm` (`409 confirm_required`), wait for no job to be running (`409 machines_busy`) and go one at a time (`409 backup_busy`). The password is in no file and in no log, and without it the backup cannot be opened.
+The backup and the restore are for a **person** who is an administrator (a token of a program is `403 forbidden`), are off until the switch `backup_enabled` is on (`409 backup_off`; the security page of Studio, `PUT /api/v1/auth/policy`, by a person who is an administrator, or `backup_enabled = true` in `server.cfg`), ask for the word in `confirm` (`409 confirm_required`), wait for no job to be running (`409 machines_busy`) and go one at a time (`409 backup_busy`). The password is in no file and in no log, and without it the backup cannot be opened.
 
 **What is in a backup.** Every file of the data folder, except the open logins, what is half written, the scratch folders, the folders of the updates and of Studio when they sit inside it, and settings files. `server.cfg` is not in it: keep your own copy. **The file** is a header in the clear (`EH3DBKUP`, format 1, the costs of Argon2id, salt, nonce prefix) and chunks of 64 KiB sealed with XChaCha20-Poly1305; the key is Argon2id of the password (64 MiB, 3 passes).
 
@@ -444,7 +445,7 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `artifact_in_use` | 409 | A task still works on this artifact or made it: remove the task first. |
 | `authorization_required` | 409 | The server asks for the authorization of a job of this plugin before it starts (work_require_authorization) and the job has none for its present hash. |
 | `backup_busy` | 409 | Another backup or restore is in progress. |
-| `backup_off` | 409 | Backups are off: the setting backup_enabled of server.cfg. |
+| `backup_off` | 409 | Backups are off: the switch backup_enabled (the security page or server.cfg). |
 | `bad_address` | 422 | The address of a machine or of its drill head node is missing or is not host:port. |
 | `bad_app` | 422 | The name of the application is not one this server accepts (lower case letters, digits and hyphens, one of the known applications or of auth_extra_apps). |
 | `bad_artifact` | 422 | The description of an artifact does not fit (name, format, result_type, inputs or params). |
@@ -621,6 +622,12 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `too_big` | 422 | The request or the work is bigger than the server accepts (413 for a body over max_body_mb). |
 | `too_many_clients` | 429 | As many clients listen to the stream of events as events_clients_max allows. |
 | `too_many_holes` | 422 | More holes than one inspection takes. |
+| `totp_already_enabled` | 409 | Two-step sign-in is already on for this person. |
+| `totp_invalid` | 401 | The code of the authenticator app, or the recovery code, is not right (403 on the routes of the account). |
+| `totp_no_setup` | 409 | There is no set-up of two-step sign-in waiting for its first code: it ran out after 10 minutes or was never started. |
+| `totp_not_enabled` | 409 | Two-step sign-in is not on for this person. |
+| `totp_required` | 401 | The password is right and this person signs in with a second step: send the login again with code. |
+| `totp_used` | 401 | That code was used already: wait for the next one (403 on the routes of the account). |
 | `unauthorized` | 401 | The token is missing, not valid or has expired. |
 | `unit_unknown` | 422 | A Gerber or Excellon file uses coordinates before it says its units. |
 | `unknown_artifact` | 404 | There is no artifact with this id, or it belongs to somebody else. |

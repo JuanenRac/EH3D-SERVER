@@ -53,6 +53,11 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/auth/stations` | GET | admin + `admin:tokens` | List the registered stations |
 | `/api/v1/auth/stations` | POST | admin + `admin:tokens` | Register a station |
 | `/api/v1/auth/stations/:id` | DELETE | admin + `admin:tokens` | Remove a station |
+| `/api/v1/auth/totp` | GET | a person | Whether the own account signs in with a second step |
+| `/api/v1/auth/totp/disable` | POST | a person | Turn two-step sign-in off |
+| `/api/v1/auth/totp/enable` | POST | a person | Turn two-step sign-in on with the first code |
+| `/api/v1/auth/totp/recovery-codes` | POST | a person | Make new recovery codes |
+| `/api/v1/auth/totp/setup` | POST | a person | Make the secret of an authenticator app |
 | `/api/v1/blobs/:sha` | HEAD | viewer + `artifacts:read` | Ask whether the caller can see bytes with this hash |
 | `/api/v1/catalogs` | GET | viewer + `catalog:read` | List the catalogs |
 | `/api/v1/catalogs/:catalog` | GET | viewer + `catalog:read` | Search a catalog |
@@ -169,6 +174,7 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/users` | POST | admin + `admin:users` | Create a user |
 | `/api/v1/users/:name` | PUT | admin + `admin:users` | Change a user |
 | `/api/v1/users/:name` | DELETE | admin + `admin:users` | Delete a user |
+| `/api/v1/users/:name/totp` | DELETE | admin + `admin:users` | Take two-step sign-in off another person |
 | `/api/v1/work/farm/jobs` | POST | operator + `jobs:prepare` | Share a print among the free 3D printers |
 | `/api/v1/work/jobs` | GET | viewer + `machines:view` | List the jobs of the generic queue, newest first |
 | `/api/v1/work/jobs` | POST | operator + `jobs:prepare` | Prepare a job on a machine of any plugin |

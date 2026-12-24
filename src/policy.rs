@@ -73,6 +73,8 @@ pub struct Hot {
     pub password_min_len: usize,
     pub password_classes: usize,
     pub password_deny_name: bool,
+    /// Whether an administrator may make and restore encrypted backups of the data folder.
+    pub backup_enabled: bool,
 }
 
 /// The keys that can be changed, in the order the policy shows them.
@@ -109,6 +111,7 @@ pub const KEYS: &[&str] = &[
     "password_min_len",
     "password_classes",
     "password_deny_name",
+    "backup_enabled",
 ];
 
 /// The keys whose change is kept at once but is read when the server starts (the address cannot be changed under a server that is listening).
@@ -178,6 +181,7 @@ impl Hot {
             password_min_len: c.password_min_len,
             password_classes: c.password_classes,
             password_deny_name: c.password_deny_name,
+            backup_enabled: c.backup_enabled,
         }
     }
 
@@ -216,6 +220,7 @@ impl Hot {
             "password_min_len" => json!(self.password_min_len),
             "password_classes" => json!(self.password_classes),
             "password_deny_name" => json!(self.password_deny_name),
+            "backup_enabled" => json!(self.backup_enabled),
             _ => return None,
         })
     }
@@ -255,6 +260,7 @@ impl Hot {
             "password_min_len" => self.password_min_len >= 8,
             "password_classes" => self.password_classes >= 2,
             "password_deny_name" => self.password_deny_name,
+            "backup_enabled" => !self.backup_enabled,
             _ => true,
         }
     }
@@ -298,6 +304,7 @@ impl Hot {
             "password_min_len" => self.password_min_len = whole(value, key, 8, 128)? as usize,
             "password_classes" => self.password_classes = whole(value, key, 1, 4)? as usize,
             "password_deny_name" => self.password_deny_name = flag(value, key)?,
+            "backup_enabled" => self.backup_enabled = flag(value, key)?,
             other => {
                 return Err(PolicyError::Bad(format!(
                     "{other} cannot be changed while the server runs"

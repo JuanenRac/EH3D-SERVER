@@ -4,7 +4,7 @@
 // GPL-3.0-or-later - see LICENSE
 // =============================================================================
 //! The routes of the system: the health of the computer, the support bundle, the encrypted backup and its restore. All of them are for an administrator; the
-//! backup and the restore are also for a person only (never a token of a program), ask for a confirmation and are off until `backup_enabled`. The password of a
+//! backup and the restore are also for a person only (never a token of a program), ask for a confirmation and are off until `backup_enabled` (a switch of the security page). The password of a
 //! backup is read from the request and is not written anywhere.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -53,11 +53,11 @@ fn keeper(s: &Shared, who: &Identity) -> Result<(), ApiError> {
             "a token of a program does not make or restore backups: log in as a person",
         ));
     }
-    if !s.cfg.backup_enabled {
+    if !s.policy.get().backup_enabled {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             "backup_off",
-            "backups are off: set backup_enabled = true in server.cfg",
+            "backups are off: an administrator switches them on (backup_enabled)",
         ));
     }
     Ok(())
@@ -391,7 +391,7 @@ async fn restore_state(State(s): State<Shared>, Authed(who, _): Authed) -> ApiRe
         .ok()
         .map(|m| m.len());
     Ok(Json(json!({
-        "enabled": s.cfg.backup_enabled,
+        "enabled": s.policy.get().backup_enabled,
         "max_mb": s.cfg.backup_restore_max_mb,
         "uploaded_bytes": uploaded,
         "pending": backup::pending(dir).map(|m| m.view()),

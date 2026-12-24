@@ -125,7 +125,7 @@ sudo systemctl start eh3d-backup.service && ls -l /var/backups/eh3d-server      
 
 To restore: stop the server, move the data folder aside, unpack a copy (`tar -xzf eh3d-data-....tar.gz -C /var/lib/eh3d-server --strip-components=1`), give it back to the user `eh3d` and start the server. The copies hold the password hashes and the tokens of the nodes: keep them as private as the data. A copy on the same disk does not protect against the disk: copy them elsewhere too. `python3 -I tests/test_backup.py` tests the script without systemd.
 
-**An encrypted copy from Studio.** With `backup_enabled = true` in `server.cfg` an administrator can also download an encrypted backup of the data folder and restore it, without a shell (see `docs/API.md`). The copy of the timer above is not encrypted. A restore takes effect at the next start: `sudo systemctl restart eh3d-server`.
+**An encrypted copy from Studio.** With the switch `backup_enabled` on (the security page of Studio, an administrator, or `backup_enabled = true` in `server.cfg`) an administrator can also download an encrypted backup of the data folder and restore it, without a shell (see `docs/API.md`). The copy of the timer above is not encrypted. A restore takes effect at the next start: `sudo systemctl restart eh3d-server`.
 
 ## The pages of Studio
 
