@@ -475,7 +475,7 @@ version = "0.0.1"
 
 [[package]]
 name = "eh3d-common"
-version = "0.4.9"
+version = "0.5.3"
 dependencies = [
  "chrono",
  "eh3d-container",
@@ -521,7 +521,7 @@ dependencies = [
 
 [[package]]
 name = "eh3d-drillpro"
-version = "0.3.0"
+version = "0.3.4"
 dependencies = [
  "eh3d-archive",
  "eh3d-bungard-formats",
@@ -580,18 +580,18 @@ dependencies = [
 
 [[package]]
 name = "eh3d-parser-common"
-version = "0.1.9"
+version = "0.2.3"
 
 [[package]]
 name = "eh3d-parser-gcode"
-version = "0.1.9"
+version = "0.2.3"
 dependencies = [
  "eh3d-parser-common",
 ]
 
 [[package]]
 name = "eh3d-parser-hpgl"
-version = "0.1.9"
+version = "0.2.3"
 dependencies = [
  "eh3d-parser-common",
 ]
@@ -617,7 +617,7 @@ dependencies = [
 
 [[package]]
 name = "eh3d-routepro"
-version = "0.2.7"
+version = "0.3.1"
 dependencies = [
  "eh3d-bungard-formats",
  "eh3d-drillpro",
@@ -643,7 +643,7 @@ version = "0.0.1"
 
 [[package]]
 name = "eh3d-server"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "argon2 0.5.3",
  "axum",
