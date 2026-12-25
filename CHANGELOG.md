@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.4.6] - Node firmware updates, state over MQTT, scheduled jobs and a switch for moving by hand
+
 ### Added
 
 - The state of the server can be published on an MQTT broker of your own, off by default (`mqtt_publish_enabled`, a switch of the security page): status with a last will, job counts and the state and progress of each machine, as retained JSON (`docs/MQTT.md`). The server only publishes; TLS with a pinned certificate is optional and without it only a broker on the local network is taken. Tried against a broker in memory only.
