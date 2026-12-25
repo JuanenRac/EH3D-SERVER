@@ -253,6 +253,8 @@ A node is `id`, `kind`, `name`, `address`, `token` (`********` or empty; the tok
 
 **Versions of the firmware of the nodes** (read only, off until `node_versions_enabled` is on; `501 node_versions_off`). `GET /nodes/versions` (viewer, `machines:view`) lists the registered feeder and head nodes (what the poller heard last) and the node of the drill head of every machine that names one (asked for its open status), each with `kind` (`feeder`, `head`, `drill_head`), `id`, `name`, `machine`, `version`, `expected` (`node_version_feeder`, `node_version_head`, `node_version_drill_head`), `state` (`unchecked`, `unknown`, `behind`, `current`, `ahead`), `enabled` and `notice` (in use and `behind` or `unknown`), and a `summary` with the counts. The server never updates a node: an update is made at the panel of the node by its administrator (`update: "at_the_node"`). Tested against nodes in memory only.
 
+**Update of the firmware of the drilling nodes** (off until `node_update_enabled` is on; `409 node_update_off`; `docs/NODE_UPDATE.md`). Administrators: `GET|POST /node-updates`, `DELETE /node-updates/{id}`, `GET /node-updates/{id}/info`, `POST /node-updates/{id}/image` (checks a signed image, writes nothing) and `POST /node-updates/{id}/send` (`{"sha256","confirm": true}`). Registering and updating need a person, not a token. The key of a node is in the answer of its registration only. Tested against a node in memory only.
+
 **Settings** (`server.cfg`, read when the server starts): `pnp_nodes_enabled`, `pnp_nodes_max` (1 to 200), `pnp_node_poll_s` (1 to 3600, 1 by default; below the time after which a node goes safe for not hearing the server), `pnp_node_silence_s` (2 to 3600) and `pnp_node_timeout_s` (1 to 30). All five are in `docs/settings-contract.json` with their texts in the eight languages.
 
 ## The printers the server watches
@@ -467,6 +469,7 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `bad_design_request` | 422 | The request to run the design program does not fit: the kind is not one of check, bom, fabpack or panel, the board file is missing, or the options are not accepted for the kind. |
 | `bad_feed` | 422 | The feed of a jog is not a number above 0 and up to jog_max_feed of the machine. |
 | `bad_filename` | 422 | The name of a file is not safe: empty, absolute, with .. or a drive, with control characters, a reserved name of Windows, too long, or the same as another in other letter case. |
+| `bad_firmware_image` | 422 | The file is not the application image of a node: no description, no version or not one board it is for. |
 | `bad_gcode` | 422 | A line of the G-code program cannot be sent (control characters, a $ line that is not allowed, a line too long). |
 | `bad_gerber` | 422 | A Gerber or Excellon file cannot be read: the format, a coordinate or a command is wrong, or the file holds no data. |
 | `bad_heater` | 422 | The heater is not hotend, bed or chamber. |
@@ -497,7 +500,11 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `bad_setup` | 403 | The set-up code is wrong, or the server already has a user. |
 | `bad_share` | 422 | The sharing does not fit: give a user or a token, not the owner, with an access that exists for it. |
 | `bad_sorting` | 422 | The sorting of the holes is not one the program knows. |
+| `bad_update_node` | 422 | The registration of a node to update is not valid (id, name, kind, board, address or machine). |
 | `confirm_required` | 409 | The request needs its confirmation word in confirm. |
+| `firmware_not_newer` | 409 | The image is not newer than the firmware the node runs. |
+| `firmware_unsigned` | 422 | The image has no good signature of the releases. |
+| `firmware_wrong_node` | 422 | The image or the node at the address is of another firmware or board than the node that was registered. |
 | `machine_limit_looser` | 422 | A limit of a machine can only be made stricter through the API; loosen it in the file of the machines on the server. |
 | `bad_spindle` | 422 | The spindle, the switch or the limits of a spindle are not valid. |
 | `bad_station` | 422 | The station of a machine is not made of lowercase letters, digits and hyphens (up to 32). |
@@ -564,6 +571,10 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `no_inspection` | 404 | No quality check has been made on this machine since the server started. |
 | `no_project` | 422 | The artifact a task works on does not exist or cannot be seen. |
 | `no_work` | 422 | The job has no holes, no paths and no lines to run. |
+| `node_unreachable` | 502 | The node did not answer or the connection was cut while the image was sent; the node keeps the firmware it runs. |
+| `node_update_disabled` | 409 | The node does not take updates from the server: its panel has it off, or its firmware has no such thing. |
+| `node_update_off` | 409 | Updating the firmware of the nodes is off: the switch node_update_enabled (the security page or server.cfg). |
+| `node_update_refused` | 502 | The node refused the update and keeps the firmware it runs. |
 | `node_versions_off` | 501 | The versions of the firmware of the nodes are not read on this server (node_versions_enabled). |
 | `not_cancellable` | 409 | The job is neither ready nor running. |
 | `not_in_state` | 409 | A job is held while it runs and resumed while it is held. |
@@ -573,6 +584,7 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `not_running` | 409 | The job is not running. |
 | `not_stopped` | 409 | Only a cancelled or failed job can be gone on from. |
 | `not_supported` | 501 | The plugin of the machine does not support this operation (for example, holding a drilling job), or its machines are made elsewhere. |
+| `nothing_staged` | 409 | There is no checked image of this person waiting for this confirmation. |
 | `out_of_table` | 422 | A hole or a path is outside the table of the machine. |
 | `out_of_travel` | 422 | A move of the program or of a jog goes outside the travel of the machine (the machine's switch is on reject). |
 | `outside_course` | 422 | The work goes past the course of an axis (the machine's switch is on reject). |
@@ -655,9 +667,11 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `unknown_task` | 404 | There is no task with this id, or it belongs to somebody else. |
 | `unknown_token` | 404 | There is no token with this id. |
 | `unknown_tool` | 422 | The job uses a tool that it does not describe. |
+| `unknown_update_node` | 404 | There is no node to update with this id. |
 | `unknown_upload` | 404 | There is no upload with this id, or it belongs to somebody else. |
 | `unknown_user` | 404 | There is no user with this name. |
 | `unknown_version` | 404 | The file has no such version (or it was dropped past project_versions_kept). |
+| `update_node_exists` | 409 | A node with this id or address is already registered, or the list of nodes to update is full. |
 | `update_pending` | 409 | An update that restarts the server is waiting or running: no job is prepared, resumed or started until it ends, because the restart would stop it. |
 | `update_refused` | 409 | The update helper refused the request. |
 | `update_upload_off` | 409 | Uploading the files of a release is off: the switch update_allow_upload of the security page. |

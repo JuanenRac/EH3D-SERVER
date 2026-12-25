@@ -576,6 +576,7 @@ pub fn router(state: Shared) -> Router {
         .merge(crate::api_tasks::routes())
         .merge(crate::api_pnp_nodes::routes())
         .merge(crate::node_versions::routes())
+        .merge(crate::api_node_update::routes())
         .merge(crate::api_printers::routes())
         .merge(crate::api_artifacts::routes())
         .merge(crate::api_projects::routes())

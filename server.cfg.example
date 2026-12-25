@@ -157,6 +157,10 @@ job_schedule_grace_min = 5
 # (Studio, phones, panels and programs). On, they still need the password typed again at Studio and the button held. A switch of the security page of Studio that
 # takes effect at once.
 hand_motion_enabled = false
+# ---- updating the firmware of the drilling nodes from the server (docs/NODE_UPDATE.md). Off by default. On, an administrator who logged in registers each node (the server
+# makes a key that is pasted once at the panel of the node), sends it a signed image and confirms it; the machine of the node has to be still. A switch of the security
+# page of Studio that takes effect at once.
+node_update_enabled = false
 # The hottest the nozzle (1 to 300) and the bed (1 to 100) may be asked, in degrees; a client can only lower them.
 bambu_write_nozzle_max_c = 300
 bambu_write_bed_max_c = 100

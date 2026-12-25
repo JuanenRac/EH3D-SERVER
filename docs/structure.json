@@ -313,6 +313,20 @@
           }
         },
         {
+          "name": "node_update.rs",
+          "tree_name": "node_update.rs api_node_update.rs",
+          "desc": {
+            "en": "updating the firmware of the drilling nodes",
+            "es": "la actualización del firmware de los nodos de taladrado",
+            "de": "die Firmware-Aktualisierung der Bohrknoten",
+            "fr": "la mise à jour du firmware des nœuds de perçage",
+            "it": "l'aggiornamento del firmware dei nodi di foratura",
+            "ja": "穴あけノードのファームウェア更新",
+            "zh": "钻孔节点的固件更新",
+            "pt": "a atualização do firmware dos nós de furação"
+          }
+        },
+        {
           "desc": {
             "en": "the simulated CNC machine and the Gerber and CAM workers",
             "es": "la máquina CNC simulada y los trabajadores Gerber y CAM",

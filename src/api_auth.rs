@@ -640,6 +640,11 @@ async fn policy(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
             h.is_safe("hand_motion_enabled"),
         ),
         switch(
+            "node_update_enabled",
+            json!(h.node_update_enabled),
+            h.is_safe("node_update_enabled"),
+        ),
+        switch(
             "mqtt_publish_enabled",
             json!(h.mqtt_publish_enabled),
             h.is_safe("mqtt_publish_enabled"),
@@ -898,6 +903,14 @@ async fn change_policy(
             StatusCode::FORBIDDEN,
             "forbidden",
             "only a person who is an administrator switches moving by hand on: log in",
+        ));
+    }
+    // nor the update of the firmware of the nodes
+    if b.key == "node_update_enabled" && who.is_token && b.value != Value::Bool(false) {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "only a person who is an administrator switches the update of the nodes on: log in",
         ));
     }
     // a key of server.cfg that the policy does not change: say where it is set instead of a bare refusal

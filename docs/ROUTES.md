@@ -103,6 +103,12 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/machines/:id/spindle` | GET | viewer + `machines:view` | Read the spindle and its limits |
 | `/api/v1/machines/:id/spindle` | PUT | admin + `machines:manage` | Set the spindle, its switch and its limits |
 | `/api/v1/machines/:id/stop` | POST | any login or token | Stop the machine now |
+| `/api/v1/node-updates` | GET | admin + `machines:manage` | List the nodes that may be updated |
+| `/api/v1/node-updates` | POST | admin + `machines:manage` | Register a node and make its key |
+| `/api/v1/node-updates/:id` | DELETE | admin + `machines:manage` | Revoke the key of a node and forget it |
+| `/api/v1/node-updates/:id/image` | POST | admin + `machines:manage` | Check a signed image for a node |
+| `/api/v1/node-updates/:id/info` | GET | admin + `machines:manage` | Ask a node what it runs |
+| `/api/v1/node-updates/:id/send` | POST | admin + `machines:manage` | Confirm and send the checked image to the node |
 | `/api/v1/nodes/versions` | GET | viewer + `machines:view` | Read the firmware versions of the nodes and which need a look |
 | `/api/v1/notifications` | GET | viewer + `machines:view` | List the notifications of the caller |
 | `/api/v1/notifications/read` | POST | viewer + `machines:view` | Mark notifications as read |

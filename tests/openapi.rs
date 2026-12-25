@@ -13,7 +13,8 @@ use std::path::PathBuf;
 use serde_json::Value;
 
 const METHODS: [&str; 5] = ["get", "post", "put", "delete", "head"];
-const ROUTER_FILES: [&str; 19] = [
+const ROUTER_FILES: [&str; 20] = [
+    "api_node_update.rs",
     "api.rs",
     "api_totp.rs",
     "api_schedules.rs",

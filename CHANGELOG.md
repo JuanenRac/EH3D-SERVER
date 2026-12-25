@@ -14,6 +14,7 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- **The firmware of the drilling nodes can be updated from the server (off by default, `node_update_enabled`; tried only against a node in memory, nothing was tried on a real node, and the nodes do not have their part yet):** an administrator registers each node, which gets a key of its own that the server makes and shows once, sends it a signed image of a release and confirms it. The server checks the signature, project, board and version, needs the machine of the node still and starts no job on it meanwhile, and writes every step in the audit without any key. The contract for the nodes is `docs/NODE_UPDATE.md`.
 - **A job can be scheduled for a time of day (off by default, `job_schedule_enabled`; tried only with the demo plugin, nothing was tried on a machine):** at its time it is only put in the queue, held, and its owner is told; nothing is started and no machine moves. A schedule fires once; one that is late by more than `job_schedule_grace_min` minutes is missed and not queued. `GET|POST /api/v1/work/schedules`, `DELETE /api/v1/work/schedules/{id}`.
 
 ## [0.4.5] - Fixed .eh3d reader, node firmware versions and idle printer heaters off

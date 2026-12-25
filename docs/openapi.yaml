@@ -31,6 +31,8 @@ tags:
     description: "The 3D printers the server watches: their state is read with GET and nothing is ever asked of them (off until the switch printers_enabled is on). The other methods change the list of the server only."
   - name: pnp
     description: "The feeder and head nodes of the pick-and-place machines: registered, asked with their token and shown with their health (off until the switch pnp_nodes_enabled is on)."
+  - name: node-update
+    description: "The firmware of the drilling nodes sent from the server, each node with its own key (off until the switch node_update_enabled is on; docs/NODE_UPDATE.md)."
   - name: artifacts
     description: "Files kept by identity: artifacts, blobs and uploads."
   - name: projects
@@ -4971,6 +4973,473 @@ paths:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
                 error: pnp_nodes_off
+                detail: ""
+  "/node-updates":
+    get:
+      operationId: get_node_updates
+      tags:
+        - node-update
+      summary: List the nodes that may be updated
+      description: "Never shows a key. `enabled` is the switch node_update_enabled. Role admin. Scope `machines:manage` if the token is limited by scopes."
+      x-role: admin
+      x-scope: "machines:manage"
+      x-error-codes:
+        - forbidden
+        - forbidden_scope
+        - unauthorized
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/UpdateNodeList"
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `forbidden`, `forbidden_scope`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: forbidden
+                detail: ""
+    post:
+      operationId: post_node_updates
+      tags:
+        - node-update
+      summary: Register a node and make its key
+      description: "Only a person who logged in. The key is shown in this answer only. Role admin. Scope `machines:manage` if the token is limited by scopes."
+      x-role: admin
+      x-scope: "machines:manage"
+      x-error-codes:
+        - bad_request
+        - bad_update_node
+        - forbidden
+        - forbidden_scope
+        - node_update_off
+        - unauthorized
+        - update_node_exists
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/NewUpdateNode"
+            example:
+              name: Drill node
+              kind: bungard
+              board: s3-eth
+              address: "192.168.0.70:80"
+              machine: bungard-1
+      responses:
+        "201":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/UpdateNodeCreated"
+        "400":
+          description: "Refused with `bad_request`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bad_request
+                detail: ""
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `forbidden`, `forbidden_scope`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: forbidden
+                detail: ""
+        "409":
+          description: "Refused with `node_update_off`, `update_node_exists`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: node_update_off
+                detail: ""
+        "422":
+          description: "Refused with `bad_update_node`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bad_update_node
+                detail: ""
+  "/node-updates/{id}":
+    delete:
+      operationId: delete_node_updates_id
+      tags:
+        - node-update
+      summary: Revoke the key of a node and forget it
+      description: "Role admin. Scope `machines:manage` if the token is limited by scopes."
+      x-role: admin
+      x-scope: "machines:manage"
+      x-error-codes:
+        - forbidden
+        - forbidden_scope
+        - unauthorized
+        - unknown_update_node
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says)."
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Ok"
+              example:
+                ok: true
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `forbidden`, `forbidden_scope`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: forbidden
+                detail: ""
+        "404":
+          description: "Refused with `unknown_update_node`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unknown_update_node
+                detail: ""
+  "/node-updates/{id}/info":
+    get:
+      operationId: get_node_updates_id_info
+      tags:
+        - node-update
+      summary: Ask a node what it runs
+      description: "Role admin. Scope `machines:manage` if the token is limited by scopes."
+      x-role: admin
+      x-scope: "machines:manage"
+      x-error-codes:
+        - forbidden
+        - forbidden_scope
+        - node_unreachable
+        - node_update_disabled
+        - node_update_off
+        - unauthorized
+        - unknown_update_node
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says)."
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/UpdateNodeInfo"
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `forbidden`, `forbidden_scope`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: forbidden
+                detail: ""
+        "404":
+          description: "Refused with `unknown_update_node`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unknown_update_node
+                detail: ""
+        "409":
+          description: "Refused with `node_update_disabled`, `node_update_off`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: node_update_disabled
+                detail: ""
+        "502":
+          description: "Refused with `node_unreachable`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: node_unreachable
+                detail: ""
+  "/node-updates/{id}/image":
+    post:
+      operationId: post_node_updates_id_image
+      tags:
+        - node-update
+      summary: Check a signed image for a node
+      description: "Only a person. Checks the signature of the releases, the project and board of the image, that the node is the registered one and runs an older version, and that its machine is still. Nothing is written on the node; the image waits ten minutes for the confirmation. Role admin. Scope `machines:manage` if the token is limited by scopes."
+      x-role: admin
+      x-scope: "machines:manage"
+      x-error-codes:
+        - bad_firmware_image
+        - bad_request
+        - bad_update_node
+        - firmware_not_newer
+        - firmware_unsigned
+        - firmware_wrong_node
+        - forbidden
+        - forbidden_scope
+        - machine_busy
+        - node_unreachable
+        - node_update_disabled
+        - node_update_off
+        - too_big
+        - unauthorized
+        - unknown_update_node
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says)."
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/NewNodeImage"
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/NodeImageChecked"
+        "400":
+          description: "Refused with `bad_request`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bad_request
+                detail: ""
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `forbidden`, `forbidden_scope`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: forbidden
+                detail: ""
+        "404":
+          description: "Refused with `unknown_update_node`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unknown_update_node
+                detail: ""
+        "409":
+          description: "Refused with `firmware_not_newer`, `machine_busy`, `node_update_disabled`, `node_update_off`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: firmware_not_newer
+                detail: ""
+        "422":
+          description: "Refused with `bad_firmware_image`, `bad_update_node`, `firmware_unsigned`, `firmware_wrong_node`, `too_big`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bad_firmware_image
+                detail: ""
+        "502":
+          description: "Refused with `node_unreachable`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: node_unreachable
+                detail: ""
+  "/node-updates/{id}/send":
+    post:
+      operationId: post_node_updates_id_send
+      tags:
+        - node-update
+      summary: Confirm and send the checked image to the node
+      description: "Only the person who sent the image, once, with `confirm: true`. The machine is checked again and no job starts on it while the image is sent. On any failure the node keeps the firmware it runs. Role admin. Scope `machines:manage` if the token is limited by scopes."
+      x-role: admin
+      x-scope: "machines:manage"
+      x-error-codes:
+        - bad_request
+        - bad_update_node
+        - confirm_required
+        - firmware_not_newer
+        - firmware_wrong_node
+        - forbidden
+        - forbidden_scope
+        - machine_busy
+        - node_unreachable
+        - node_update_disabled
+        - node_update_off
+        - node_update_refused
+        - nothing_staged
+        - unauthorized
+        - unknown_update_node
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says)."
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/NodeUpdateConfirm"
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/NodeUpdateSent"
+        "400":
+          description: "Refused with `bad_request`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bad_request
+                detail: ""
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `forbidden`, `forbidden_scope`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: forbidden
+                detail: ""
+        "404":
+          description: "Refused with `unknown_update_node`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unknown_update_node
+                detail: ""
+        "409":
+          description: "Refused with `confirm_required`, `firmware_not_newer`, `machine_busy`, `node_update_disabled`, `node_update_off`, `nothing_staged`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: confirm_required
+                detail: ""
+        "422":
+          description: "Refused with `bad_update_node`, `firmware_wrong_node`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bad_update_node
+                detail: ""
+        "502":
+          description: "Refused with `node_unreachable`, `node_update_refused`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: node_unreachable
                 detail: ""
   "/printers":
     get:
@@ -18279,6 +18748,210 @@ components:
         - summary
         - update
         - evidence
+      additionalProperties: false
+    UpdateNode:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        kind:
+          type: string
+          enum:
+            - bungard
+            - aux
+        board:
+          type: string
+          enum:
+            - s3-eth
+            - s3-wifi
+            - p4-eth
+        address:
+          type: string
+          description: "`host:port` of the panel of the node."
+        machine:
+          type: string
+        added_by:
+          type: string
+        added_at:
+          type: integer
+      required:
+        - id
+        - name
+        - kind
+        - board
+        - address
+        - machine
+        - added_by
+        - added_at
+      additionalProperties: false
+    UpdateNodeList:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        nodes:
+          type: array
+          items:
+            "$ref": "#/components/schemas/UpdateNode"
+        kinds:
+          type: array
+          items:
+            type: string
+        boards:
+          type: array
+          items:
+            type: string
+        max_image_bytes:
+          type: integer
+        evidence:
+          type: string
+          description: "Always `simulator`: nothing has run on a real node."
+      required:
+        - enabled
+        - nodes
+        - kinds
+        - boards
+        - max_image_bytes
+        - evidence
+      additionalProperties: false
+    NewUpdateNode:
+      type: object
+      properties:
+        id:
+          type: string
+          description: "Lowercase letters, digits and hyphens (up to 32); empty: the server gives `<kind>-<n>`."
+        name:
+          type: string
+        kind:
+          type: string
+          enum:
+            - bungard
+            - aux
+        board:
+          type: string
+          enum:
+            - s3-eth
+            - s3-wifi
+            - p4-eth
+        address:
+          type: string
+          description: "`host:port` of the panel of the node."
+        machine:
+          type: string
+          description: The machine of the node.
+      required:
+        - name
+        - kind
+        - board
+        - address
+        - machine
+      additionalProperties: false
+    UpdateNodeCreated:
+      type: object
+      properties:
+        node:
+          "$ref": "#/components/schemas/UpdateNode"
+        key:
+          type: string
+          description: "The key of the node, 64 hex digits. It is in this answer and in no other: paste it at the panel of the node."
+      required:
+        - node
+        - key
+      additionalProperties: false
+    UpdateNodeInfo:
+      type: object
+      properties:
+        node:
+          "$ref": "#/components/schemas/UpdateNode"
+        version:
+          type: string
+        board:
+          type: string
+        product:
+          type: string
+        enabled:
+          type: boolean
+      required:
+        - node
+        - version
+        - board
+        - product
+        - enabled
+      additionalProperties: false
+    NewNodeImage:
+      type: object
+      properties:
+        image:
+          type: string
+          description: "The application image (`-app.bin`) in base64."
+        signature:
+          type: string
+          description: "The text of its `.sig` file."
+      required:
+        - image
+        - signature
+      additionalProperties: false
+    NodeImageChecked:
+      type: object
+      properties:
+        node:
+          type: string
+        sha256:
+          type: string
+        version:
+          type: string
+        from_version:
+          type: string
+        board:
+          type: string
+        bytes:
+          type: integer
+        expires_in_s:
+          type: integer
+      required:
+        - node
+        - sha256
+        - version
+        - from_version
+        - board
+        - bytes
+        - expires_in_s
+      additionalProperties: false
+    NodeUpdateConfirm:
+      type: object
+      properties:
+        sha256:
+          type: string
+          description: The hash of the checked image.
+        confirm:
+          type: boolean
+      required:
+        - sha256
+        - confirm
+      additionalProperties: false
+    NodeUpdateSent:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        node:
+          type: string
+        from_version:
+          type: string
+        version:
+          type: string
+        state:
+          type: string
+          enum:
+            - restarting
+      required:
+        - ok
+        - node
+        - from_version
+        - version
+        - state
       additionalProperties: false
     PrinterStatus:
       type: object
