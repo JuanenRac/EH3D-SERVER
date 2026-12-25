@@ -675,7 +675,9 @@ op("POST", "/uploads/{id}/complete", "artifacts", "operator", "Finish an upload 
 
 # -- projects and sharing
 PRJ_ERR = ["unknown_project"]
-op("GET", "/projects", "projects", "viewer", "List the projects the caller sees", scope="projects:read", ok=(200, arr(ref("Project")), "application/json"))
+op("GET", "/projects", "projects", "viewer", "List the projects the caller sees", scope="projects:read", ok=(200, arr(ref("Project")), "application/json"),
+   desc="Newest first. Without `limit` the whole list is given.",
+   query=[q("limit", {"type": "integer", "minimum": 1, "maximum": 500}, "Projects per page."), q("offset", {"type": "integer", "minimum": 0}, "Projects to skip.")])
 op("POST", "/projects", "projects", "operator", "Make a project", scope="projects:write", body="NewProject", ok=(201, "Project", "application/json"), errors=["bad_name"],
    example={"name": "front panel"})
 op("GET", "/projects/{id}", "projects", "viewer", "Read a project with its revisions", scope="projects:read", ok=(200, "Project", "application/json"), errors=PRJ_ERR)

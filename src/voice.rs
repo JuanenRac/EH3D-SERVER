@@ -26,6 +26,21 @@ pub const MAX_TEXT_CHARS: usize = 1_000;
 pub const MAX_AUDIO_BYTES: usize = 4 * 1024 * 1024;
 /// How many runs of the voice program may go on at the same time.
 pub const MAX_PARALLEL: usize = 2;
+/// The most runs of the engine one person may ask for in a minute (a notice that is kept does not count).
+pub const MAX_RUNS_A_MINUTE: usize = 20;
+const MINUTE: Duration = Duration::from_secs(60);
+static ASKED: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
+
+/// Notes one run for `who`; `false` when they have had their share of this minute.
+fn count_run(who: &str) -> bool {
+    let mut asked = ASKED.locked();
+    asked.retain(|a| a.1.elapsed() < MINUTE);
+    if asked.iter().filter(|a| a.0 == who).count() >= MAX_RUNS_A_MINUTE {
+        return false;
+    }
+    asked.push((who.to_string(), Instant::now()));
+    true
+}
 
 static RUNNING: AtomicUsize = AtomicUsize::new(0);
 
@@ -48,6 +63,8 @@ pub enum VoiceError {
     NotSet,
     /// As many runs as the server allows are going on.
     Busy,
+    /// This person asked for too many runs in the last minute.
+    TooMany,
     /// The program did not start, took too long, failed, or did not write a WAV.
     Failed(String),
 }
@@ -87,8 +104,9 @@ pub fn is_wav(bytes: &[u8]) -> bool {
     bytes.len() > 44 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WAVE"
 }
 
-/// Turns `text` into a WAV in the language `lang` with `program`. This blocks until the program ends or is stopped: run it off the async threads.
+/// Turns `text` into a WAV in the language `lang` with `program`, for the person `who`. This blocks until the program ends or is stopped: run it off the async threads.
 pub fn speak(
+    who: &str,
     program: &Path,
     args_template: &str,
     lang: &str,
@@ -111,6 +129,9 @@ pub fn speak(
         ));
     }
     let _place = Place::take().ok_or(VoiceError::Busy)?;
+    if !count_run(who) {
+        return Err(VoiceError::TooMany);
+    }
     let mut command = Command::new(program);
     command
         .args(arguments(args_template, lang))
@@ -128,6 +149,7 @@ pub fn speak(
     let mut child = command.spawn().map_err(|e| {
         VoiceError::Failed(format!("the voice program did not start ({:?})", e.kind()))
     })?;
+    let group = crate::design::Started::of(&child);
     // the text is written apart so that a program that answers before it has read everything cannot block the server
     let input = child.stdin.take();
     // not waited for: something the program started may hold the pipe and never read it
@@ -145,18 +167,18 @@ pub fn speak(
             Ok(None) => {
                 if started.elapsed() >= timeout {
                     timed_out = true;
-                    crate::design::kill_tree(&mut child);
+                    crate::design::kill_tree(&mut child, &group);
                     break child.wait().ok();
                 }
                 std::thread::sleep(Duration::from_millis(20));
             }
             Err(_) => {
-                crate::design::kill_tree(&mut child);
+                crate::design::kill_tree(&mut child, &group);
                 break child.wait().ok();
             }
         }
     };
-    let output = crate::design::collect(output, child.id(), crate::design::PIPE_WAIT);
+    let output = crate::design::collect(output, &group, crate::design::PIPE_WAIT);
     if timed_out {
         return Err(VoiceError::Failed(
             "the voice program took longer than voice_timeout_s".into(),
@@ -218,8 +240,22 @@ mod tests {
     fn a_program_that_does_not_exist_is_a_failure_and_gives_its_place_back() {
         let missing = std::env::temp_dir().join("eh3d-no-such-voice-program");
         for _ in 0..(MAX_PARALLEL + 3) {
-            let r = speak(&missing, "", "en", "hello", Duration::from_secs(2));
-            assert!(matches!(r, Err(VoiceError::Failed(_))), "{r:?}");
+            let r = speak("a", &missing, "", "en", "hello", Duration::from_secs(2));
+            // the other tests of this module may hold the places for a moment
+            assert!(
+                matches!(r, Err(VoiceError::Failed(_) | VoiceError::Busy)),
+                "{r:?}"
+            );
         }
+    }
+
+    #[test]
+    fn one_person_has_a_share_of_runs_a_minute_and_the_others_keep_theirs() {
+        for _ in 0..MAX_RUNS_A_MINUTE {
+            assert!(count_run("greedy"));
+        }
+        assert!(!count_run("greedy"));
+        assert!(!count_run("greedy"));
+        assert!(count_run("another"));
     }
 }

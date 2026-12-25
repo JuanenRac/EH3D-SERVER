@@ -361,7 +361,7 @@ An upload nobody touched for `upload_ttl_s` is cleaned, and so are the files of 
 
 | Request | Role | What it does |
 |---|---|---|
-| `GET /projects` | viewer | the projects the caller sees (its own, those shared with it, and for an administrator all), newest first |
+| `GET /projects` | viewer | the projects the caller sees (its own, those shared with it, and for an administrator all), newest first; `?limit=` (1 to 500) and `?offset=` give one page of them, without `limit` the whole list |
 | `POST /projects` | operator | `{"name"}` gives `201` and the project; the caller is the owner. `422 bad_name` for a name that is empty, over 80 characters or has control characters |
 | `GET /projects/:id` | viewer | `{"id","name","owner","created","head","revisions":[{"number","artifact_id","by","at"}],"deleted"}`; the list of `shares` only for the owner and the administrators |
 | `POST /projects/:id/revisions` | operator (write access) | `{"artifact_id","parent"}` gives `201` and the revision. `parent` is the revision this one follows (0 for the first); it is accepted only when that is still the last one, else `409 stale_parent`: of two saves from the same parent one wins and the other is told. The artifact has to be one the caller sees (`404 unknown_artifact`) |

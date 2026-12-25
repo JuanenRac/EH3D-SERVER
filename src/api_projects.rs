@@ -6,7 +6,7 @@
 //! The interface of the projects and of the sharing, under `/api/v1/projects` and `/api/v1/artifacts/:id/shares`. A project is seen by its owner, by the administrators and by
 //! the people it was shared with; for anybody else it does not exist (`404 unknown_project`). Sharing is explicit, one person at a time, and is the owner's.
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::Router;
@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use crate::api::{ApiError, ApiJson, ApiResult, Authed, Shared};
 use crate::artifacts::ArtifactError;
 use crate::auth::{display_owner, Identity, Role};
-use crate::projects::{Access, ProjectError, ProjectRecord, Share};
+use crate::projects::{Access, ProjectBook, ProjectError, ProjectRecord, Share};
 use crate::state::Audience;
 use crate::sync::Locked;
 
@@ -57,7 +57,40 @@ fn audience(p: &ProjectRecord) -> Audience {
     Audience::of_all(std::iter::once(p.owner.clone()).chain(p.shares.iter().map(|s| s.who.clone())))
 }
 
-async fn list_projects(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
+/// Runs `work` on the projects away from the async threads: every change writes the whole `projects.json` with the book locked.
+async fn with_book<T: Send + 'static>(
+    s: &Shared,
+    work: impl FnOnce(&mut ProjectBook) -> Result<T, ApiError> + Send + 'static,
+) -> Result<T, ApiError> {
+    let s = s.clone();
+    tokio::task::spawn_blocking(move || work(&mut s.projects.book.locked()))
+        .await
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                "the project task failed",
+            )
+        })?
+}
+
+/// The page of the list: without `limit` it is the whole list, as before.
+#[derive(Deserialize)]
+struct Page {
+    #[serde(default)]
+    limit: Option<usize>,
+    #[serde(default)]
+    offset: usize,
+}
+
+/// The most projects one page may ask for.
+const MAX_PAGE: usize = 500;
+
+async fn list_projects(
+    State(s): State<Shared>,
+    Authed(who, _): Authed,
+    Query(page): Query<Page>,
+) -> ApiResult {
     crate::api::need(&who, Role::Viewer)?;
     crate::api::need_scope(&who, "projects:read")?;
     let book = s.projects.book.locked();
@@ -66,6 +99,8 @@ async fn list_projects(State(s): State<Shared>, Authed(who, _): Authed) -> ApiRe
         .iter()
         .rev()
         .filter(|p| p.access_of(&who).is_some())
+        .skip(page.offset)
+        .take(page.limit.map_or(usize::MAX, |n| n.clamp(1, MAX_PAGE)))
         .map(|p| p.view(manager(p, &who)))
         .collect();
     Ok(axum::Json(Value::Array(list)))
@@ -95,7 +130,8 @@ async fn create_project(
 ) -> Result<(StatusCode, axum::Json<Value>), ApiError> {
     crate::api::need(&who, Role::Operator)?;
     crate::api::need_scope(&who, "projects:write")?;
-    let p = s.projects.book.locked().create(&who, &b.name)?;
+    let owner = who.clone();
+    let p = with_book(&s, move |book| Ok(book.create(&owner, &b.name)?)).await?;
     crate::api::note(&s, "project_create", &who, &[("project", &p.id)]);
     s.publish_scoped(
         audience(&p),
@@ -111,12 +147,13 @@ async fn delete_project(
 ) -> ApiResult {
     crate::api::need(&who, Role::Operator)?;
     crate::api::need_scope(&who, "projects:write")?;
-    let people = {
-        let mut book = s.projects.book.locked();
-        let people = book.visible(&id, &who).map(audience)?;
-        book.soft_delete(&who, &id)?;
-        people
-    };
+    let (asker, wanted) = (who.clone(), id.clone());
+    let people = with_book(&s, move |book| {
+        let people = book.visible(&wanted, &asker).map(audience)?;
+        book.soft_delete(&asker, &wanted)?;
+        Ok(people)
+    })
+    .await?;
     crate::api::note(&s, "project_delete", &who, &[("project", &id)]);
     s.publish_scoped(people, json!({ "type": "project_removed", "id": id }));
     Ok(axum::Json(json!({ "ok": true })))
@@ -129,7 +166,8 @@ async fn purge_project(
 ) -> ApiResult {
     crate::api::need(&who, Role::Admin)?;
     crate::api::need_scope(&who, "projects:write")?;
-    s.projects.book.locked().purge(&id)?;
+    let wanted = id.clone();
+    with_book(&s, move |book| Ok(book.purge(&wanted)?)).await?;
     crate::api::note(&s, "project_purge", &who, &[("project", &id)]);
     Ok(axum::Json(json!({ "ok": true })))
 }
@@ -164,17 +202,17 @@ async fn add_revision(
             )
         })
         .ok_or(ProjectError::UnknownArtifact)?;
-    let (revision, people) = {
-        let mut book = s.projects.book.locked();
+    let (asker, wanted, artifact) = (who.clone(), id.clone(), b.artifact_id.clone());
+    let (revision, people) = with_book(&s, move |book| {
         // a revision shows the artifact to everybody who sees the project: only its owner or an administrator may do that, unless the project shows it already
-        let project = book.visible(&id, &who)?;
-        if project.access_of(&who) == Some(Access::Write)
+        let project = book.visible(&wanted, &asker)?;
+        if project.access_of(&asker) == Some(Access::Write)
             && !owns
             && !made_for_it
             && !project
                 .revisions
                 .iter()
-                .any(|r| r.artifact_id == b.artifact_id)
+                .any(|r| r.artifact_id == artifact)
         {
             return Err(ApiError::new(
                 StatusCode::FORBIDDEN,
@@ -182,10 +220,14 @@ async fn add_revision(
                 "only the owner of an artifact or an administrator may add it to a project: it was shared with you for reading",
             ));
         }
-        let revision = book.add_revision(&who, &id, &b.artifact_id, b.parent)?;
-        let people = book.get(&id).map(audience).ok_or(ProjectError::Unknown)?;
-        (revision, people)
-    };
+        let revision = book.add_revision(&asker, &wanted, &artifact, b.parent)?;
+        let people = book
+            .get(&wanted)
+            .map(audience)
+            .ok_or(ProjectError::Unknown)?;
+        Ok((revision, people))
+    })
+    .await?;
     crate::api::note(
         &s,
         "project_revision",
@@ -249,15 +291,16 @@ async fn share_project(
     // who cannot see the project is told it is not there, before anything is said about the people
     s.projects.book.locked().visible(&id, &who)?;
     let target = target_of(&s, &b)?;
-    let (project, people) = {
-        let mut book = s.projects.book.locked();
+    let (asker, wanted, to, access) = (who.clone(), id.clone(), target.clone(), b.access);
+    let (project, people) = with_book(&s, move |book| {
         // someone who cannot see the project hears nothing about its sharing
-        book.visible(&id, &who)?;
-        book.share(&who, &id, &target, b.access)?;
-        let p = book.get(&id).cloned().ok_or(ProjectError::Unknown)?;
+        book.visible(&wanted, &asker)?;
+        book.share(&asker, &wanted, &to, access)?;
+        let p = book.get(&wanted).cloned().ok_or(ProjectError::Unknown)?;
         let people = audience(&p);
-        (p, people)
-    };
+        Ok((p, people))
+    })
+    .await?;
     crate::api::note(
         &s,
         "project_share",
@@ -278,17 +321,19 @@ async fn unshare_project(
 ) -> ApiResult {
     crate::api::need(&who, Role::Operator)?;
     crate::api::need_scope(&who, "projects:write")?;
-    let (project, lost) = {
-        let mut book = s.projects.book.locked();
-        let before = book.visible(&id, &who)?.shares.clone();
-        book.unshare(&who, &id, &target)?;
+    let (asker, wanted, from) = (who.clone(), id.clone(), target.clone());
+    let (project, lost) = with_book(&s, move |book| {
+        let before = book.visible(&wanted, &asker)?.shares.clone();
+        book.unshare(&asker, &wanted, &from)?;
         let lost: Vec<String> = before
             .into_iter()
-            .filter(|x| x.is_for(&target))
+            .filter(|x| x.is_for(&from))
             .map(|x| x.who)
             .collect();
-        (book.get(&id).cloned().ok_or(ProjectError::Unknown)?, lost)
-    };
+        let project = book.get(&wanted).cloned().ok_or(ProjectError::Unknown)?;
+        Ok((project, lost))
+    })
+    .await?;
     crate::api::note(
         &s,
         "project_unshare",
