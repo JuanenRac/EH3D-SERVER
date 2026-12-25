@@ -12,6 +12,8 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- **The health of the computer on Windows:** `GET /api/v1/system/health` and the support bundle now give the memory, the disk of the data folder and the memory of the server there too, so `disk_high` and `memory_high` warn. The temperature stays `null`: Windows offers none without administrator rights that could be trusted.
+
 - **The list of projects in pages:** `GET /api/v1/projects` takes `?limit=` (1 to 500) and `?offset=`; without `limit` it gives the whole list, as before.
 
 - **A 3D printer left hot with no job is switched off (safety; tested with the simulator and with models of a printer, nothing was tried on a printer):** the heaters of a machine of the plugin `printer3d` that stay hot for 30 minutes with no job and no new order go off. On by default, with `printer_idle_heat_off` and `printer_idle_heat_off_min` in `server.cfg` and on the security page. A printer with a job running or held, one that does not answer or one whose state is not known is left alone. A Marlin print from the card that the server did not start now shows as printing, and Klipper at work with no print of its own is not taken for idle.

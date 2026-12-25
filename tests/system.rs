@@ -96,6 +96,11 @@ async fn the_health_and_the_bundle_are_for_an_administrator() {
         assert!(health.get(key).is_some(), "{key}: {health}");
     }
     assert_eq!(health["thresholds"]["disk_used_pct"], 90);
+    // the two systems the server is tested on give memory and the disk of the data folder
+    if cfg!(any(windows, target_os = "linux")) {
+        assert!(health["memory"]["total_mb"].is_u64(), "{health}");
+        assert!(health["disk"]["total_mb"].is_u64(), "{health}");
+    }
 }
 
 #[tokio::test]
