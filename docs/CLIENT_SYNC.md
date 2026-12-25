@@ -220,3 +220,7 @@ Four keys are new in the contract (`laser_vector_bridges`, `laser_live_adjust`, 
 ## Scheduled jobs
 
 Two keys are new in the contract, in the group `machines`: the switch `job_schedule_enabled` (off by default, looser when on) and `job_schedule_grace_min` (minutes, 5 by default), both changed with `PUT /auth/policy`. New routes `GET|POST /api/v1/work/schedules` and `DELETE /api/v1/work/schedules/{id}`, new error codes `schedule_off`, `bad_schedule_time` and `unknown_schedule`, and new kinds of notification `schedule.queued`, `schedule.missed` and `schedule.failed` (`docs/API.md`). Studio has them; the phone applications do not yet, and no notice is sent to a phone.
+
+## State on MQTT
+
+Nine keys are new in the contract, in the group `network`: the switch `mqtt_publish_enabled` (off by default, looser when on, changed with `PUT /auth/policy`) and, only in `server.cfg`, `mqtt_host`, `mqtt_port`, `mqtt_tls`, `mqtt_tls_fingerprint`, `mqtt_user`, `mqtt_password_file`, `mqtt_topic_prefix` and `mqtt_interval_s`. No route and no error code is new. The topics are in `docs/MQTT.md`.

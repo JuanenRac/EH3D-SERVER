@@ -209,6 +209,24 @@ pub struct ServerConfig {
     pub push_enabled: bool,
     /// The service account file of the Firebase project of the owner; it stays on this computer.
     pub push_service_account_file: PathBuf,
+    /// Whether the state of the server is published on an MQTT broker (`docs/MQTT.md`). Off by default; it never takes an order from it.
+    pub mqtt_publish_enabled: bool,
+    /// The name or address of the broker; empty, nothing is published.
+    pub mqtt_host: String,
+    /// The port of the broker.
+    pub mqtt_port: u16,
+    /// Whether the line to the broker is TLS with its certificate pinned (`mqtt_tls_fingerprint`); off, only a broker of the local network is taken.
+    pub mqtt_tls: bool,
+    /// The SHA-256 fingerprint of the certificate of the broker.
+    pub mqtt_tls_fingerprint: String,
+    /// The user of the broker; empty, no user and no password are sent.
+    pub mqtt_user: String,
+    /// The file that holds the password of that user.
+    pub mqtt_password_file: PathBuf,
+    /// The first part of every topic; empty means `eh3d`.
+    pub mqtt_topic_prefix: String,
+    /// Every how many seconds the state is looked at and published.
+    pub mqtt_interval_s: u64,
     /// How many wrong passwords in a row, with any names, block an address (the one of the socket) for a while; 0 turns it off.
     pub login_ip_limit: u32,
     /// The addresses of the socket that the limit `login_ip_limit` never blocks, up to 16 (the address of a reverse proxy that is on this computer, or of a station of the workshop). Empty by
@@ -505,6 +523,15 @@ impl Default for ServerConfig {
             answer_needs_question: true,
             push_enabled: false,
             push_service_account_file: PathBuf::from("push-service-account.json"),
+            mqtt_publish_enabled: false,
+            mqtt_host: String::new(),
+            mqtt_port: 1883,
+            mqtt_tls: false,
+            mqtt_tls_fingerprint: String::new(),
+            mqtt_user: String::new(),
+            mqtt_password_file: PathBuf::from("mqtt-password.txt"),
+            mqtt_topic_prefix: String::new(),
+            mqtt_interval_s: 10,
             login_ip_limit: 10,
             login_ip_trusted: Vec::new(),
             printer_public_addresses: false,
@@ -750,6 +777,46 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
             "exit_on_panic" => c.exit_on_panic = flag(&key, value).map_err(at)?,
             "trust_forwarded_for" => c.trust_forwarded_for = flag(&key, value).map_err(at)?,
             "persist_sessions" => c.persist_sessions = flag(&key, value).map_err(at)?,
+            "mqtt_publish_enabled" => c.mqtt_publish_enabled = flag(&key, value).map_err(at)?,
+            "mqtt_host" => {
+                if value.chars().count() > 253
+                    || value.chars().any(|c| c.is_whitespace() || c.is_control())
+                {
+                    return Err(at("mqtt_host must be a name or an address".into()));
+                }
+                c.mqtt_host = value.to_string();
+            }
+            "mqtt_port" => c.mqtt_port = number(&key, value, 1, 65_535).map_err(at)? as u16,
+            "mqtt_tls" => c.mqtt_tls = flag(&key, value).map_err(at)?,
+            "mqtt_tls_fingerprint" => {
+                if value.chars().count() > 95
+                    || (!value.is_empty() && crate::bambu::normalize_fingerprint(value).is_none())
+                {
+                    return Err(at(
+                        "mqtt_tls_fingerprint must be the 64 hexadecimal digits of the SHA-256 of the certificate".into(),
+                    ));
+                }
+                c.mqtt_tls_fingerprint = value.to_string();
+            }
+            "mqtt_user" => {
+                if value.chars().count() > 128 || value.chars().any(char::is_control) {
+                    return Err(at("mqtt_user must be at most 128 characters".into()));
+                }
+                c.mqtt_user = value.to_string();
+            }
+            "mqtt_password_file" => c.mqtt_password_file = PathBuf::from(value),
+            "mqtt_topic_prefix" => {
+                if value.chars().count() > 64
+                    || (!value.is_empty() && !crate::mqtt_publish::prefix_ok(value))
+                {
+                    return Err(at(
+                        "mqtt_topic_prefix is letters, digits, - and _, in parts joined by /"
+                            .into(),
+                    ));
+                }
+                c.mqtt_topic_prefix = value.to_string();
+            }
+            "mqtt_interval_s" => c.mqtt_interval_s = number(&key, value, 2, 3_600).map_err(at)?,
             "audit_file" => c.audit_file = flag(&key, value).map_err(at)?,
             "audit_denials" => c.audit_denials = flag(&key, value).map_err(at)?,
             "job_log" => c.job_log = flag(&key, value).map_err(at)?,
