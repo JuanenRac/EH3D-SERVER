@@ -36,7 +36,7 @@ A client that edits machines offers the member `tool_head` (`laser`, `spindle` o
 
 ## The contract of the settings
 
-`docs/settings-contract.json` lists every key of `server.cfg` (156 today): its group, type (`boolean`, `integer`, `string`, `list`), range, default and unit, whether a change is in
+`docs/settings-contract.json` lists every key of `server.cfg` (160 today): its group, type (`boolean`, `integer`, `string`, `list`), range, default and unit, whether a change is in
 force at once (`apply: "now"`) or read when the server starts (`apply: "restart"`), the route that writes it, the role and scope it needs, whether it is a secret, the kind of
 risk (`none`, `security`, `exposure`, `capacity`, `machine`, `data`) and three texts in each of the eight languages (en, es, de, fr, it, ja, zh and pt of Portugal): the `label`,
 a short `help` and the `warning` (how a change is applied and what it risks). The same document, with the value in force of every key that is not a secret in `values` and the
@@ -160,6 +160,12 @@ One new switch of the security page, `printers_machines_view` (off by default), 
 ### What the clients take from the remembered certificate of a Bambu printer
 
 One new switch of the security page, `bambu_remember_certificate` (off by default), one new code, `bambu_certificate_changed` (`502`, answered by the state route of a machine whose printer shows another certificate than the remembered one), and one new route for an administrator, `POST /work/machines/{id}/bambu/forget-certificate` with `{"confirm": true}`. `detail.access.certificate_remembered` is there, and true, when the server has one to forget. A client shows the words of the code and, if it offers to forget it, only to an administrator and after asking.
+
+### What the clients take from the versions of the nodes
+
+Four keys are new in the contract, all with `write.via = "file"` in the group `machines` (a client shows them and says where they are set): the switch `node_versions_enabled` (off by default) and the texts `node_version_feeder`, `node_version_head` and `node_version_drill_head`. One error code is new, `node_versions_off` (501, needs its sentence in the eight languages), and one route, `GET /api/v1/nodes/versions` (viewer, `machines:view`). A client copies the new `docs/settings-contract.json` and `docs/error-codes.json`, regenerates its client of `docs/openapi.json` and shows, where it lists the nodes, `version`, `expected` and `state` of each one, with a notice while `notice` is true. `version` and `expected` may be `null` (unknown, never zero). A client offers **no** update of a node: `update` is `at_the_node`, so it only says that the node is updated at its own panel.
+
+Pending to be synchronized: Studio, the Android app, the iOS app and the panels of the machines.
 
 ## The rule for the server
 

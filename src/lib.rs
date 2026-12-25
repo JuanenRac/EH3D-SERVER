@@ -66,6 +66,7 @@ pub mod machines;
 pub mod marlin;
 pub mod mdns;
 pub mod multipart;
+pub mod node_versions;
 pub mod objects;
 pub mod panic;
 pub mod pcb;

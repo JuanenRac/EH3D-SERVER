@@ -124,6 +124,15 @@ pub struct ServerConfig {
     pub pnp_node_silence_s: u64,
     /// How many seconds a request to a node may take (1 to 30).
     pub pnp_node_timeout_s: u64,
+    /// Whether the server reads the version of the firmware of the nodes and tells which need a look (`/api/v1/nodes/versions`). Off by default; read only: the server never
+    /// updates a node. Read when the server starts.
+    pub node_versions_enabled: bool,
+    /// The version expected of the feeder nodes (`0.1.8`); empty: they are shown and not judged.
+    pub node_version_feeder: String,
+    /// The same for the head nodes of the pick-and-place machines.
+    pub node_version_head: String,
+    /// The same for the node of the drill head.
+    pub node_version_drill_head: String,
     /// The program of the suite that slices (`phoenix-3dp`), by its full path, for the requests that ask for it. Empty: only the small slicer of the server is used.
     pub slice_phoenix_bin: Option<PathBuf>,
     /// The longest a slice may take, in seconds (1 to 600).
@@ -454,6 +463,10 @@ impl Default for ServerConfig {
             pnp_node_poll_s: 1,
             pnp_node_silence_s: 20,
             pnp_node_timeout_s: 3,
+            node_versions_enabled: false,
+            node_version_feeder: String::new(),
+            node_version_head: String::new(),
+            node_version_drill_head: String::new(),
             slice_phoenix_bin: None,
             slice_timeout_s: 60,
             slice_max_mb: 20,
@@ -928,6 +941,32 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
             }
             "pnp_node_timeout_s" => {
                 c.pnp_node_timeout_s = number(&key, value, 1, 30).map_err(at)?
+            }
+            "node_versions_enabled" => c.node_versions_enabled = flag(&key, value).map_err(at)?,
+            "node_version_feeder" => {
+                if !value.is_empty() && crate::node_versions::numbers(value).is_none() {
+                    return Err(at(
+                        "node_version_feeder is a version like 0.1.8 (one to four numbers), or empty".into(),
+                    ));
+                }
+                c.node_version_feeder = value.to_string()
+            }
+            "node_version_head" => {
+                if !value.is_empty() && crate::node_versions::numbers(value).is_none() {
+                    return Err(at(
+                        "node_version_head is a version like 0.1.8 (one to four numbers), or empty"
+                            .into(),
+                    ));
+                }
+                c.node_version_head = value.to_string()
+            }
+            "node_version_drill_head" => {
+                if !value.is_empty() && crate::node_versions::numbers(value).is_none() {
+                    return Err(at(
+                        "node_version_drill_head is a version like 0.1.8 (one to four numbers), or empty".into(),
+                    ));
+                }
+                c.node_version_drill_head = value.to_string()
             }
             "slice_phoenix_bin" => {
                 c.slice_phoenix_bin = if value.is_empty() {

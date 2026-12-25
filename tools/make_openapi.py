@@ -508,6 +508,24 @@ SCHEMAS.update({
     }, ["kind", "name", "address"]),
     "PnpNodeChange": obj({"name": s(), "address": s(), "token": s("`********` keeps the token."), "machine": s(), "enabled": B}),
 })
+op("GET", "/nodes/versions", "pnp", "viewer", "Read the firmware versions of the nodes and which need a look", scope="machines:view", ok=(200, "NodeVersions", "application/json"),
+   errors=["node_versions_off"], desc="Read only (off until the switch node_versions_enabled is on). The registered feeder and head nodes show what the poller last heard; the node of each machine's drill head is asked for its open status. `state` is `unchecked`, `unknown`, `behind`, `current` or `ahead`; `notice` is true for a node in use that is `behind` or `unknown`. The server never updates a node.")
+NV_STATE = {"type": "string", "enum": ["unchecked", "unknown", "behind", "current", "ahead"]}
+SCHEMAS.update({
+    "NodeVersion": obj({
+        "kind": {"type": "string", "enum": ["feeder", "head", "drill_head"]}, "id": S, "name": S, "machine": S,
+        "version": {"type": ["string", "null"], "description": "What the node said; null when it said none."},
+        "expected": {"type": ["string", "null"], "description": "The version of server.cfg for its kind; null when none is set."},
+        "state": NV_STATE, "enabled": B, "notice": {"type": "boolean", "description": "In use and `behind` or `unknown`."},
+    }, ["kind", "id", "name", "machine", "version", "expected", "state", "enabled", "notice"]),
+    "NodeVersions": obj({
+        "nodes": {"type": "array", "items": {"$ref": "#/components/schemas/NodeVersion"}},
+        "summary": obj({"total": I, "notices": I, "behind": I, "current": I, "ahead": I, "unknown": I, "unchecked": I}, ["total", "notices"]),
+        "update": {"type": "string", "enum": ["at_the_node"], "description": "The server never updates a node."},
+        "evidence": {"type": "string", "enum": ["simulator"]},
+    }, ["nodes", "summary", "update", "evidence"]),
+})
+
 PNP_OFF = ["pnp_nodes_off"]
 op("GET", "/pnp/nodes", "pnp", "viewer", "List the nodes of the pick-and-place machines", scope="machines:view", ok=(200, "PnpNodeList", "application/json"), errors=PNP_OFF,
    desc="What the poller found last; no connection is opened by this request.")

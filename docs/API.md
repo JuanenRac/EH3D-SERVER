@@ -251,6 +251,8 @@ A node is `id`, `kind`, `name`, `address`, `token` (`********` or empty; the tok
 
 **Staying heard.** A head node goes to its safe state when no request with its token reaches it for `link_lost_ms` (2000 by default), also while it stands still; a feeder node after `server_lost_ms` (15000 by default). So each node is asked every `pnp_node_poll_s` seconds (1 by default), each question on a connection of its own that does not wait for the answers of the others: a node in the middle of a long move or slow to answer, or another node that is gone, does not make the server quiet (up to three questions to a node wait at once; the answer to an earlier one that comes late is ignored). The server sends these nodes no order of movement. Each node says `link_lost_ms`, `link_lost_declared` and `poll_too_slow`: the time is the one the node gives in its status (`link_lost_ms` for a head, `server_lost_ms` for a feeder) when it gives one, and the default of its contract otherwise. When the interval is that time or more, the list has a `warnings` entry (`{"code": "poll_too_slow", "node", "poll_s", "link_lost_ms", "link_lost_declared"}`) and the console of the server says it, when it starts and when a node first says its time. A head set to less than 1000 ms cannot be kept heard by this setting.
 
+**Versions of the firmware of the nodes** (read only, off until `node_versions_enabled` is on; `501 node_versions_off`). `GET /nodes/versions` (viewer, `machines:view`) lists the registered feeder and head nodes (what the poller heard last) and the node of the drill head of every machine that names one (asked for its open status), each with `kind` (`feeder`, `head`, `drill_head`), `id`, `name`, `machine`, `version`, `expected` (`node_version_feeder`, `node_version_head`, `node_version_drill_head`), `state` (`unchecked`, `unknown`, `behind`, `current`, `ahead`), `enabled` and `notice` (in use and `behind` or `unknown`), and a `summary` with the counts. The server never updates a node: an update is made at the panel of the node by its administrator (`update: "at_the_node"`). Tested against nodes in memory only.
+
 **Settings** (`server.cfg`, read when the server starts): `pnp_nodes_enabled`, `pnp_nodes_max` (1 to 200), `pnp_node_poll_s` (1 to 3600, 1 by default; below the time after which a node goes safe for not hearing the server), `pnp_node_silence_s` (2 to 3600) and `pnp_node_timeout_s` (1 to 30). All five are in `docs/settings-contract.json` with their texts in the eight languages.
 
 ## The printers the server watches
@@ -558,6 +560,7 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `no_inspection` | 404 | No quality check has been made on this machine since the server started. |
 | `no_project` | 422 | The artifact a task works on does not exist or cannot be seen. |
 | `no_work` | 422 | The job has no holes, no paths and no lines to run. |
+| `node_versions_off` | 501 | The versions of the firmware of the nodes are not read on this server (node_versions_enabled). |
 | `not_cancellable` | 409 | The job is neither ready nor running. |
 | `not_in_state` | 409 | A job is held while it runs and resumed while it is held. |
 | `not_locked` | 409 | The project has no lock to release. |

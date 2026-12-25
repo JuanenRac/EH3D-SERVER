@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **The versions of the firmware of the nodes can be read:** `GET /api/v1/nodes/versions` puts next to each feeder, head and drill head node the version it says and the one expected in `server.cfg`, and marks the ones that are older or say none. Read only: the server never updates a node. Off until `node_versions_enabled` is on.
+
 ### Documentation
 
 - **The count of the settings in `docs/CLIENT_SYNC.md` is the one of the contract:** 156 keys, not 140.

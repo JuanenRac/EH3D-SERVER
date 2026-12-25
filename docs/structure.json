@@ -299,6 +299,20 @@
           }
         },
         {
+          "name": "node_versions.rs",
+          "tree_name": "node_versions.rs",
+          "desc": {
+            "en": "the firmware versions of the nodes, read only",
+            "es": "las versiones de firmware de los nodos, solo lectura",
+            "de": "die Firmware-Versionen der Knoten, nur lesend",
+            "fr": "les versions du firmware des nœuds, en lecture seule",
+            "it": "le versioni del firmware dei nodi, in sola lettura",
+            "ja": "ノードのファームウェア版 (読み取り専用)",
+            "zh": "节点的固件版本（只读）",
+            "pt": "as versões de firmware dos nós, só leitura"
+          }
+        },
+        {
           "desc": {
             "en": "the simulated CNC machine and the Gerber and CAM workers",
             "es": "la máquina CNC simulada y los trabajadores Gerber y CAM",
