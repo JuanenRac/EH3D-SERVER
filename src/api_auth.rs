@@ -195,6 +195,7 @@ fn motion_answer(s: &Shared, token: &str) -> ApiResult {
         .motion_state(token, now())
         .ok_or_else(person_only)?;
     Ok(Json(json!({
+        "enabled": s.policy.get().hand_motion_enabled,
         "required": state.required,
         "unlocked": state.left > 0,
         "expires_in_s": state.left,
@@ -633,6 +634,11 @@ async fn policy(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
             json!(h.job_schedule_grace_min),
             h.is_safe("job_schedule_grace_min"),
         ),
+        switch(
+            "hand_motion_enabled",
+            json!(h.hand_motion_enabled),
+            h.is_safe("hand_motion_enabled"),
+        ),
         switch("compat_api", json!(h.compat_api), h.is_safe("compat_api")),
         switch(
             "compat_write",
@@ -880,6 +886,14 @@ async fn change_policy(
     // the backup carries every account and key of the server: a person switches it, never a token of a program
     if b.key == "backup_enabled" && who.is_token {
         return Err(person_only_switch());
+    }
+    // nor does a token of a program open the moving of the machines by hand; switching it off stays open to it
+    if b.key == "hand_motion_enabled" && who.is_token && b.value != Value::Bool(false) {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "only a person who is an administrator switches moving by hand on: log in",
+        ));
     }
     // a key of server.cfg that the policy does not change: say where it is set instead of a bare refusal
     if !crate::policy::KEYS.contains(&b.key.as_str()) && crate::settings::entry(&b.key).is_some() {

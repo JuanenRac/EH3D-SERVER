@@ -568,7 +568,7 @@ async fn post_to(s: &Server, token: &str, path: &str, body: Option<Value>) -> (S
 #[tokio::test]
 async fn a_cnc_machine_holds_a_program_to_its_travel_jogs_with_limits_and_latches_on_the_emergency_stop(
 ) {
-    let s = common::server("sim-cnc");
+    let s = common::server_with("sim-cnc", |c| c.hand_motion_enabled = true);
     let boss = admin(&s).await;
     let operator = user(&s, &boss, "oper1", "operator").await;
     let viewer = user(&s, &boss, "view1", "viewer").await;
@@ -718,7 +718,7 @@ async fn a_cnc_machine_holds_a_program_to_its_travel_jogs_with_limits_and_latche
 
 #[tokio::test]
 async fn the_laser_test_fire_route_and_the_switches_of_the_enclosure_refuse_what_is_not_safe() {
-    let s = common::server("sim-laser-switches");
+    let s = common::server_with("sim-laser-switches", |c| c.hand_motion_enabled = true);
     let boss = admin(&s).await;
     let operator = user(&s, &boss, "oper1", "operator").await;
     make_machine(&s, &boss, "l1", "laser", json!({"sim_rate": 0})).await;

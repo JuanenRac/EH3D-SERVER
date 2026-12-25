@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- **Change of behaviour: moving by hand and the test fire are now off until they are switched on (safety; tried only on the simulators, nothing was tried on a machine):** after updating, the jog of a CNC machine and the test fire of a laser answer `409 hand_motion_off` to Studio, phones, panels and programs until an administrator who is a person switches `hand_motion_enabled` on (the security page of Studio or `server.cfg`). The password typed again, the held button, the travel of the machine, the latch and the limits of power and time of a test fire stay as they were. `GET /api/v1/auth/motion-unlock` adds `enabled`, and a refused jog or test fire is written in the audit (`work_machine_op_refused`). The phone applications do not yet say that it is off (`docs/CLIENT_SYNC.md`).
+
 ### Added
 
 - **A job can be scheduled for a time of day (off by default, `job_schedule_enabled`; tried only with the demo plugin, nothing was tried on a machine):** at its time it is only put in the queue, held, and its owner is told; nothing is started and no machine moves. A schedule fires once; one that is late by more than `job_schedule_grace_min` minutes is missed and not queued. `GET|POST /api/v1/work/schedules`, `DELETE /api/v1/work/schedules/{id}`.

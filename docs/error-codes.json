@@ -425,6 +425,11 @@
     "status": 403
   },
   {
+    "code": "hand_motion_off",
+    "description": "Moving by hand and the test fire are off: the switch hand_motion_enabled (the security page or server.cfg).",
+    "status": 409
+  },
+  {
     "code": "hash_mismatch",
     "description": "The bytes of the upload do not have the SHA-256 that was declared; the upload is discarded.",
     "status": 422

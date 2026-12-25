@@ -17393,7 +17393,7 @@
           "work"
         ],
         "summary": "Jog a CNC machine",
-        "description": "One move along an axis inside the travel of the machine, refused while a job runs or is held and while the machine is latched. A login of Studio, and one that was not made at a registered station, names a live hold-to-run in `hold` (`403 hold_required` otherwise); a login of Studio also needs a fresh `POST /auth/motion-unlock` (`403 motion_locked`). Role operator or higher. Scope `jobs:start` if the token is limited by scopes.",
+        "description": "Refused with `409 hand_motion_off` while the switch `hand_motion_enabled` is off (it is off by default). One move along an axis inside the travel of the machine, refused while a job runs or is held and while the machine is latched. A login of Studio, and one that was not made at a registered station, names a live hold-to-run in `hold` (`403 hold_required` otherwise); a login of Studio also needs a fresh `POST /auth/motion-unlock` (`403 motion_locked`). Role operator or higher. Scope `jobs:start` if the token is limited by scopes.",
         "x-role": "operator",
         "x-scope": "jobs:start",
         "x-error-codes": [
@@ -17403,6 +17403,7 @@
           "bad_request",
           "forbidden",
           "forbidden_scope",
+          "hand_motion_off",
           "hold_required",
           "jog_while_running",
           "machine_alarm",
@@ -17506,14 +17507,14 @@
             }
           },
           "409": {
-            "description": "Refused with `jog_while_running`, `machine_alarm`.",
+            "description": "Refused with `hand_motion_off`, `jog_while_running`, `machine_alarm`.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 },
                 "example": {
-                  "error": "jog_while_running",
+                  "error": "hand_motion_off",
                   "detail": ""
                 }
               }
@@ -17557,13 +17558,14 @@
           "work"
         ],
         "summary": "Take a hold-to-run button of a machine, after a confirmation apart",
-        "description": "Only a person. The hold lives while the client beats it at least every `phone_deadman_ms` and at most `phone_hold_max_s`; a jog or a test fire from a login of Studio, or from one that was not made at a registered station, names it in `hold`. A login of Studio needs a fresh `POST /auth/motion-unlock`. When it ends without a release the server stops the machine. Role operator or higher. Scope `jobs:start` if the token is limited by scopes.",
+        "description": "Refused with `409 hand_motion_off` while `hand_motion_enabled` is off. Only a person. The hold lives while the client beats it at least every `phone_deadman_ms` and at most `phone_hold_max_s`; a jog or a test fire from a login of Studio, or from one that was not made at a registered station, names it in `hold`. A login of Studio needs a fresh `POST /auth/motion-unlock`. When it ends without a release the server stops the machine. Role operator or higher. Scope `jobs:start` if the token is limited by scopes.",
         "x-role": "operator",
         "x-scope": "jobs:start",
         "x-error-codes": [
           "bad_request",
           "forbidden",
           "forbidden_scope",
+          "hand_motion_off",
           "motion_locked",
           "not_supported",
           "queue_full",
@@ -17661,6 +17663,20 @@
               }
             }
           },
+          "409": {
+            "description": "Refused with `hand_motion_off`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "hand_motion_off",
+                  "detail": ""
+                }
+              }
+            }
+          },
           "429": {
             "description": "Refused with `queue_full`.",
             "content": {
@@ -17702,6 +17718,7 @@
         "description": "The hold lives `phone_deadman_ms` longer. Only the login that took it beats it. Any login or token.",
         "x-role": "any",
         "x-error-codes": [
+          "hand_motion_off",
           "hold_required",
           "motion_locked",
           "unauthorized"
@@ -17760,6 +17777,20 @@
                 },
                 "example": {
                   "error": "hold_required",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `hand_motion_off`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "hand_motion_off",
                   "detail": ""
                 }
               }
@@ -18044,7 +18075,7 @@
           "work"
         ],
         "summary": "Fire a laser machine for a moment, to focus",
-        "description": "A short pulse with the limits of a job and of `test_fire_max_pct`; refused while a job runs, while the machine is latched and while the enclosure or the air assist input is not in its safe position. A login of Studio, and one that was not made at a registered station, names a live hold-to-run in `hold` (`403 hold_required` otherwise); a login of Studio also needs a fresh `POST /auth/motion-unlock` (`403 motion_locked`). Role operator or higher. Scope `jobs:start` if the token is limited by scopes.",
+        "description": "Refused with `409 hand_motion_off` while `hand_motion_enabled` is off (it is off by default). A short pulse with the limits of a job and of `test_fire_max_pct`; refused while a job runs, while the machine is latched and while the enclosure or the air assist input is not in its safe position. A login of Studio, and one that was not made at a registered station, names a live hold-to-run in `hold` (`403 hold_required` otherwise); a login of Studio also needs a fresh `POST /auth/motion-unlock` (`403 motion_locked`). Role operator or higher. Scope `jobs:start` if the token is limited by scopes.",
         "x-role": "operator",
         "x-scope": "jobs:start",
         "x-error-codes": [
@@ -18054,6 +18085,7 @@
           "enclosure_open",
           "forbidden",
           "forbidden_scope",
+          "hand_motion_off",
           "hold_required",
           "laser_estop_latched",
           "laser_power_limit",
@@ -18157,7 +18189,7 @@
             }
           },
           "409": {
-            "description": "Refused with `air_assist_off`, `enclosure_open`, `laser_estop_latched`, `machine_busy`.",
+            "description": "Refused with `air_assist_off`, `enclosure_open`, `hand_motion_off`, `laser_estop_latched`, `machine_busy`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -29886,6 +29918,9 @@
       "MotionStatus": {
         "type": "object",
         "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
           "required": {
             "type": "boolean"
           },
@@ -29900,13 +29935,14 @@
           }
         },
         "required": [
+          "enabled",
           "required",
           "unlocked",
           "expires_in_s",
           "timeout_s"
         ],
         "additionalProperties": false,
-        "description": "`required` is true for a login of Studio; `expires_in_s` is what is left of the unlock (0 when locked) and `timeout_s` is `motion_unlock_s`."
+        "description": "`enabled` is the switch `hand_motion_enabled` of the server; `required` is true for a login of Studio; `expires_in_s` is what is left of the unlock (0 when locked) and `timeout_s` is `motion_unlock_s`."
       },
       "LaserInputs": {
         "type": "object",

@@ -139,6 +139,10 @@ printer_idle_heat_off_min = 30
 # by default; both are switches of the security page of Studio that take effect at once.
 job_schedule_enabled = false
 job_schedule_grace_min = 5
+# ---- moving a machine by hand (a CNC jog) and the test fire of a laser (docs/MACHINE_PLUGINS.md). Off by default: until it is on, both are refused to everybody
+# (Studio, phones, panels and programs). On, they still need the password typed again at Studio and the button held. A switch of the security page of Studio that
+# takes effect at once.
+hand_motion_enabled = false
 # The hottest the nozzle (1 to 300) and the bed (1 to 100) may be asked, in degrees; a client can only lower them.
 bambu_write_nozzle_max_c = 300
 bambu_write_bed_max_c = 100
