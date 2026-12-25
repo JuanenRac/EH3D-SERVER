@@ -22,6 +22,7 @@ use sha2::{Digest, Sha256};
 use crate::api::{ApiError, ApiJson, ApiResult, Authed, Shared};
 use crate::auth::{Identity, Role};
 use crate::node_update::{self as nu, Info, Staged, Target, UpdateError};
+use crate::sync::Locked;
 
 /// The largest body of the upload of an image: the image in base64 with its signature.
 const BODY_LIMIT: usize = nu::MAX_IMAGE / 3 * 4 + 64 * 1024;
