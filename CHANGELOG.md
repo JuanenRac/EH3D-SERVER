@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Documentation
+
+- **The count of the settings in `docs/CLIENT_SYNC.md` is the one of the contract:** 156 keys, not 140.
+
 ### Fixed
 
 - **One person cannot keep the voice engine busy:** each person may make it run 20 times a minute (a notice already made is given again without counting); more is `429 queue_full`.
