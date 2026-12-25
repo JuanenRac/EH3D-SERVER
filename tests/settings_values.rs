@@ -132,7 +132,7 @@ async fn the_light_view_is_a_few_kilobytes_and_never_more_than_its_limit() {
     let full = serde_json::to_vec(&call(&s, Method::GET, CONTRACT, Some(&boss), None).await.1)
         .unwrap()
         .len();
-    assert!(light < 10 * 1024, "{light} bytes");
+    assert!(light < 11 * 1024, "{light} bytes");
     assert!(light <= settings::VALUES_MAX_BYTES);
     assert!(light * 20 < full, "{light} against {full}");
     // a server with the biggest values it can be given still answers inside the limit

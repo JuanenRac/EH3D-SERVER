@@ -4483,6 +4483,53 @@ paths:
               example:
                 error: store
                 detail: ""
+  "/nodes/versions":
+    get:
+      operationId: get_nodes_versions
+      tags:
+        - pnp
+      summary: Read the firmware versions of the nodes and which need a look
+      description: "Read only (off until the switch node_versions_enabled is on). The registered feeder and head nodes show what the poller last heard; the node of each machine's drill head is asked for its open status. `state` is `unchecked`, `unknown`, `behind`, `current` or `ahead`; `notice` is true for a node in use that is `behind` or `unknown`. The server never updates a node. Role viewer or higher. Scope `machines:view` if the token is limited by scopes."
+      x-role: viewer
+      x-scope: "machines:view"
+      x-error-codes:
+        - forbidden_scope
+        - node_versions_off
+        - unauthorized
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/NodeVersions"
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `forbidden_scope`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: forbidden_scope
+                detail: ""
+        "501":
+          description: "Refused with `node_versions_off`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: node_versions_off
+                detail: ""
   "/pnp/nodes":
     get:
       operationId: get_pnp_nodes
@@ -17889,6 +17936,98 @@ components:
           type: string
         enabled:
           type: boolean
+      additionalProperties: false
+    NodeVersion:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum:
+            - feeder
+            - head
+            - drill_head
+        id:
+          type: string
+        name:
+          type: string
+        machine:
+          type: string
+        version:
+          type:
+            - string
+            - "null"
+          description: "What the node said; null when it said none."
+        expected:
+          type:
+            - string
+            - "null"
+          description: "The version of server.cfg for its kind; null when none is set."
+        state:
+          type: string
+          enum:
+            - unchecked
+            - unknown
+            - behind
+            - current
+            - ahead
+        enabled:
+          type: boolean
+        notice:
+          type: boolean
+          description: "In use and `behind` or `unknown`."
+      required:
+        - kind
+        - id
+        - name
+        - machine
+        - version
+        - expected
+        - state
+        - enabled
+        - notice
+      additionalProperties: false
+    NodeVersions:
+      type: object
+      properties:
+        nodes:
+          type: array
+          items:
+            "$ref": "#/components/schemas/NodeVersion"
+        summary:
+          type: object
+          properties:
+            total:
+              type: integer
+            notices:
+              type: integer
+            behind:
+              type: integer
+            current:
+              type: integer
+            ahead:
+              type: integer
+            unknown:
+              type: integer
+            unchecked:
+              type: integer
+          required:
+            - total
+            - notices
+          additionalProperties: false
+        update:
+          type: string
+          enum:
+            - at_the_node
+          description: The server never updates a node.
+        evidence:
+          type: string
+          enum:
+            - simulator
+      required:
+        - nodes
+        - summary
+        - update
+        - evidence
       additionalProperties: false
     PrinterStatus:
       type: object

@@ -118,6 +118,8 @@ pub struct AppState {
     pub compat_keys: crate::compat::CompatKeys,
     /// The nodes of the pick-and-place machines (feeders and heads) and what they said last.
     pub pnp_nodes: crate::pnp_nodes::PnpNodes,
+    /// The switch and the versions expected of the nodes (read only).
+    pub node_versions: crate::node_versions::Expected,
     /// The 3D printers the server watches (read only) and what they said last.
     pub printers: crate::printers::Printers,
 }
@@ -285,6 +287,7 @@ impl AppState {
         );
         let compat_keys = crate::compat::CompatKeys::open(&cfg.data_dir)?;
         let pnp_nodes = crate::pnp_nodes::PnpNodes::open(&cfg)?;
+        let node_versions = crate::node_versions::Expected::from_config(&cfg);
         let printers = crate::printers::Printers::open(&cfg)?;
         let updates = cfg.updates_dir.clone().map(|d| {
             let updates =
@@ -326,6 +329,7 @@ impl AppState {
             policy,
             compat_keys,
             pnp_nodes,
+            node_versions,
             printers,
         });
         // what a plugin had left to do (a heater that waits to be switched off) is taken up again

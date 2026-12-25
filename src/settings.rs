@@ -673,7 +673,7 @@ mod tests {
         let size = values_view(&plain, &hot, &Selection::default())
             .to_string()
             .len();
-        assert!(size < 10 * 1024, "{size} bytes");
+        assert!(size < 11 * 1024, "{size} bytes");
         // the contract with its texts is much bigger
         assert!(size * 20 < CONTRACT_JSON.len());
         let mut cfg = ServerConfig {

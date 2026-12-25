@@ -5584,6 +5584,201 @@
       }
     },
     {
+      "key": "node_versions_enabled",
+      "group": "machines",
+      "type": "boolean",
+      "default": false,
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "exposure",
+      "label": {
+        "en": "Read node versions",
+        "es": "Leer las versiones de los nodos",
+        "de": "Knotenversionen lesen",
+        "fr": "Lire les versions des nœuds",
+        "it": "Leggere le versioni dei nodi",
+        "ja": "ノードのバージョンを読む",
+        "zh": "读取节点版本",
+        "pt": "Ler as versões dos nós"
+      },
+      "help": {
+        "en": "The server reads the firmware version of each node and marks the old ones. It never updates a node.",
+        "es": "El servidor lee la versión de firmware de cada nodo y marca los antiguos. Nunca actualiza un nodo.",
+        "de": "Der Server liest die Firmware-Version jedes Knotens und markiert alte. Er aktualisiert nie einen Knoten.",
+        "fr": "Le serveur lit la version du firmware de chaque nœud et signale les anciens. Il ne met jamais un nœud à jour.",
+        "it": "Il server legge la versione del firmware di ogni nodo e segnala quelle vecchie. Non aggiorna mai un nodo.",
+        "ja": "サーバーは各ノードのファームウェア版を読み、古いものに印を付けます。ノードを更新することはありません。",
+        "zh": "服务器读取每个节点的固件版本并标记旧版本。它从不更新节点。",
+        "pt": "O servidor lê a versão de firmware de cada nó e assinala os antigos. Nunca atualiza um nó."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts. Turning it on makes the server, or a feature of it, reachable from outside or lets it run a program.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Activarlo hace accesible el servidor, o una función suya, desde fuera o le permite ejecutar un programa.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Aktiviert, ist der Server oder eine Funktion von außen erreichbar oder führt ein Programm aus.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Activé, il rend le serveur, ou une fonction, joignable de l'extérieur ou lui fait exécuter un programme.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Attivandolo il server, o una sua funzione, diventa raggiungibile dall'esterno o può eseguire un programma.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。有効にすると、サーバーまたはその機能が外部から到達可能になるか、プログラムを実行します。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。开启后，服务器或其某项功能可从外部访问，或会运行外部程序。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Ativado, torna o servidor, ou uma função dele, acessível a partir do exterior ou deixa-o executar um programa."
+      }
+    },
+    {
+      "key": "node_version_feeder",
+      "group": "machines",
+      "type": "string",
+      "format": "text",
+      "default": "",
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "none",
+      "label": {
+        "en": "Expected version: feeder nodes",
+        "es": "Versión esperada: los nodos de alimentadores",
+        "de": "Erwartete Version: die Zuführerknoten",
+        "fr": "Version attendue : nœuds d'alimentateurs",
+        "it": "Versione attesa: nodi di alimentatori",
+        "ja": "想定バージョン: フィーダーノード",
+        "zh": "期望版本：供料器节点",
+        "pt": "Versão esperada: nós de alimentadores"
+      },
+      "help": {
+        "en": "A version like 0.1.8 expected of feeder nodes; empty: they are not judged.",
+        "es": "Versión, como 0.1.8, que se espera de los nodos de alimentadores; vacía: no se juzgan.",
+        "de": "Erwartete Version wie 0.1.8 für die Zuführerknoten; leer: keine Bewertung.",
+        "fr": "Version attendue, comme 0.1.8, des nœuds d'alimentateurs ; vide : pas de jugement.",
+        "it": "Versione attesa, come 0.1.8, dei nodi di alimentatori; vuota: nessun giudizio.",
+        "ja": "フィーダーノードに想定するバージョン (例: 0.1.8)。空欄の場合は判定しません。",
+        "zh": "供料器节点应有的版本，如 0.1.8；留空则不作判断。",
+        "pt": "Versão, como 0.1.8, esperada dos nós de alimentadores; vazia: não são avaliados."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor."
+      }
+    },
+    {
+      "key": "node_version_head",
+      "group": "machines",
+      "type": "string",
+      "format": "text",
+      "default": "",
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "none",
+      "label": {
+        "en": "Expected version: head nodes",
+        "es": "Versión esperada: los nodos de cabezal",
+        "de": "Erwartete Version: die Kopfknoten",
+        "fr": "Version attendue : nœuds de tête",
+        "it": "Versione attesa: nodi di testa",
+        "ja": "想定バージョン: ヘッドノード",
+        "zh": "期望版本：贴装头节点",
+        "pt": "Versão esperada: nós de cabeça"
+      },
+      "help": {
+        "en": "A version like 0.1.8 expected of head nodes; empty: they are not judged.",
+        "es": "Versión, como 0.1.8, que se espera de los nodos de cabezal; vacía: no se juzgan.",
+        "de": "Erwartete Version wie 0.1.8 für die Kopfknoten; leer: keine Bewertung.",
+        "fr": "Version attendue, comme 0.1.8, des nœuds de tête ; vide : pas de jugement.",
+        "it": "Versione attesa, come 0.1.8, dei nodi di testa; vuota: nessun giudizio.",
+        "ja": "ヘッドノードに想定するバージョン (例: 0.1.8)。空欄の場合は判定しません。",
+        "zh": "贴装头节点应有的版本，如 0.1.8；留空则不作判断。",
+        "pt": "Versão, como 0.1.8, esperada dos nós de cabeça; vazia: não são avaliados."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor."
+      }
+    },
+    {
+      "key": "node_version_drill_head",
+      "group": "machines",
+      "type": "string",
+      "format": "text",
+      "default": "",
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "none",
+      "label": {
+        "en": "Expected version: the drill head node",
+        "es": "Versión esperada: el nodo del cabezal de taladrado",
+        "de": "Erwartete Version: den Knoten des Bohrkopfs",
+        "fr": "Version attendue : nœud de la tête de perçage",
+        "it": "Versione attesa: nodo della testa di foratura",
+        "ja": "想定バージョン: ドリルヘッドのノード",
+        "zh": "期望版本：钻孔头节点",
+        "pt": "Versão esperada: nó da cabeça de furação"
+      },
+      "help": {
+        "en": "A version like 0.1.8 expected of the drill head node; empty: it is not judged.",
+        "es": "Versión, como 0.1.8, que se espera del nodo del cabezal de taladrado; vacía: no se juzga.",
+        "de": "Erwartete Version wie 0.1.8 für den Knoten des Bohrkopfs; leer: keine Bewertung.",
+        "fr": "Version attendue, comme 0.1.8, du nœud de la tête de perçage ; vide : pas de jugement.",
+        "it": "Versione attesa, come 0.1.8, del nodo della testa di foratura; vuota: nessun giudizio.",
+        "ja": "ドリルヘッドのノードに想定するバージョン (例: 0.1.8)。空欄の場合は判定しません。",
+        "zh": "钻孔头节点应有的版本，如 0.1.8；留空则不作判断。",
+        "pt": "Versão, como 0.1.8, esperada do nó da cabeça de furação; vazia: não é avaliado."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor."
+      }
+    },
+    {
       "key": "pnp_nodes_max",
       "group": "pnp_nodes",
       "type": "integer",

@@ -105,6 +105,10 @@ pub const FILE_ONLY: &[&str] = &[
     "bambu_lan_timeout_s",
     "printers_enabled",
     "pnp_nodes_enabled",
+    "node_versions_enabled",
+    "node_version_feeder",
+    "node_version_head",
+    "node_version_drill_head",
     // paths of files, keys and programs the server runs
     "data_dir",
     "studio_dir",

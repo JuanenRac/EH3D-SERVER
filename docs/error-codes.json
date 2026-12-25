@@ -585,6 +585,11 @@
     "status": 422
   },
   {
+    "code": "node_versions_off",
+    "description": "The versions of the firmware of the nodes are not read on this server (node_versions_enabled).",
+    "status": 501
+  },
+  {
     "code": "not_cancellable",
     "description": "The job is neither ready nor running.",
     "status": 409

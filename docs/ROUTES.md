@@ -103,6 +103,7 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/machines/:id/spindle` | GET | viewer + `machines:view` | Read the spindle and its limits |
 | `/api/v1/machines/:id/spindle` | PUT | admin + `machines:manage` | Set the spindle, its switch and its limits |
 | `/api/v1/machines/:id/stop` | POST | any login or token | Stop the machine now |
+| `/api/v1/nodes/versions` | GET | viewer + `machines:view` | Read the firmware versions of the nodes and which need a look |
 | `/api/v1/notifications` | GET | viewer + `machines:view` | List the notifications of the caller |
 | `/api/v1/notifications/read` | POST | viewer + `machines:view` | Mark notifications as read |
 | `/api/v1/openapi.json` | GET | viewer | The contract of the interface this server has |

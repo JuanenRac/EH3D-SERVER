@@ -149,6 +149,14 @@ pnp_nodes_max = 32
 pnp_node_poll_s = 1
 pnp_node_silence_s = 20
 pnp_node_timeout_s = 3
+# ---- the version of the firmware of the nodes, read only (GET /api/v1/nodes/versions)
+# Read what version each node says and mark the ones that are older than expected or say none. The server never updates a node: that is done at the panel of the node.
+# Off: the route answers 501.
+node_versions_enabled = false
+# The version expected of each kind of node, like 0.1.8. Empty: that kind is shown and not judged.
+node_version_feeder =
+node_version_head =
+node_version_drill_head =
 # The program of the suite that slices (phoenix-3dp), by its full path. Empty: only the small slicer of the server is used. The server runs only this one file, with arguments of its own.
 slice_phoenix_bin =
 # The longest a slice may take, in seconds (1 to 600), the biggest mesh in megabytes (1 to 200), the most layers (10 to 20000) and the biggest G-code in megabytes (1 to 200).

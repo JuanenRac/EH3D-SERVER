@@ -66,6 +66,7 @@ fn every_route_of_the_new_families_is_in_the_api_document() {
         "api_projects.rs",
         "api_folder_projects.rs",
         "api_pnp_nodes.rs",
+        "node_versions.rs",
         "api_printers.rs",
     ] {
         let found = registered(file);
@@ -83,6 +84,7 @@ fn every_route_of_the_new_families_is_in_the_api_document() {
         "/projects",
         "/folder-projects",
         "/pnp",
+        "/nodes",
         "/printers",
     ]);
     let missing: Vec<_> = routes.difference(&documented).collect();

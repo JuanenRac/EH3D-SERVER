@@ -265,6 +265,119 @@ async fn run_job(s: &Server, token: &str, machine: &str, request: Value) -> (Sta
 }
 
 #[tokio::test]
+async fn the_versions_of_the_nodes_are_not_read_while_the_switch_is_off() {
+    let s = nodes_on("pnpn-versions-off");
+    let boss = admin(&s).await;
+    let (status, v) = call(&s, Method::GET, "/api/v1/nodes/versions", Some(&boss), None).await;
+    assert_eq!(status, StatusCode::NOT_IMPLEMENTED, "{v}");
+    assert_eq!(v["error"], "node_versions_off");
+}
+
+#[tokio::test]
+async fn the_versions_of_the_nodes_are_compared_with_the_expected_ones_and_nothing_is_written_to_a_node(
+) {
+    let s = server_with("pnpn-versions", |c| {
+        c.pnp_nodes_enabled = true;
+        c.pnp_node_silence_s = 20;
+        c.node_versions_enabled = true;
+        c.node_version_feeder = "0.0.2".into();
+    });
+    let boss = admin(&s).await;
+    let (status, v) = call(&s, Method::GET, "/api/v1/nodes/versions", None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{v}");
+    let feeder = model("feeder", "feeder-token");
+    let head = model("head", "head-token");
+    let feeder_at = start_node(feeder.clone()).await;
+    let head_at = start_node(head.clone()).await;
+    let f = register(
+        &s,
+        &boss,
+        json!({"kind": "feeder", "name": "f", "address": feeder_at, "token": "feeder-token"}),
+    )
+    .await;
+    let h = register(
+        &s,
+        &boss,
+        json!({"kind": "head", "name": "h", "address": head_at, "token": "head-token"}),
+    )
+    .await;
+    let read = || async {
+        let (status, v) = call(&s, Method::GET, "/api/v1/nodes/versions", Some(&boss), None).await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        v
+    };
+    // not heard yet: the feeder has a version to meet and none is known; the head has none to meet; no connection was opened
+    let v = read().await;
+    assert_eq!(v["summary"]["total"], 2, "{v}");
+    assert_eq!(v["nodes"][0]["state"], "unknown", "{v}");
+    assert_eq!(v["nodes"][1]["state"], "unchecked", "{v}");
+    assert_eq!(v["summary"]["notices"], 1, "{v}");
+    assert_eq!(feeder.lock().unwrap().status_hits, 0);
+    poll(&s, &boss, f["id"].as_str().unwrap()).await;
+    poll(&s, &boss, h["id"].as_str().unwrap()).await;
+    let v = read().await;
+    assert_eq!(v["nodes"][0]["version"], "0.0.1", "{v}");
+    assert_eq!(v["nodes"][0]["expected"], "0.0.2", "{v}");
+    assert_eq!(v["nodes"][0]["state"], "behind", "{v}");
+    assert_eq!(v["nodes"][0]["notice"], true, "{v}");
+    assert_eq!(v["nodes"][1]["expected"], Value::Null, "{v}");
+    assert_eq!(
+        (&v["update"], &v["evidence"]),
+        (&json!("at_the_node"), &json!("simulator"))
+    );
+    // a viewer reads it too
+    let viewer = user(&s, &boss, "looker", "viewer").await;
+    let (status, _) = call(
+        &s,
+        Method::GET,
+        "/api/v1/nodes/versions",
+        Some(&viewer),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn the_node_of_the_drill_head_of_a_machine_is_asked_for_its_version() {
+    let s = server_with("pnpn-versions-drill", |c| {
+        c.node_versions_enabled = true;
+        c.node_version_drill_head = "0.0.1".into();
+    });
+    let boss = admin(&s).await;
+    // any node of these tests answers the open status with its version
+    let at = start_node(model("feeder", "t")).await;
+    for (id, address) in [("bench", at.as_str()), ("gone", "127.0.0.1:9")] {
+        let cfg =
+            format!("head_node = server\nhead_address = {address}\nhead_token = headtoken12\n");
+        let (status, v) = call(&s, Method::POST, "/api/v1/machines", Some(&boss), Some(json!({"id": id, "name": id, "model": "ccd-mtc", "connection": {"kind": "demo"}, "cfg": cfg}))).await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+    }
+    let (status, v) = call(&s, Method::GET, "/api/v1/nodes/versions", Some(&boss), None).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let of = |id: &str| {
+        v["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(
+        (&of("bench")["kind"], &of("bench")["state"]),
+        (&json!("drill_head"), &json!("current")),
+        "{v}"
+    );
+    assert_eq!(
+        (&of("gone")["state"], &of("gone")["notice"]),
+        (&json!("unknown"), &json!(true)),
+        "{v}"
+    );
+    assert!(!v.to_string().contains("headtoken12"), "{v}");
+}
+
+#[tokio::test]
 async fn off_by_default_the_routes_answer_501_and_the_fleet_is_as_it_was() {
     let s = common::server("pnpn-off");
     let boss = admin(&s).await;

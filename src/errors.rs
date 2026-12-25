@@ -129,6 +129,7 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("no_inspection", 404, "No quality check has been made on this machine since the server started."),
     ("no_project", 422, "The artifact a task works on does not exist or cannot be seen."),
     ("no_work", 422, "The job has no holes, no paths and no lines to run."),
+    ("node_versions_off", 501, "The versions of the firmware of the nodes are not read on this server (node_versions_enabled)."),
     ("not_cancellable", 409, "The job is neither ready nor running."),
     ("not_in_state", 409, "A job is held while it runs and resumed while it is held."),
     ("not_locked", 409, "The project has no lock to release."),
