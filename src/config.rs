@@ -372,6 +372,10 @@ pub struct ServerConfig {
     pub printer_idle_heat_off: bool,
     /// How long, in minutes, a heater stays hot with no job and no new order before it is switched off.
     pub printer_idle_heat_off_min: u64,
+    /// Whether a job can be scheduled for a time of day: at its time it is put in the queue, held, and its owner is told. Nothing is started. Off by default.
+    pub job_schedule_enabled: bool,
+    /// How late, in minutes, a scheduled job may still be queued (the server was off, the clock jumped); later it is missed.
+    pub job_schedule_grace_min: u64,
     /// The largest backup that can be uploaded to be restored, in megabytes.
     pub backup_restore_max_mb: u64,
     /// The share of the disk of the data folder in use, in per cent, from which the health of the system warns.
@@ -574,6 +578,8 @@ impl Default for ServerConfig {
             backup_enabled: false,
             printer_idle_heat_off: true,
             printer_idle_heat_off_min: 30,
+            job_schedule_enabled: false,
+            job_schedule_grace_min: 5,
             backup_restore_max_mb: 4096,
             health_disk_warn_pct: 90,
             health_temp_warn_c: 80,
@@ -1072,6 +1078,10 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
             "printer_idle_heat_off" => c.printer_idle_heat_off = flag(&key, value).map_err(at)?,
             "printer_idle_heat_off_min" => {
                 c.printer_idle_heat_off_min = number(&key, value, 1, 1_440).map_err(at)?
+            }
+            "job_schedule_enabled" => c.job_schedule_enabled = flag(&key, value).map_err(at)?,
+            "job_schedule_grace_min" => {
+                c.job_schedule_grace_min = number(&key, value, 1, 60).map_err(at)?
             }
             "backup_restore_max_mb" => {
                 c.backup_restore_max_mb = number(&key, value, 1, 102_400).map_err(at)?

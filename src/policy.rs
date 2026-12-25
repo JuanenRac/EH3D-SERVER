@@ -78,6 +78,9 @@ pub struct Hot {
     /// Whether the heaters of a 3D printer left hot with no job are switched off, and after how many minutes. Read at each look.
     pub printer_idle_heat_off: bool,
     pub printer_idle_heat_off_min: u64,
+    /// Whether scheduled jobs are queued at their time, and how late one may still be. Read at each look.
+    pub job_schedule_enabled: bool,
+    pub job_schedule_grace_min: u64,
 }
 
 /// The keys that can be changed, in the order the policy shows them.
@@ -117,6 +120,8 @@ pub const KEYS: &[&str] = &[
     "backup_enabled",
     "printer_idle_heat_off",
     "printer_idle_heat_off_min",
+    "job_schedule_enabled",
+    "job_schedule_grace_min",
 ];
 
 /// The keys whose change is kept at once but is read when the server starts (the address cannot be changed under a server that is listening).
@@ -189,6 +194,8 @@ impl Hot {
             backup_enabled: c.backup_enabled,
             printer_idle_heat_off: c.printer_idle_heat_off,
             printer_idle_heat_off_min: c.printer_idle_heat_off_min,
+            job_schedule_enabled: c.job_schedule_enabled,
+            job_schedule_grace_min: c.job_schedule_grace_min,
         }
     }
 
@@ -230,6 +237,8 @@ impl Hot {
             "backup_enabled" => json!(self.backup_enabled),
             "printer_idle_heat_off" => json!(self.printer_idle_heat_off),
             "printer_idle_heat_off_min" => json!(self.printer_idle_heat_off_min),
+            "job_schedule_enabled" => json!(self.job_schedule_enabled),
+            "job_schedule_grace_min" => json!(self.job_schedule_grace_min),
             _ => return None,
         })
     }
@@ -272,6 +281,8 @@ impl Hot {
             "backup_enabled" => !self.backup_enabled,
             "printer_idle_heat_off" => self.printer_idle_heat_off,
             "printer_idle_heat_off_min" => self.printer_idle_heat_off_min <= 30,
+            "job_schedule_enabled" => !self.job_schedule_enabled,
+            "job_schedule_grace_min" => self.job_schedule_grace_min <= 5,
             _ => true,
         }
     }
@@ -320,6 +331,8 @@ impl Hot {
             "printer_idle_heat_off_min" => {
                 self.printer_idle_heat_off_min = whole(value, key, 1, 1_440)?
             }
+            "job_schedule_enabled" => self.job_schedule_enabled = flag(value, key)?,
+            "job_schedule_grace_min" => self.job_schedule_grace_min = whole(value, key, 1, 60)?,
             other => {
                 return Err(PolicyError::Bad(format!(
                     "{other} cannot be changed while the server runs"

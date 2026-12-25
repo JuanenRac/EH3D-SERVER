@@ -853,6 +853,18 @@ SCHEMAS.update({
         "name": s(maxLength=80), "app": s("The application that asks; the default is the one of the login."),
         "hold": {"type": "boolean", "description": "The queue never starts the job by itself."},
     }, ["machine", "request"]),
+    "NewSchedule": obj({
+        "machine": s("The id of a machine of any plugin."), "request": {"type": "object", "additionalProperties": True, "description": "As in a new job of the queue (`NewWorkJob`), at most 1 MiB; a bigger program is named as an artifact. It is checked by the plugin at its time."},
+        "at": {"type": "integer", "minimum": 0, "description": "When, in seconds of Unix time (UTC): the client turns the local time of the person into it."},
+        "zone": s("The name of the time zone of the client (`Europe/Madrid`), only to show.", maxLength=64),
+        "name": s(maxLength=80), "app": s("The application that asks; the default is the one of the login."),
+    }, ["machine", "request", "at"]),
+    "Schedule": obj({
+        "id": s("sc-<uuid v7>"), "machine": s(), "name": s(), "app": s(), "by": s(), "owner": s(), "at": I, "zone": s(), "created": I,
+        "state": {"type": "string", "enum": ["pending", "firing", "queued", "missed", "failed"]},
+        "job": nullable(s("The job it put in the queue.")), "reason": nullable(s("Why nothing was queued: `late`, `interrupted`, `owner` or the code of the refusal.")), "done_at": nullable(I),
+    }, ["id", "machine", "name", "at", "state"], extra=True),
+    "ScheduleList": obj({"enabled": B, "grace_min": I, "now": I, "items": arr(ref("Schedule"))}, ["enabled", "grace_min", "now", "items"]),
     "NewPhoneFile": obj({"name": s("The name of the file, with its extension (.nc, .ngc, .gcode, .gc; .tap for CNC).", maxLength=80), "text": s("The program, plain G-code.")}, ["name", "text"]),
     "WorkState": WORK_STATE,
     "WorkJobHash": obj({"toolpath_sha256": s("64 hexadecimal digits: the hash the person was shown.")}, ["toolpath_sha256"],
@@ -999,6 +1011,14 @@ op("POST", "/work/jobs/{id}/resume", "work", "operator", "Let a held job go on",
 op("POST", "/work/jobs/{id}/cancel", "work", "operator", "Cancel a queued job or stop a running one", scope="jobs:cancel", ok=(200, "WorkJob", "application/json"),
    errors=WJOB_ERR + ["not_cancellable", "not_in_state"],
    desc="For a `laser` machine the stop of a job that runs or is held is the emergency stop: the job ends at once and, unless the machine's `latch_on_stop` is off, the machine is latched until an administrator releases it (`POST /work/machines/{id}/laser/release`).")
+op("GET", "/work/schedules", "work", "viewer", "List the scheduled jobs: the caller's, or all of them for an administrator", ok=(200, "ScheduleList", "application/json"), **W_READ,
+   desc="The waiting ones first, by their time; then the finished ones, the newest first.")
+op("POST", "/work/schedules", "work", "operator", "Schedule a job for a time", scope="jobs:prepare", body="NewSchedule", ok=(201, "Schedule", "application/json"),
+   errors=["schedule_off", "bad_schedule_time", "unknown_machine", "bad_plugin_request", "bad_app", "bad_name", "queue_full", "phone_start_refused", "forbidden", "storage"],
+   desc="At its time the job is only put in the queue, `held`, and its owner is told: nothing is started and no machine moves. Off unless `job_schedule_enabled`. A person only: never a token of a program nor a phone. A job late by more than `job_schedule_grace_min` is missed and not queued.",
+   example={"machine": "demo-1", "request": {"kind": "demo", "steps": 10}, "at": 1900000000, "zone": "Europe/Madrid", "name": "night run"})
+op("DELETE", "/work/schedules/{id}", "work", "operator", "Remove a scheduled job or the record of a finished one", scope="jobs:cancel", errors=["unknown_schedule", "not_in_state", "storage"],
+   desc="The job it already put in the queue stays.")
 op("POST", "/push/devices", "work", "operator", "Register the phone of the person for notices",
    body=obj({"token": S}, ["token"]), ok=(200, obj({"registered": B, "enabled": B}), None), errors=["bad_request", "forbidden"])
 op("DELETE", "/push/devices", "work", "operator", "Take a phone away from the notices",

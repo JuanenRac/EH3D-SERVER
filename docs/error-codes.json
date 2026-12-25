@@ -230,6 +230,11 @@
     "status": 422
   },
   {
+    "code": "bad_schedule_time",
+    "description": "The time of a scheduled job is not in the future, is more than a year ahead, or the name of its time zone is not one.",
+    "status": 422
+  },
+  {
     "code": "bad_scope",
     "description": "A scope of a token is not one the server knows.",
     "status": 422
@@ -785,6 +790,11 @@
     "status": 429
   },
   {
+    "code": "schedule_off",
+    "description": "Scheduled jobs are off: the switch job_schedule_enabled (the security page or server.cfg).",
+    "status": 409
+  },
+  {
     "code": "sensor_fault",
     "description": "A heater reads below min_temp_c, which is a broken sensor: the printer was stopped and the machine is latched until an administrator releases it.",
     "status": 409
@@ -1002,6 +1012,11 @@
   {
     "code": "unknown_project",
     "description": "There is no project with this id, or it belongs to somebody else.",
+    "status": 404
+  },
+  {
+    "code": "unknown_schedule",
+    "description": "There is no scheduled job with that identifier (or it is somebody else's).",
     "status": 404
   },
   {

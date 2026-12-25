@@ -20,6 +20,8 @@ pub enum Kind {
     Project,
     /// A job of the generic queue of the machine plugins.
     Work,
+    /// A job scheduled for a time of day.
+    Schedule,
 }
 
 impl Kind {
@@ -30,6 +32,7 @@ impl Kind {
             Kind::Upload => "up",
             Kind::Project => "p",
             Kind::Work => "w",
+            Kind::Schedule => "sc",
         }
     }
 }

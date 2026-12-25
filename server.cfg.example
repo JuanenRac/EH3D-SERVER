@@ -134,6 +134,11 @@ phone_files_laser_enabled = false
 # on the security page of Studio and take effect at once.
 printer_idle_heat_off = true
 printer_idle_heat_off_min = 30
+# ---- jobs scheduled for a time of day (docs/API.md). At its time a scheduled job is only put in the queue, held, and its owner is told: nothing is started and no machine
+# moves. job_schedule_grace_min (1 to 60) is how late one may still be queued, when the server was off or the clock jumped; later it is missed and nothing is queued. Off
+# by default; both are switches of the security page of Studio that take effect at once.
+job_schedule_enabled = false
+job_schedule_grace_min = 5
 # The hottest the nozzle (1 to 300) and the bed (1 to 100) may be asked, in degrees; a client can only lower them.
 bambu_write_nozzle_max_c = 300
 bambu_write_bed_max_c = 100

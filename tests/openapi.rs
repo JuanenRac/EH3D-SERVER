@@ -16,6 +16,7 @@ const METHODS: [&str; 5] = ["get", "post", "put", "delete", "head"];
 const ROUTER_FILES: [&str; 18] = [
     "api.rs",
     "api_totp.rs",
+    "api_schedules.rs",
     "api_tasks.rs",
     "api_pnp_nodes.rs",
     "node_versions.rs",

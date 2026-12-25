@@ -16457,6 +16457,347 @@
         }
       }
     },
+    "/work/schedules": {
+      "get": {
+        "operationId": "get_work_schedules",
+        "tags": [
+          "work"
+        ],
+        "summary": "List the scheduled jobs: the caller's, or all of them for an administrator",
+        "description": "The waiting ones first, by their time; then the finished ones, the newest first. Role viewer or higher. Scope `machines:view` if the token is limited by scopes.",
+        "x-role": "viewer",
+        "x-scope": "machines:view",
+        "x-error-codes": [
+          "forbidden_scope",
+          "unauthorized"
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden_scope",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_work_schedules",
+        "tags": [
+          "work"
+        ],
+        "summary": "Schedule a job for a time",
+        "description": "At its time the job is only put in the queue, `held`, and its owner is told: nothing is started and no machine moves. Off unless `job_schedule_enabled`. A person only: never a token of a program nor a phone. A job late by more than `job_schedule_grace_min` is missed and not queued. Role operator or higher. Scope `jobs:prepare` if the token is limited by scopes.",
+        "x-role": "operator",
+        "x-scope": "jobs:prepare",
+        "x-error-codes": [
+          "bad_app",
+          "bad_name",
+          "bad_plugin_request",
+          "bad_request",
+          "bad_schedule_time",
+          "forbidden",
+          "forbidden_scope",
+          "phone_start_refused",
+          "queue_full",
+          "schedule_off",
+          "storage",
+          "unauthorized",
+          "unknown_machine"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewSchedule"
+              },
+              "example": {
+                "machine": "demo-1",
+                "request": {
+                  "kind": "demo",
+                  "steps": 10
+                },
+                "at": 1900000000,
+                "zone": "Europe/Madrid",
+                "name": "night run"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Schedule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused with `bad_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`, `phone_start_refused`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused with `unknown_machine`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unknown_machine",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `schedule_off`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "schedule_off",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused with `bad_app`, `bad_name`, `bad_plugin_request`, `bad_schedule_time`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_app",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Refused with `queue_full`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "queue_full",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused with `storage`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "storage",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/work/schedules/{id}": {
+      "delete": {
+        "operationId": "delete_work_schedules_id",
+        "tags": [
+          "work"
+        ],
+        "summary": "Remove a scheduled job or the record of a finished one",
+        "description": "The job it already put in the queue stays. Role operator or higher. Scope `jobs:cancel` if the token is limited by scopes.",
+        "x-role": "operator",
+        "x-scope": "jobs:cancel",
+        "x-error-codes": [
+          "forbidden",
+          "forbidden_scope",
+          "not_in_state",
+          "storage",
+          "unauthorized",
+          "unknown_schedule"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                },
+                "example": {
+                  "ok": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused with `unknown_schedule`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unknown_schedule",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `not_in_state`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "not_in_state",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused with `storage`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "storage",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/push/devices": {
       "post": {
         "operationId": "post_push_devices",
@@ -28531,6 +28872,153 @@
         "required": [
           "machine",
           "request"
+        ],
+        "additionalProperties": false
+      },
+      "NewSchedule": {
+        "type": "object",
+        "properties": {
+          "machine": {
+            "type": "string",
+            "description": "The id of a machine of any plugin."
+          },
+          "request": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "As in a new job of the queue (`NewWorkJob`), at most 1 MiB; a bigger program is named as an artifact. It is checked by the plugin at its time."
+          },
+          "at": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "When, in seconds of Unix time (UTC): the client turns the local time of the person into it."
+          },
+          "zone": {
+            "type": "string",
+            "description": "The name of the time zone of the client (`Europe/Madrid`), only to show.",
+            "maxLength": 64
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "app": {
+            "type": "string",
+            "description": "The application that asks; the default is the one of the login."
+          }
+        },
+        "required": [
+          "machine",
+          "request",
+          "at"
+        ],
+        "additionalProperties": false
+      },
+      "Schedule": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "sc-<uuid v7>"
+          },
+          "machine": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "app": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "at": {
+            "type": "integer"
+          },
+          "zone": {
+            "type": "string"
+          },
+          "created": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "firing",
+              "queued",
+              "missed",
+              "failed"
+            ]
+          },
+          "job": {
+            "oneOf": [
+              {
+                "type": "string",
+                "description": "The job it put in the queue."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "type": "string",
+                "description": "Why nothing was queued: `late`, `interrupted`, `owner` or the code of the refusal."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "done_at": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "machine",
+          "name",
+          "at",
+          "state"
+        ]
+      },
+      "ScheduleList": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "grace_min": {
+            "type": "integer"
+          },
+          "now": {
+            "type": "integer"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Schedule"
+            }
+          }
+        },
+        "required": [
+          "enabled",
+          "grace_min",
+          "now",
+          "items"
         ],
         "additionalProperties": false
       },

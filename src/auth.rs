@@ -1614,6 +1614,21 @@ impl Auth {
 
     // ---- users
 
+    /// The person with this owner key as the account is now; `None` when it was deleted or disabled.
+    pub fn identity_of_owner(&self, owner: &str) -> Option<Identity> {
+        let user = self.users.iter().find(|u| u.uid == owner && !u.disabled)?;
+        Some(Identity {
+            name: user.name.clone(),
+            role: user.role,
+            is_token: false,
+            token_id: None,
+            scopes: None,
+            template: None,
+            uid: Some(user.uid.clone()),
+            expires: None,
+        })
+    }
+
     /// The owner key of the user with this name.
     pub fn owner_key_of(&self, name: &str) -> Option<String> {
         self.users

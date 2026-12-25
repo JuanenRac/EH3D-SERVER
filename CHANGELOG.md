@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **A job can be scheduled for a time of day (off by default, `job_schedule_enabled`; tried only with the demo plugin, nothing was tried on a machine):** at its time it is only put in the queue, held, and its owner is told; nothing is started and no machine moves. A schedule fires once; one that is late by more than `job_schedule_grace_min` minutes is missed and not queued. `GET|POST /api/v1/work/schedules`, `DELETE /api/v1/work/schedules/{id}`.
+
 ## [0.4.5] - Fixed .eh3d reader, node firmware versions and idle printer heaters off
 
 **No macOS binaries in this release:** GitHub does not assign macOS machines at present. They come back when it does.
