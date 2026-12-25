@@ -4,13 +4,24 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.4.5] - Fixed .eh3d reader, node firmware versions and idle printer heaters off
+
+**No macOS binaries in this release:** GitHub does not assign macOS machines at present. They come back when it does.
+
+### Security
+
+- **Specially made `.eh3d` files are handled by the fixed reader:** the server is built with EH3D-COMMON 0.5.3, where the checks and the reading of a `.eh3d` file always apply to the same content (before, a specially made file could pass the check and give other content when read).
+
 ### Added
 
 - **The versions of the firmware of the nodes can be read:** `GET /api/v1/nodes/versions` puts next to each feeder, head and drill head node the version it says and the one expected in `server.cfg`, and marks the ones that are older or say none. Read only: the server never updates a node. Off until `node_versions_enabled` is on.
+- **The health of the computer on Windows:** `GET /api/v1/system/health` and the support bundle now give the memory, the disk of the data folder and the memory of the server there too, so `disk_high` and `memory_high` warn. The temperature stays `null`: Windows offers none without administrator rights that could be trusted.
+- **The list of projects in pages:** `GET /api/v1/projects` takes `?limit=` (1 to 500) and `?offset=`; without `limit` it gives the whole list, as before.
+- **A 3D printer left hot with no job is switched off (safety; tested with the simulator and with models of a printer, nothing was tried on a printer):** the heaters of a machine of the plugin `printer3d` that stay hot for 30 minutes with no job and no new order go off. On by default, with `printer_idle_heat_off` and `printer_idle_heat_off_min` in `server.cfg` and on the security page. A printer with a job running or held, one that does not answer or one whose state is not known is left alone. A Marlin print from the card that the server did not start now shows as printing, and Klipper at work with no print of its own is not taken for idle.
 
-### Documentation
+### Changed
 
-- **The count of the settings in `docs/CLIENT_SYNC.md` is the one of the contract:** 156 keys, not 140.
+- **Built with EH3D-COMMON 0.5.3 and EH3D-CORE-LIBS 0.2.3:** stricter readers of project, Gerber and drill files.
 
 ### Fixed
 
@@ -18,13 +29,9 @@ All notable changes to this project are documented here.
 - **On Windows, what a voice or design program left running is stopped:** a process started by a program that has already ended is stopped with a job object instead of being left behind.
 - **Saving projects no longer holds up the other requests:** the changes to the projects are written away from the threads that answer.
 
-### Added
+### Documentation
 
-- **The health of the computer on Windows:** `GET /api/v1/system/health` and the support bundle now give the memory, the disk of the data folder and the memory of the server there too, so `disk_high` and `memory_high` warn. The temperature stays `null`: Windows offers none without administrator rights that could be trusted.
-
-- **The list of projects in pages:** `GET /api/v1/projects` takes `?limit=` (1 to 500) and `?offset=`; without `limit` it gives the whole list, as before.
-
-- **A 3D printer left hot with no job is switched off (safety; tested with the simulator and with models of a printer, nothing was tried on a printer):** the heaters of a machine of the plugin `printer3d` that stay hot for 30 minutes with no job and no new order go off. On by default, with `printer_idle_heat_off` and `printer_idle_heat_off_min` in `server.cfg` and on the security page. A printer with a job running or held, one that does not answer or one whose state is not known is left alone. A Marlin print from the card that the server did not start now shows as printing, and Klipper at work with no print of its own is not taken for idle.
+- **The count of the settings in `docs/CLIENT_SYNC.md` is the one of the contract:** 156 keys, not 140.
 
 ## [0.4.4] - Printer stop and limit gaps closed (safety)
 

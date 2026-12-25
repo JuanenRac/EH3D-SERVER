@@ -99,10 +99,10 @@ jobs:
       - name: Check out the siblings (path dependencies)
         shell: bash
         run: |
-          git init -q ../EH3D-COMMON && git -C ../EH3D-COMMON fetch -q --depth 1 https://github.com/JuanenRac/EH3D-COMMON.git 6d3c5f795ca91e734cfc4188271b5bb948402541 && git -C ../EH3D-COMMON checkout -q FETCH_HEAD
+          git init -q ../EH3D-COMMON && git -C ../EH3D-COMMON fetch -q --depth 1 https://github.com/JuanenRac/EH3D-COMMON.git bf470fdaa21d6fc96023fee813843042e048e7ef && git -C ../EH3D-COMMON checkout -q FETCH_HEAD
           git init -q ../EH3D-DRILLPRO && git -C ../EH3D-DRILLPRO fetch -q --depth 1 https://github.com/JuanenRac/EH3D-DRILLPRO.git 7db3234a07fb751ca0660350c44a3286314d45eb && git -C ../EH3D-DRILLPRO checkout -q FETCH_HEAD
           git init -q ../EH3D-ROUTEPRO && git -C ../EH3D-ROUTEPRO fetch -q --depth 1 https://github.com/JuanenRac/EH3D-ROUTEPRO.git 6089963fc6556160ea89eaf29502d0a9a083703d && git -C ../EH3D-ROUTEPRO checkout -q FETCH_HEAD
-          git init -q ../EH3D-CORE-LIBS && git -C ../EH3D-CORE-LIBS fetch -q --depth 1 https://github.com/JuanenRac/EH3D-CORE-LIBS.git 49c68be31d7688cea9c6377a91e7eefbb1d2e77b && git -C ../EH3D-CORE-LIBS checkout -q FETCH_HEAD
+          git init -q ../EH3D-CORE-LIBS && git -C ../EH3D-CORE-LIBS fetch -q --depth 1 https://github.com/JuanenRac/EH3D-CORE-LIBS.git 8c8d89ffecd10ee4fe8497f7d9566bacc9569ae2 && git -C ../EH3D-CORE-LIBS checkout -q FETCH_HEAD
       - name: Rust toolchain
         shell: bash
         run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal

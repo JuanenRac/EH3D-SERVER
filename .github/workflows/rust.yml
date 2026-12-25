@@ -48,25 +48,25 @@ jobs:
         with:
           persist-credentials: false
           repository: JuanenRac/EH3D-COMMON
-          ref: 6d3c5f795ca91e734cfc4188271b5bb948402541
+          ref: bf470fdaa21d6fc96023fee813843042e048e7ef
           path: EH3D-COMMON
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: JuanenRac/EH3D-DRILLPRO
-          ref: b243596d24bccfcc2be82d1f65723d72451457c7
+          ref: 7db3234a07fb751ca0660350c44a3286314d45eb
           path: EH3D-DRILLPRO
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: JuanenRac/EH3D-ROUTEPRO
-          ref: 21df0f51056b4fb3f2b502070bdaa01748392522
+          ref: 6089963fc6556160ea89eaf29502d0a9a083703d
           path: EH3D-ROUTEPRO
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: JuanenRac/EH3D-CORE-LIBS
-          ref: v0.1.9
+          ref: 8c8d89ffecd10ee4fe8497f7d9566bacc9569ae2
           path: EH3D-CORE-LIBS
       - name: Rust toolchain
         shell: bash
@@ -116,25 +116,25 @@ jobs:
         with:
           persist-credentials: false
           repository: JuanenRac/EH3D-COMMON
-          ref: 6d3c5f795ca91e734cfc4188271b5bb948402541
+          ref: bf470fdaa21d6fc96023fee813843042e048e7ef
           path: EH3D-COMMON
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: JuanenRac/EH3D-DRILLPRO
-          ref: b243596d24bccfcc2be82d1f65723d72451457c7
+          ref: 7db3234a07fb751ca0660350c44a3286314d45eb
           path: EH3D-DRILLPRO
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: JuanenRac/EH3D-ROUTEPRO
-          ref: 21df0f51056b4fb3f2b502070bdaa01748392522
+          ref: 6089963fc6556160ea89eaf29502d0a9a083703d
           path: EH3D-ROUTEPRO
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: JuanenRac/EH3D-CORE-LIBS
-          ref: v0.1.9
+          ref: 8c8d89ffecd10ee4fe8497f7d9566bacc9569ae2
           path: EH3D-CORE-LIBS
       - name: Rust toolchain
         shell: bash
