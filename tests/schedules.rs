@@ -73,7 +73,7 @@ async fn only(s: &Server, token: &str) -> Value {
 }
 
 async fn kinds(s: &Server, token: &str) -> Vec<String> {
-    get(s, token, "/api/v1/notifications").await["items"]
+    get(s, token, "/api/v1/notifications").await["notifications"]
         .as_array()
         .unwrap()
         .iter()
