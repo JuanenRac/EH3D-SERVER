@@ -4,7 +4,8 @@
 // GPL-3.0-or-later - see LICENSE
 // =============================================================================
 //! The health of the computer the server runs on: processor, memory, disk of the data folder and temperature. They are read from what the system already offers
-//! (`/proc`, `/sys/class/thermal` and `df`), with no library and no privilege; what a system does not offer is `null`, never a made-up figure.
+//! (`/proc`, `/sys/class/thermal` and `df`; on Windows the calls of the system for memory and disk), with no privilege; what a system does not offer is `null`,
+//! never a made-up figure. Windows gives no temperature to a program without administrator rights that could be trusted, so there it is always `null`.
 
 use std::path::Path;
 use std::time::Duration;
@@ -44,6 +45,7 @@ fn one_decimal(value: f64) -> f64 {
 }
 
 /// The kilobytes of a line `Name:   123 kB`.
+#[cfg(any(not(windows), test))]
 fn kilobytes(text: &str, name: &str) -> Option<u64> {
     text.lines()
         .find_map(|l| l.strip_prefix(name)?.strip_prefix(':'))?
@@ -53,9 +55,19 @@ fn kilobytes(text: &str, name: &str) -> Option<u64> {
         .ok()
 }
 
+#[cfg(any(not(windows), test))]
 fn memory(meminfo: &str) -> Option<Value> {
-    let total = kilobytes(meminfo, "MemTotal").filter(|t| *t > 0)?;
-    let available = kilobytes(meminfo, "MemAvailable")?.min(total);
+    memory_figures(
+        kilobytes(meminfo, "MemTotal")?,
+        kilobytes(meminfo, "MemAvailable")?,
+    )
+}
+
+fn memory_figures(total: u64, available: u64) -> Option<Value> {
+    if total == 0 {
+        return None;
+    }
+    let available = available.min(total);
     Some(json!({
         "total_mb": total / 1024,
         "available_mb": available / 1024,
@@ -64,14 +76,22 @@ fn memory(meminfo: &str) -> Option<Value> {
 }
 
 /// The second line of `df -Pk <folder>`: file system, blocks of 1 kB, used, available, capacity, mount point.
+#[cfg(any(not(windows), test))]
 fn disk(df: &str) -> Option<Value> {
     let fields: Vec<&str> = df.lines().nth(1)?.split_whitespace().collect();
-    let used: u64 = fields.get(2)?.parse().ok()?;
-    let free: u64 = fields.get(3)?.parse().ok()?;
+    disk_figures(
+        fields.get(1)?.parse().ok()?,
+        fields.get(2)?.parse().ok()?,
+        fields.get(3)?.parse().ok()?,
+    )
+}
+
+/// From kilobytes: the size, what is used and what the user of the server can still write.
+fn disk_figures(total: u64, used: u64, free: u64) -> Option<Value> {
     // the share is over what an ordinary user can use, as `df` says it
     let usable = used.checked_add(free).filter(|u| *u > 0)?;
     Some(json!({
-        "total_mb": fields.get(1)?.parse::<u64>().ok()? / 1024,
+        "total_mb": total / 1024,
         "free_mb": free / 1024,
         "used_pct": one_decimal(used as f64 * 100.0 / usable as f64),
     }))
@@ -99,6 +119,89 @@ fn read(path: &str) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
+#[cfg(windows)]
+mod windows {
+    // memory and disk have no form in the standard library; each call fills values owned here, from a size or a path that are checked here
+    #![allow(unsafe_code)]
+
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Path;
+
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    use windows_sys::Win32::System::ProcessStatus::{
+        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    };
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+    /// (total, available) bytes of physical memory.
+    pub(super) fn memory() -> Option<(u64, u64)> {
+        // SAFETY: a structure of numbers, for which zero is a value
+        let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+        status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+        // SAFETY: the structure is ours and says its own size
+        let read = unsafe { GlobalMemoryStatusEx(&mut status) };
+        (read != 0).then_some((status.ullTotalPhys, status.ullAvailPhys))
+    }
+
+    /// (total, free, free for the user of the server) bytes of the volume that holds `folder`, which may be mounted in a folder or on the network.
+    pub(super) fn disk(folder: &Path) -> Option<(u64, u64, u64)> {
+        // the path of a share has to end with a separator
+        let mut path: Vec<u16> = folder.join("").as_os_str().encode_wide().collect();
+        if path.contains(&0) {
+            return None;
+        }
+        path.push(0);
+        let (mut for_user, mut total, mut free) = (0, 0, 0);
+        // SAFETY: the path ends with a zero and the three numbers are ours
+        let read =
+            unsafe { GetDiskFreeSpaceExW(path.as_ptr(), &mut for_user, &mut total, &mut free) };
+        (read != 0).then_some((total, free, for_user))
+    }
+
+    /// The bytes of physical memory the server holds.
+    pub(super) fn process_memory() -> Option<u64> {
+        // SAFETY: a structure of numbers, for which zero is a value
+        let mut counters: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+        // SAFETY: the handle of the own process needs no closing; the structure is ours and its size is given
+        let read = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, size) };
+        (read != 0).then_some(counters.WorkingSetSize as u64)
+    }
+}
+
+#[cfg(windows)]
+fn memory_of_the_computer() -> Option<Value> {
+    let (total, available) = windows::memory()?;
+    memory_figures(total / 1024, available / 1024)
+}
+
+#[cfg(not(windows))]
+fn memory_of_the_computer() -> Option<Value> {
+    read("/proc/meminfo").and_then(|m| memory(&m))
+}
+
+#[cfg(windows)]
+fn memory_of_the_server_kb() -> Option<u64> {
+    windows::process_memory().map(|bytes| bytes / 1024)
+}
+
+#[cfg(not(windows))]
+fn memory_of_the_server_kb() -> Option<u64> {
+    read("/proc/self/status").and_then(|s| kilobytes(&s, "VmRSS"))
+}
+
+#[cfg(windows)]
+fn disk_of(folder: &Path) -> Option<Value> {
+    let (total, free, for_user) = windows::disk(folder)?;
+    disk_figures(
+        total / 1024,
+        total.saturating_sub(free) / 1024,
+        for_user / 1024,
+    )
+}
+
+#[cfg(not(windows))]
 fn disk_of(folder: &Path) -> Option<Value> {
     if !cfg!(unix) {
         return None;
@@ -141,18 +244,17 @@ pub fn figures(data_dir: &Path) -> Value {
             .next()
             .and_then(|v| v.parse::<f64>().ok())
     });
-    let process = read("/proc/self/status")
-        .and_then(|s| kilobytes(&s, "VmRSS"))
-        .map(|kb| json!({ "memory_mb": kb / 1024 }));
+    let process = memory_of_the_server_kb().map(|kb| json!({ "memory_mb": kb / 1024 }));
     json!({
         "cpu": {
             "cores": std::thread::available_parallelism().map(std::num::NonZeroUsize::get).ok(),
             "usage_pct": usage,
             "load_1m": load,
         },
-        "memory": read("/proc/meminfo").and_then(|m| memory(&m)),
+        "memory": memory_of_the_computer(),
         "disk": disk_of(data_dir),
-        "temperature_c": temperature(Path::new("/sys/class/thermal")),
+        // on Windows that path would be a folder of the current drive
+        "temperature_c": (!cfg!(windows)).then(|| temperature(Path::new("/sys/class/thermal"))).flatten(),
         "process": process,
     })
 }
@@ -185,6 +287,44 @@ mod tests {
             Some(json!({"total_mb": 30000, "free_mb": 5000, "used_pct": 80.0}))
         );
         assert_eq!(disk("Filesystem\n"), None);
+    }
+
+    #[test]
+    fn counts_that_say_nothing_give_no_figure() {
+        assert_eq!(memory_figures(0, 0), None);
+        assert_eq!(disk_figures(1000, 0, 0), None);
+        assert_eq!(disk_figures(1000, u64::MAX, 1), None);
+        // more available than there is counts as nothing in use
+        assert_eq!(
+            memory_figures(2048, 4096),
+            Some(json!({"total_mb": 2, "available_mb": 2, "used_pct": 0.0}))
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_gives_memory_and_disk_and_no_temperature() {
+        let got = figures(&std::env::temp_dir());
+        let number = |group: &str, key: &str| got[group][key].as_u64().unwrap();
+        assert!(number("memory", "total_mb") > 0, "{got}");
+        assert!(number("memory", "available_mb") <= number("memory", "total_mb"));
+        assert!(number("disk", "total_mb") > 0, "{got}");
+        assert!(number("disk", "free_mb") <= number("disk", "total_mb"));
+        for group in ["memory", "disk"] {
+            let used = got[group]["used_pct"].as_f64().unwrap();
+            assert!((0.0..=100.0).contains(&used), "{got}");
+        }
+        assert!(number("process", "memory_mb") > 0, "{got}");
+        assert!(got["temperature_c"].is_null(), "{got}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_that_is_not_there_has_no_disk_on_windows() {
+        let missing = std::env::temp_dir()
+            .join("eh3d-health-no-such-folder")
+            .join("x");
+        assert_eq!(disk_of(&missing), None);
     }
 
     #[test]

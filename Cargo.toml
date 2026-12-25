@@ -53,9 +53,9 @@ eh3d-materials = { version = ">=0.0.1", path = "../EH3D-COMMON/crates/materials"
 # the list of the project files of a folder and of their branches, as a contract (src/api_folder_projects.rs)
 eh3d-project = { version = ">=0.0.1", path = "../EH3D-COMMON/crates/project" }
 
-# the job object that stops what a program of the server started (src/design.rs)
+# the job object that stops what a program of the server started (src/design.rs), and the memory and the disk of the computer (src/health.rs)
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 [dev-dependencies]
 # the test of the programs reads the fleet the way a program does
