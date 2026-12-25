@@ -110,6 +110,11 @@
     "status": 422
   },
   {
+    "code": "bad_firmware_image",
+    "description": "The file is not the application image of a node: no description, no version or not one board it is for.",
+    "status": 422
+  },
+  {
     "code": "bad_gcode",
     "description": "A line of the G-code program cannot be sent or cannot be judged (control characters, a command of the controller, a $ line that is not allowed, a line too long or one that cannot be read for certain).",
     "status": 422
@@ -285,6 +290,11 @@
     "status": 422
   },
   {
+    "code": "bad_update_node",
+    "description": "The registration of a node to update is not valid (id, name, kind, board, address or machine).",
+    "status": 422
+  },
+  {
     "code": "bad_upload",
     "description": "The declaration of an upload or one of its parts does not fit (hash, empty part, a part past the declared size).",
     "status": 422
@@ -408,6 +418,21 @@
     "code": "file_too_big",
     "description": "The file is bigger than project_max_file_mb.",
     "status": 413
+  },
+  {
+    "code": "firmware_not_newer",
+    "description": "The image is not newer than the firmware the node runs.",
+    "status": 409
+  },
+  {
+    "code": "firmware_unsigned",
+    "description": "The image has no good signature of the releases.",
+    "status": 422
+  },
+  {
+    "code": "firmware_wrong_node",
+    "description": "The image or the node at the address is of another firmware or board than the node that was registered.",
+    "status": 422
   },
   {
     "code": "focus_not_checked",
@@ -595,6 +620,26 @@
     "status": 422
   },
   {
+    "code": "node_unreachable",
+    "description": "The node did not answer or the connection was cut while the image was sent; the node keeps the firmware it runs.",
+    "status": 502
+  },
+  {
+    "code": "node_update_disabled",
+    "description": "The node does not take updates from the server: its panel has it off, or its firmware has no such thing.",
+    "status": 409
+  },
+  {
+    "code": "node_update_off",
+    "description": "Updating the firmware of the nodes is off: the switch node_update_enabled (the security page or server.cfg).",
+    "status": 409
+  },
+  {
+    "code": "node_update_refused",
+    "description": "The node refused the update and keeps the firmware it runs.",
+    "status": 502
+  },
+  {
     "code": "node_versions_off",
     "description": "The versions of the firmware of the nodes are not read on this server (node_versions_enabled).",
     "status": 501
@@ -638,6 +683,11 @@
     "code": "not_supported",
     "description": "The plugin of the machine does not support this operation (for example, holding a drilling job), or its machines are made elsewhere.",
     "status": 501
+  },
+  {
+    "code": "nothing_staged",
+    "description": "There is no checked image of this person waiting for this confirmation.",
+    "status": 409
   },
   {
     "code": "out_of_table",
@@ -1050,6 +1100,11 @@
     "status": 422
   },
   {
+    "code": "unknown_update_node",
+    "description": "There is no node to update with this id.",
+    "status": 404
+  },
+  {
     "code": "unknown_upload",
     "description": "There is no upload with this id, or it belongs to somebody else.",
     "status": 404
@@ -1063,6 +1118,11 @@
     "code": "unknown_version",
     "description": "The file has no such version (or it was dropped past project_versions_kept).",
     "status": 404
+  },
+  {
+    "code": "update_node_exists",
+    "description": "A node with this id or address is already registered, or the list of nodes to update is full.",
+    "status": 409
   },
   {
     "code": "update_pending",

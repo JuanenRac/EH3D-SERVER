@@ -1255,6 +1255,9 @@ impl AppState {
                 return Err(WError::MachineBusy.into());
             }
         }
+        if self.node_updates.updating(&job.machine) {
+            return Err(WError::MachineBusy.into());
+        }
         plugin.start(self, &job.machine, &job.native, &who.name)?;
         self.work_moved(
             id,

@@ -8,8 +8,7 @@
 //! poller already heard; no connection is opened for them) and the node of the drill head of every machine that names one (`head_address`), which is asked for its open
 //! status when the list is read.
 //!
-//! The server never sends a node an image nor an order: no contract of the nodes gives another program a way to update them (an update is made at the panel of the node,
-//! by its administrator). Off until the switch `node_versions_enabled` is on. Nothing here has run against a real node.
+//! This route never sends a node an image nor an order (the update of the drilling nodes is `src/node_update.rs`, apart and behind its own switch). Off until the switch `node_versions_enabled` is on. Nothing here has run against a real node.
 
 use std::time::{Duration, Instant};
 

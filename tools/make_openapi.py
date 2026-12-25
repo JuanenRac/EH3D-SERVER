@@ -293,6 +293,7 @@ TAGS = [
     ("tasks", "Work for the computer that never moves a machine."),
     ("printers", "The 3D printers the server watches: their state is read with GET and nothing is ever asked of them (off until the switch printers_enabled is on). The other methods change the list of the server only."),
     ("pnp", "The feeder and head nodes of the pick-and-place machines: registered, asked with their token and shown with their health (off until the switch pnp_nodes_enabled is on)."),
+    ("node-update", "The firmware of the drilling nodes sent from the server, each node with its own key (off until the switch node_update_enabled is on; docs/NODE_UPDATE.md)."),
     ("artifacts", "Files kept by identity: artifacts, blobs and uploads."),
     ("projects", "Projects with revisions and explicit sharing."),
     ("folder-projects", "The .eh3d project files of one folder of the server and their branches, read only (off until the setting project_folder is set)."),
@@ -538,6 +539,41 @@ op("PUT", "/pnp/nodes/{id}", "pnp", "admin", "Change a node", scope="machines:ma
 op("DELETE", "/pnp/nodes/{id}", "pnp", "admin", "Remove a node", scope="machines:manage", errors=PNP_OFF + ["unknown_pnp_node"])
 op("POST", "/pnp/nodes/{id}/poll", "pnp", "operator", "Ask a node now", scope="jobs:prepare", ok=(200, "PnpNode", "application/json"), errors=PNP_OFF + ["unknown_pnp_node", "pnp_node_disabled"],
    desc="Asks the node for its status and then for a read that needs its token, and gives the node as the server sees it. This is the only request that opens a connection to a node (the poller does the same on a timer).")
+
+# -- the update of the firmware of the nodes (docs/NODE_UPDATE.md)
+SCHEMAS.update({
+    "UpdateNode": obj({"id": s(), "name": s(), "kind": {"type": "string", "enum": ["bungard", "aux"]}, "board": {"type": "string", "enum": ["s3-eth", "s3-wifi", "p4-eth"]},
+                       "address": s("`host:port` of the panel of the node."), "machine": s(), "added_by": s(), "added_at": I},
+                      ["id", "name", "kind", "board", "address", "machine", "added_by", "added_at"]),
+    "UpdateNodeList": obj({"enabled": B, "nodes": arr(ref("UpdateNode")), "kinds": arr(S), "boards": arr(S), "max_image_bytes": I, "evidence": s("Always `simulator`: nothing has run on a real node.")},
+                          ["enabled", "nodes", "kinds", "boards", "max_image_bytes", "evidence"]),
+    "NewUpdateNode": obj({"id": s("Lowercase letters, digits and hyphens (up to 32); empty: the server gives `<kind>-<n>`."), "name": s(), "kind": {"type": "string", "enum": ["bungard", "aux"]},
+                          "board": {"type": "string", "enum": ["s3-eth", "s3-wifi", "p4-eth"]}, "address": s("`host:port` of the panel of the node."), "machine": s("The machine of the node.")},
+                         ["name", "kind", "board", "address", "machine"]),
+    "UpdateNodeCreated": obj({"node": ref("UpdateNode"), "key": s("The key of the node, 64 hex digits. It is in this answer and in no other: paste it at the panel of the node.")}, ["node", "key"]),
+    "UpdateNodeInfo": obj({"node": ref("UpdateNode"), "version": s(), "board": s(), "product": s(), "enabled": B}, ["node", "version", "board", "product", "enabled"]),
+    "NewNodeImage": obj({"image": s("The application image (`-app.bin`) in base64."), "signature": s("The text of its `.sig` file.")}, ["image", "signature"]),
+    "NodeImageChecked": obj({"node": s(), "sha256": s(), "version": s(), "from_version": s(), "board": s(), "bytes": I, "expires_in_s": I},
+                            ["node", "sha256", "version", "from_version", "board", "bytes", "expires_in_s"]),
+    "NodeUpdateConfirm": obj({"sha256": s("The hash of the checked image."), "confirm": B}, ["sha256", "confirm"]),
+    "NodeUpdateSent": obj({"ok": B, "node": s(), "from_version": s(), "version": s(), "state": {"type": "string", "enum": ["restarting"]}}, ["ok", "node", "from_version", "version", "state"]),
+})
+NU_OFF = ["node_update_off"]
+NU_NODE = NU_OFF + ["unknown_update_node", "node_unreachable", "node_update_disabled"]
+NU_FIT = NU_NODE + ["firmware_wrong_node", "firmware_not_newer", "machine_busy", "bad_update_node", "forbidden"]
+op("GET", "/node-updates", "node-update", "admin", "List the nodes that may be updated", scope="machines:manage", ok=(200, "UpdateNodeList", "application/json"),
+   desc="Never shows a key. `enabled` is the switch node_update_enabled.")
+op("POST", "/node-updates", "node-update", "admin", "Register a node and make its key", scope="machines:manage", body="NewUpdateNode", ok=(201, "UpdateNodeCreated", "application/json"),
+   errors=NU_OFF + ["bad_update_node", "update_node_exists", "forbidden"], desc="Only a person who logged in. The key is shown in this answer only.",
+   example={"name": "Drill node", "kind": "bungard", "board": "s3-eth", "address": "192.168.0.70:80", "machine": "bungard-1"})
+op("DELETE", "/node-updates/{id}", "node-update", "admin", "Revoke the key of a node and forget it", scope="machines:manage", errors=["unknown_update_node"])
+op("GET", "/node-updates/{id}/info", "node-update", "admin", "Ask a node what it runs", scope="machines:manage", ok=(200, "UpdateNodeInfo", "application/json"), errors=NU_NODE)
+op("POST", "/node-updates/{id}/image", "node-update", "admin", "Check a signed image for a node", scope="machines:manage", body="NewNodeImage", ok=(200, "NodeImageChecked", "application/json"),
+   errors=NU_FIT + ["bad_firmware_image", "firmware_unsigned", "too_big"],
+   desc="Only a person. Checks the signature of the releases, the project and board of the image, that the node is the registered one and runs an older version, and that its machine is still. Nothing is written on the node; the image waits ten minutes for the confirmation.")
+op("POST", "/node-updates/{id}/send", "node-update", "admin", "Confirm and send the checked image to the node", scope="machines:manage", body="NodeUpdateConfirm", ok=(200, "NodeUpdateSent", "application/json"),
+   errors=NU_FIT + ["confirm_required", "nothing_staged", "node_update_refused"],
+   desc="Only the person who sent the image, once, with `confirm: true`. The machine is checked again and no job starts on it while the image is sent. On any failure the node keeps the firmware it runs.")
 
 SCHEMAS.update({
     "PrinterStatus": obj({

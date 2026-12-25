@@ -83,6 +83,8 @@ pub struct Hot {
     pub job_schedule_grace_min: u64,
     /// Whether a jog and a test fire are taken at all. Read for each order and each beat of its button.
     pub hand_motion_enabled: bool,
+    /// Whether the firmware of a node may be updated from the server. Read for each step.
+    pub node_update_enabled: bool,
 }
 
 /// The keys that can be changed, in the order the policy shows them.
@@ -125,6 +127,7 @@ pub const KEYS: &[&str] = &[
     "job_schedule_enabled",
     "job_schedule_grace_min",
     "hand_motion_enabled",
+    "node_update_enabled",
 ];
 
 /// The keys whose change is kept at once but is read when the server starts (the address cannot be changed under a server that is listening).
@@ -200,6 +203,7 @@ impl Hot {
             job_schedule_enabled: c.job_schedule_enabled,
             job_schedule_grace_min: c.job_schedule_grace_min,
             hand_motion_enabled: c.hand_motion_enabled,
+            node_update_enabled: c.node_update_enabled,
         }
     }
 
@@ -244,6 +248,7 @@ impl Hot {
             "job_schedule_enabled" => json!(self.job_schedule_enabled),
             "job_schedule_grace_min" => json!(self.job_schedule_grace_min),
             "hand_motion_enabled" => json!(self.hand_motion_enabled),
+            "node_update_enabled" => json!(self.node_update_enabled),
             _ => return None,
         })
     }
@@ -289,6 +294,7 @@ impl Hot {
             "job_schedule_enabled" => !self.job_schedule_enabled,
             "job_schedule_grace_min" => self.job_schedule_grace_min <= 5,
             "hand_motion_enabled" => !self.hand_motion_enabled,
+            "node_update_enabled" => !self.node_update_enabled,
             _ => true,
         }
     }
@@ -340,6 +346,7 @@ impl Hot {
             "job_schedule_enabled" => self.job_schedule_enabled = flag(value, key)?,
             "job_schedule_grace_min" => self.job_schedule_grace_min = whole(value, key, 1, 60)?,
             "hand_motion_enabled" => self.hand_motion_enabled = flag(value, key)?,
+            "node_update_enabled" => self.node_update_enabled = flag(value, key)?,
             other => {
                 return Err(PolicyError::Bad(format!(
                     "{other} cannot be changed while the server runs"

@@ -1,0 +1,741 @@
+// =============================================================================
+// EH3D-SERVER - src/node_update.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
+//! Updating the firmware of a node from the server: the list of the nodes that may be updated, each with a key of its own that the server makes and that is pasted once at the
+//! panel of the node; the check of the image (the signature of the releases, the project, the board and the version) and the talk with the node
+//! (`docs/NODE_UPDATE.md`). The key never travels: every upload is proved with an HMAC of a number the node gives once. Off until `node_update_enabled` is on.
+//!
+//! Nothing here has run against a real node: the tests run it against servers in memory that answer the words of the contract.
+
+use std::collections::{BTreeMap, HashSet};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use rand::RngCore;
+use ring::{hmac, signature};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256, Sha512};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+use crate::store;
+use crate::sync::Locked;
+
+/// The name and number of the protocol between the server and a node.
+pub const PROTOCOL: &str = "eh3d-node-update/1";
+/// The path of the node: `GET` gives its facts and a number that is used once, `POST <path>/image` takes the signed image.
+pub const NODE_PATH: &str = "/api/v1/server-update";
+/// The kinds of node that can be updated and the name of the firmware project of each.
+pub const KINDS: &[(&str, &str)] = &[
+    ("bungard", "eh3d_node_bungard"),
+    ("aux", "eh3d-node-bungard-aux"),
+];
+/// The boards the images of those projects are built for.
+pub const BOARDS: &[&str] = &["s3-eth", "s3-wifi", "p4-eth"];
+/// The most nodes that may be registered.
+pub const MAX_NODES: usize = 32;
+/// The largest image (the slots of the nodes are smaller).
+pub const MAX_IMAGE: usize = 8 * 1024 * 1024;
+/// The largest `.sig` file.
+pub const MAX_SIGNATURE: usize = 2048;
+/// How long an image that was checked waits for the person to confirm it.
+pub const STAGED_FOR: Duration = Duration::from_secs(600);
+/// The namespace of the signatures of the releases.
+const NAMESPACE: &str = "eh3d-release";
+/// The public key (Ed25519) of the releases of the EH3D programs, the same one the nodes check their updates with.
+const RELEASE_KEY: [u8; 32] = [
+    0xb8, 0x9d, 0x4e, 0x9c, 0xa3, 0xd4, 0x8d, 0x04, 0x7a, 0x09, 0xff, 0x03, 0x6b, 0x6d, 0xf8, 0x04,
+    0xc8, 0xf6, 0x46, 0xd8, 0xef, 0x83, 0xe1, 0xb4, 0xfc, 0x4a, 0x6d, 0x07, 0xec, 0xcd, 0x81, 0xe5,
+];
+const BOARD_PREFIX: &[u8] = b"EH3D-BOARD-MARK:";
+const INFO_TIMEOUT: Duration = Duration::from_secs(5);
+const SEND_TIMEOUT: Duration = Duration::from_secs(120);
+const MAX_ANSWER: usize = 4096;
+
+/// What the server keeps of a node that may be updated. The key is never shown again after the node is registered (`Debug` hides it too).
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct Target {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub board: String,
+    /// `host:port` of the panel of the node.
+    pub address: String,
+    /// The machine the node belongs to: it has to be still and with no job while the node is updated.
+    pub machine: String,
+    pub key: String,
+    pub added_by: String,
+    pub added_at: u64,
+}
+
+impl std::fmt::Debug for Target {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Target")
+            .field("id", &self.id)
+            .field("kind", &self.kind)
+            .field("address", &self.address)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpdateError {
+    Off,
+    Unknown,
+    Bad(String),
+    Exists,
+    BadImage(String),
+    Unsigned,
+    WrongNode(String),
+    NotNewer,
+    MachineBusy,
+    NothingStaged,
+    Unreachable,
+    /// The node has no server updates or has them switched off.
+    Disabled,
+    /// The node refused, with its own word.
+    Refused(String),
+    Io,
+}
+
+impl UpdateError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            UpdateError::Off => "node_update_off",
+            UpdateError::Unknown => "unknown_update_node",
+            UpdateError::Bad(_) => "bad_update_node",
+            UpdateError::Exists => "update_node_exists",
+            UpdateError::BadImage(_) => "bad_firmware_image",
+            UpdateError::Unsigned => "firmware_unsigned",
+            UpdateError::WrongNode(_) => "firmware_wrong_node",
+            UpdateError::NotNewer => "firmware_not_newer",
+            UpdateError::MachineBusy => "machine_busy",
+            UpdateError::NothingStaged => "nothing_staged",
+            UpdateError::Unreachable => "node_unreachable",
+            UpdateError::Disabled => "node_update_disabled",
+            UpdateError::Refused(_) => "node_update_refused",
+            UpdateError::Io => "storage",
+        }
+    }
+
+    pub fn status(&self) -> u16 {
+        match self {
+            UpdateError::Unknown => 404,
+            UpdateError::Bad(_)
+            | UpdateError::BadImage(_)
+            | UpdateError::Unsigned
+            | UpdateError::WrongNode(_) => 422,
+            UpdateError::Unreachable | UpdateError::Refused(_) => 502,
+            UpdateError::Io => 500,
+            _ => 409,
+        }
+    }
+
+    pub fn detail(&self) -> String {
+        match self {
+            UpdateError::Off => "updating the firmware of the nodes is off on this server (node_update_enabled)".into(),
+            UpdateError::Unknown => "there is no such node".into(),
+            UpdateError::Bad(why) | UpdateError::BadImage(why) | UpdateError::WrongNode(why) => why.clone(),
+            UpdateError::Exists => "a node with this id or this address is already registered, or the list is full".into(),
+            UpdateError::Unsigned => "the image has no good signature of the releases".into(),
+            UpdateError::NotNewer => "the image is not newer than the firmware the node runs".into(),
+            UpdateError::MachineBusy => "the machine of the node is working or already being updated: stop its job first".into(),
+            UpdateError::NothingStaged => "there is no checked image waiting for this confirmation (send it again)".into(),
+            UpdateError::Unreachable => "the node did not answer or the connection was cut: it keeps the firmware it runs".into(),
+            UpdateError::Disabled => "the node does not take updates from the server: switch it on at its panel and paste its key".into(),
+            UpdateError::Refused(why) => format!("the node refused the update ({why}): it keeps the firmware it runs"),
+            UpdateError::Io => "the list of nodes could not be written".into(),
+        }
+    }
+}
+
+/// What an image says of itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImageFacts {
+    pub project: String,
+    pub version: String,
+    pub board: String,
+}
+
+fn text_field(bytes: &[u8]) -> Option<String> {
+    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    let text = std::str::from_utf8(&bytes[..end]).ok()?;
+    (!text.is_empty() && text.bytes().all(|b| (0x21..=0x7e).contains(&b))).then(|| text.to_string())
+}
+
+/// The one board the marks of an image name; `None` when there is no mark or two of them disagree.
+fn board_mark(image: &[u8]) -> Option<String> {
+    let mut found: Option<&[u8]> = None;
+    let mut at = 0;
+    while let Some(i) = image[at..]
+        .windows(BOARD_PREFIX.len())
+        .position(|w| w == BOARD_PREFIX)
+    {
+        let start = at + i + BOARD_PREFIX.len();
+        let length = image[start..]
+            .iter()
+            .take_while(|b| (0x21..=0x7e).contains(*b))
+            .count();
+        if (1..=24).contains(&length) {
+            let name = &image[start..start + length];
+            if found.is_some_and(|f| f != name) {
+                return None;
+            }
+            found = Some(name);
+        }
+        at = start;
+    }
+    found.and_then(|f| String::from_utf8(f.to_vec()).ok())
+}
+
+/// Reads the description of the application (project and version) and the board mark of an ESP32 image.
+pub fn inspect_image(image: &[u8]) -> Result<ImageFacts, UpdateError> {
+    let bad = |why: &str| UpdateError::BadImage(why.to_string());
+    if image.len() > MAX_IMAGE {
+        return Err(bad("the image is too big"));
+    }
+    if image.len() < 0x100 || image[0] != 0xe9 || image[0x20..0x24] != 0xabcd_5432u32.to_le_bytes()
+    {
+        return Err(bad("this is not the application image of a node"));
+    }
+    let version = text_field(&image[0x30..0x50]).ok_or_else(|| bad("the image says no version"))?;
+    let project = text_field(&image[0x50..0x70]).ok_or_else(|| bad("the image says no project"))?;
+    let board =
+        board_mark(image).ok_or_else(|| bad("the image does not say one board it is for"))?;
+    Ok(ImageFacts {
+        project,
+        version,
+        board,
+    })
+}
+
+fn ssh_string<'a>(blob: &'a [u8], at: &mut usize) -> Option<&'a [u8]> {
+    let n = u32::from_be_bytes(blob.get(*at..*at + 4)?.try_into().ok()?) as usize;
+    let out = blob.get(*at + 4..(*at + 4).checked_add(n)?)?;
+    *at += 4 + n;
+    Some(out)
+}
+
+fn put_ssh(out: &mut Vec<u8>, data: &[u8]) {
+    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    out.extend_from_slice(data);
+}
+
+fn ed25519_blob(blob: &[u8], size: usize) -> Option<&[u8]> {
+    let mut at = 0;
+    let kind = ssh_string(blob, &mut at)?;
+    let value = ssh_string(blob, &mut at)?;
+    (kind == b"ssh-ed25519" && value.len() == size && at == blob.len()).then_some(value)
+}
+
+/// Whether `text` (a `.sig` file of OpenSSH) is a signature of `key` over `image`, in the namespace of the releases.
+pub fn signed_by(text: &str, image: &[u8], key: &[u8; 32]) -> bool {
+    use base64::Engine;
+    let check = || -> Option<bool> {
+        if text.len() > MAX_SIGNATURE {
+            return None;
+        }
+        let begin = "-----BEGIN SSH SIGNATURE-----";
+        let start = text.find(begin)? + begin.len();
+        let end = start + text[start..].find("-----END SSH SIGNATURE-----")?;
+        let body: String = text[start..end]
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        let blob = base64::engine::general_purpose::STANDARD
+            .decode(body)
+            .ok()?;
+        if !blob.starts_with(b"SSHSIG\0\0\0\x01") {
+            return None;
+        }
+        let mut at = 10;
+        let public = ed25519_blob(ssh_string(&blob, &mut at)?, 32)?;
+        let namespace = ssh_string(&blob, &mut at)?;
+        let reserved = ssh_string(&blob, &mut at)?;
+        let algorithm = ssh_string(&blob, &mut at)?;
+        let signed = ed25519_blob(ssh_string(&blob, &mut at)?, 64)?;
+        if at != blob.len() || public != key || namespace != NAMESPACE.as_bytes() {
+            return None;
+        }
+        let digest = match algorithm {
+            b"sha512" => Sha512::digest(image).to_vec(),
+            b"sha256" => Sha256::digest(image).to_vec(),
+            _ => return None,
+        };
+        let mut message = b"SSHSIG".to_vec();
+        for part in [namespace, reserved, algorithm, &digest] {
+            put_ssh(&mut message, part);
+        }
+        Some(
+            signature::UnparsedPublicKey::new(&signature::ED25519, key)
+                .verify(&message, signed)
+                .is_ok(),
+        )
+    };
+    check() == Some(true)
+}
+
+/// The proof of an upload: HMAC-SHA256 with the key of the node over the number of the node and everything that describes the body.
+#[allow(clippy::too_many_arguments)]
+pub fn proof(
+    key: &str,
+    nonce: &str,
+    product: &str,
+    board: &str,
+    version: &str,
+    signature_len: usize,
+    image_len: usize,
+    body_sha256: &str,
+) -> String {
+    let message = format!(
+        "{PROTOCOL}\n{nonce}\n{product}\n{board}\n{version}\n{signature_len}\n{image_len}\n{body_sha256}\n"
+    );
+    let key = hmac::Key::new(hmac::HMAC_SHA256, key.as_bytes());
+    hex::encode(hmac::sign(&key, message.as_bytes()).as_ref())
+}
+
+/// What a node says before an update.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Info {
+    pub product: String,
+    pub board: String,
+    pub version: String,
+    pub enabled: bool,
+    pub nonce: String,
+}
+
+/// Reads the answer of a node; only the words of the contract, bounded.
+pub fn parse_info(body: &[u8]) -> Result<Info, UpdateError> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| UpdateError::Disabled)?;
+    let text = |key: &str| {
+        v[key]
+            .as_str()
+            .filter(|s| !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_graphic()))
+            .map(str::to_string)
+            .ok_or(UpdateError::Disabled)
+    };
+    if v["protocol"].as_str() != Some(PROTOCOL) {
+        return Err(UpdateError::Disabled);
+    }
+    Ok(Info {
+        product: text("product")?,
+        board: text("board")?,
+        version: text("version")?,
+        enabled: v["enabled"].as_bool() == Some(true),
+        nonce: text("nonce")?,
+    })
+}
+
+/// The first answer of a connection: the status and the body (by `Content-Length`, or until the end), both bounded.
+async fn read_answer(stream: &mut TcpStream) -> Option<(u16, Vec<u8>)> {
+    let mut data = Vec::new();
+    let mut chunk = [0u8; 1024];
+    loop {
+        if let Some(end) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&data[..end]).to_ascii_lowercase();
+            let status: u16 = head.split_whitespace().nth(1)?.parse().ok()?;
+            let length = head
+                .lines()
+                .find_map(|l| l.strip_prefix("content-length:"))
+                .and_then(|n| n.trim().parse::<usize>().ok());
+            let have = data.len() - end - 4;
+            if length.is_some_and(|n| have >= n) {
+                return Some((status, data[end + 4..end + 4 + length?].to_vec()));
+            }
+            let n = stream.read(&mut chunk).await.ok()?;
+            if n == 0 {
+                return length.is_none().then(|| (status, data[end + 4..].to_vec()));
+            }
+            data.extend_from_slice(&chunk[..n]);
+        } else {
+            let n = stream.read(&mut chunk).await.ok()?;
+            if n == 0 {
+                return None;
+            }
+            data.extend_from_slice(&chunk[..n]);
+        }
+        if data.len() > MAX_ANSWER {
+            return None;
+        }
+    }
+}
+
+async fn connect(address: &str) -> Result<(TcpStream, String), UpdateError> {
+    let host = crate::head::host_port(address)
+        .map_err(|_| UpdateError::Unreachable)?
+        .to_string();
+    let stream = tokio::time::timeout(INFO_TIMEOUT, TcpStream::connect(host.as_str()))
+        .await
+        .map_err(|_| UpdateError::Unreachable)?
+        .map_err(|_| UpdateError::Unreachable)?;
+    Ok((stream, host))
+}
+
+/// Asks a node what it is and for a number to prove the next upload with.
+pub async fn ask(address: &str) -> Result<Info, UpdateError> {
+    let (mut stream, host) = connect(address).await?;
+    let request = format!("GET {NODE_PATH} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    let answer = tokio::time::timeout(INFO_TIMEOUT, async {
+        stream.write_all(request.as_bytes()).await.ok()?;
+        read_answer(&mut stream).await
+    })
+    .await
+    .ok()
+    .flatten()
+    .ok_or(UpdateError::Unreachable)?;
+    match answer {
+        (200, body) => parse_info(&body),
+        _ => Err(UpdateError::Disabled),
+    }
+}
+
+/// The word of a refusal of a node, when it is one that can be shown.
+fn refusal(status: u16, body: &[u8]) -> String {
+    serde_json::from_slice::<Value>(body)
+        .ok()
+        .and_then(|v| v["error"].as_str().map(str::to_string))
+        .filter(|s| {
+            !s.is_empty()
+                && s.len() <= 48
+                && s.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        })
+        .unwrap_or_else(|| format!("http_{status}"))
+}
+
+/// Sends the signature and the image to a node with the proof of its key. Only a `200` with `"ok": true` is a success.
+pub async fn upload(target: &Target, info: &Info, staged: &Staged) -> Result<(), UpdateError> {
+    let (mut stream, host) = connect(&target.address).await?;
+    let mut body = Vec::with_capacity(staged.signature.len() + staged.image.len());
+    body.extend_from_slice(staged.signature.as_bytes());
+    body.extend_from_slice(&staged.image);
+    let digest = hex::encode(Sha256::digest(&body));
+    let mac = proof(
+        &target.key,
+        &info.nonce,
+        &info.product,
+        &info.board,
+        &staged.facts.version,
+        staged.signature.len(),
+        staged.image.len(),
+        &digest,
+    );
+    let head = format!(
+        "POST {NODE_PATH}/image HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\n\
+         X-EH3D-Nonce: {}\r\nX-EH3D-Version: {}\r\nX-EH3D-Signature-Bytes: {}\r\nX-EH3D-Sha256: {digest}\r\nX-EH3D-Mac: {mac}\r\n\r\n",
+        body.len(),
+        info.nonce,
+        staged.facts.version,
+        staged.signature.len(),
+    );
+    let answer = tokio::time::timeout(SEND_TIMEOUT, async {
+        // a node that refuses may answer and close before it has read everything: the answer is read all the same
+        if stream.write_all(head.as_bytes()).await.is_ok() {
+            let _ = stream.write_all(&body).await;
+        }
+        read_answer(&mut stream).await
+    })
+    .await
+    .ok()
+    .flatten()
+    .ok_or(UpdateError::Unreachable)?;
+    match answer {
+        (200, body)
+            if serde_json::from_slice::<Value>(&body)
+                .is_ok_and(|v| v["ok"] == Value::Bool(true)) =>
+        {
+            Ok(())
+        }
+        (status, body) => Err(UpdateError::Refused(refusal(status, &body))),
+    }
+}
+
+/// An image that passed the checks and waits for the confirmation of the person who sent it.
+#[derive(Clone)]
+pub struct Staged {
+    pub node: String,
+    pub by: String,
+    pub sha256: String,
+    pub facts: ImageFacts,
+    pub image: Arc<Vec<u8>>,
+    pub signature: String,
+    pub at: Instant,
+}
+
+/// Holds the machine of a node while its firmware is being sent: no job starts on it until this is dropped.
+pub struct Updating<'a> {
+    set: &'a Mutex<HashSet<String>>,
+    machine: String,
+}
+
+impl Drop for Updating<'_> {
+    fn drop(&mut self) {
+        self.set.locked().remove(&self.machine);
+    }
+}
+
+/// The nodes that may be updated, the image that waits and the machines that are being updated.
+pub struct NodeUpdates {
+    path: PathBuf,
+    targets: Mutex<BTreeMap<String, Target>>,
+    staged: Mutex<Option<Staged>>,
+    updating: Mutex<HashSet<String>>,
+    release_key: Mutex<[u8; 32]>,
+}
+
+fn check_target(t: &Target) -> Result<(), UpdateError> {
+    let bad = |why: &str| Err(UpdateError::Bad(why.to_string()));
+    if t.id.is_empty()
+        || t.id.len() > 32
+        || !t
+            .id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    {
+        return bad("the id of a node is made of lowercase letters, digits and hyphens (up to 32)");
+    }
+    if t.name.trim().is_empty()
+        || t.name.chars().count() > 64
+        || t.name.chars().any(char::is_control)
+    {
+        return bad("the name of a node is 1 to 64 characters with no control characters");
+    }
+    if !KINDS.iter().any(|(k, _)| *k == t.kind) {
+        return bad("the kind of a node is bungard or aux");
+    }
+    if !BOARDS.contains(&t.board.as_str()) {
+        return bad("the board of a node is s3-eth, s3-wifi or p4-eth");
+    }
+    if crate::head::host_port(&t.address).is_err()
+        || t.address.chars().any(|c| c.is_control() || c == '@')
+    {
+        return bad("the address of a node is host:port");
+    }
+    Ok(())
+}
+
+impl NodeUpdates {
+    pub fn open(data_dir: &Path) -> io::Result<NodeUpdates> {
+        let path = data_dir.join("node-update.json");
+        let list: Vec<Target> = store::read_json(&path)?.unwrap_or_default();
+        Ok(NodeUpdates {
+            path,
+            targets: Mutex::new(list.into_iter().map(|t| (t.id.clone(), t)).collect()),
+            staged: Mutex::new(None),
+            updating: Mutex::new(HashSet::new()),
+            release_key: Mutex::new(RELEASE_KEY),
+        })
+    }
+
+    /// Whether the file of the nodes in a data folder reads (for `--check`).
+    pub fn file_reads(dir: &Path) -> io::Result<usize> {
+        let list: Option<Vec<Target>> = store::read_json(&dir.join("node-update.json"))?;
+        Ok(list.map_or(0, |l| l.len()))
+    }
+
+    /// Changes the key the images are checked with. Only the code of the program can call it (the tests sign with a key of their own); no setting does.
+    pub fn set_release_key(&self, key: [u8; 32]) {
+        *self.release_key.locked() = key;
+    }
+
+    pub fn release_key(&self) -> [u8; 32] {
+        *self.release_key.locked()
+    }
+
+    // without the copy of the previous file: a revoked key does not stay on the disk
+    fn save(&self, targets: &BTreeMap<String, Target>) -> Result<(), UpdateError> {
+        let list: Vec<&Target> = targets.values().collect();
+        let bytes = serde_json::to_vec_pretty(&list).map_err(|_| UpdateError::Io)?;
+        store::write_durable(&self.path, &bytes, false).map_err(|_| UpdateError::Io)
+    }
+
+    pub fn list(&self) -> Vec<Target> {
+        self.targets.locked().values().cloned().collect()
+    }
+
+    pub fn get(&self, id: &str) -> Option<Target> {
+        self.targets.locked().get(id).cloned()
+    }
+
+    /// Registers a node with a new key of its own (32 random bytes as 64 hex digits). An empty id gets the first free `<kind>-<n>`.
+    pub fn add(&self, mut t: Target) -> Result<Target, UpdateError> {
+        let mut targets = self.targets.locked();
+        if t.id.is_empty() {
+            t.id = (1..)
+                .map(|n| format!("{}-{n}", t.kind))
+                .find(|id| !targets.contains_key(id))
+                .unwrap_or_default();
+        }
+        check_target(&t)?;
+        let host = crate::head::host_port(&t.address).ok();
+        if targets.len() >= MAX_NODES
+            || targets.contains_key(&t.id)
+            || targets
+                .values()
+                .any(|o| crate::head::host_port(&o.address).ok() == host)
+        {
+            return Err(UpdateError::Exists);
+        }
+        let mut key = [0u8; 32];
+        rand::rngs::OsRng.fill_bytes(&mut key);
+        t.key = hex::encode(key);
+        targets.insert(t.id.clone(), t.clone());
+        if let Err(e) = self.save(&targets) {
+            targets.remove(&t.id);
+            return Err(e);
+        }
+        Ok(t)
+    }
+
+    /// Revokes the key of a node: it is forgotten, with the image that waited for it.
+    pub fn remove(&self, id: &str) -> Result<(), UpdateError> {
+        let mut targets = self.targets.locked();
+        let before = targets.remove(id).ok_or(UpdateError::Unknown)?;
+        if let Err(e) = self.save(&targets) {
+            targets.insert(id.to_string(), before);
+            return Err(e);
+        }
+        let mut staged = self.staged.locked();
+        if staged.as_ref().is_some_and(|s| s.node == id) {
+            *staged = None;
+        }
+        Ok(())
+    }
+
+    /// Keeps one checked image (the one before is dropped).
+    pub fn stage(&self, staged: Staged) {
+        *self.staged.locked() = Some(staged);
+    }
+
+    /// The image that waits for this node, of this person and with this hash; it is not taken away.
+    pub fn staged(&self, node: &str, by: &str, sha256: &str) -> Result<Staged, UpdateError> {
+        self.staged
+            .locked()
+            .as_ref()
+            .filter(|s| {
+                s.node == node && s.by == by && s.sha256 == sha256 && s.at.elapsed() < STAGED_FOR
+            })
+            .cloned()
+            .ok_or(UpdateError::NothingStaged)
+    }
+
+    /// Uses up the confirmation: the image is sent once.
+    pub fn unstage(&self) {
+        *self.staged.locked() = None;
+    }
+
+    /// Takes the machine of a node for an update; refused while another update has it.
+    pub fn hold(&self, machine: &str) -> Result<Updating<'_>, UpdateError> {
+        if !self.updating.locked().insert(machine.to_string()) {
+            return Err(UpdateError::MachineBusy);
+        }
+        Ok(Updating {
+            set: &self.updating,
+            machine: machine.to_string(),
+        })
+    }
+
+    /// Whether a node of this machine is being updated (no job starts on it).
+    pub fn updating(&self, machine: &str) -> bool {
+        self.updating.locked().contains(machine)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn image(project: &str, version: &str, marks: &[&str]) -> Vec<u8> {
+        let mut out = vec![0u8; 0x200];
+        out[0] = 0xe9;
+        out[0x20..0x24].copy_from_slice(&0xabcd_5432u32.to_le_bytes());
+        out[0x30..0x30 + version.len()].copy_from_slice(version.as_bytes());
+        out[0x50..0x50 + project.len()].copy_from_slice(project.as_bytes());
+        for m in marks {
+            out.extend_from_slice(b"EH3D-BOARD-MARK:");
+            out.extend_from_slice(m.as_bytes());
+            out.push(0);
+        }
+        out
+    }
+
+    #[test]
+    fn an_image_says_its_project_version_and_one_board() {
+        let facts = inspect_image(&image(
+            "eh3d_node_bungard",
+            "0.2.0",
+            &["", "s3-eth", "s3-eth"],
+        ));
+        assert_eq!(
+            facts,
+            Ok(ImageFacts {
+                project: "eh3d_node_bungard".into(),
+                version: "0.2.0".into(),
+                board: "s3-eth".into(),
+            })
+        );
+        for bad in [
+            image("p", "1.0", &[]),
+            image("p", "1.0", &["s3-eth", "s3-wifi"]),
+            image("", "1.0", &["s3-eth"]),
+            image("p", "", &["s3-eth"]),
+            vec![0xe9; 0x200],
+            vec![0; 10],
+        ] {
+            assert!(matches!(inspect_image(&bad), Err(UpdateError::BadImage(_))));
+        }
+    }
+
+    #[test]
+    fn the_proof_changes_with_every_part_of_the_upload() {
+        let base = proof("k", "n", "p", "b", "v", 1, 2, "d");
+        assert_eq!(base.len(), 64);
+        for other in [
+            proof("K", "n", "p", "b", "v", 1, 2, "d"),
+            proof("k", "N", "p", "b", "v", 1, 2, "d"),
+            proof("k", "n", "P", "b", "v", 1, 2, "d"),
+            proof("k", "n", "p", "B", "v", 1, 2, "d"),
+            proof("k", "n", "p", "b", "V", 1, 2, "d"),
+            proof("k", "n", "p", "b", "v", 3, 2, "d"),
+            proof("k", "n", "p", "b", "v", 1, 3, "d"),
+            proof("k", "n", "p", "b", "v", 1, 2, "D"),
+        ] {
+            assert_ne!(base, other);
+        }
+    }
+
+    #[test]
+    fn a_text_that_is_not_a_signature_is_not_one() {
+        for text in [
+            "",
+            "-----BEGIN SSH SIGNATURE-----\n!!\n-----END SSH SIGNATURE-----",
+            "-----BEGIN SSH SIGNATURE-----\nU1NIU0lH\n-----END SSH SIGNATURE-----",
+        ] {
+            assert!(!signed_by(text, b"x", &RELEASE_KEY), "{text}");
+        }
+    }
+
+    #[test]
+    fn only_the_words_of_the_contract_are_taken_from_a_node() {
+        let good = br#"{"protocol":"eh3d-node-update/1","product":"p","board":"b","version":"1","enabled":true,"nonce":"abc"}"#;
+        assert!(parse_info(good).is_ok_and(|i| i.enabled));
+        for bad in [
+            &b""[..],
+            b"{}",
+            br#"{"protocol":"other","product":"p","board":"b","version":"1","nonce":"a"}"#,
+            br#"{"protocol":"eh3d-node-update/1","product":"p","board":"b","version":"1","nonce":"a\r\nX: y"}"#,
+        ] {
+            assert_eq!(parse_info(bad), Err(UpdateError::Disabled));
+        }
+        assert_eq!(
+            refusal(422, br#"{"error":"wrong_firmware"}"#),
+            "wrong_firmware"
+        );
+        assert_eq!(refusal(500, br#"{"error":"<b>"}"#), "http_500");
+    }
+}

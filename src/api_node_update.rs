@@ -1,0 +1,358 @@
+// =============================================================================
+// EH3D-SERVER - src/api_node_update.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
+//! The interface of the update of the firmware of the nodes, under `/api/v1/node-updates`: an administrator registers a node (its key is in that answer and in no other),
+//! sends it a signed image, sees what it would change and confirms it, and revokes the key. A token of a program neither registers nor updates. Every step is in the audit,
+//! never with a key.
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::http::StatusCode;
+use axum::routing::{delete, get, post};
+use axum::Router;
+use base64::Engine;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+use crate::api::{ApiError, ApiJson, ApiResult, Authed, Shared};
+use crate::auth::{Identity, Role};
+use crate::node_update::{self as nu, Info, Staged, Target, UpdateError};
+
+/// The largest body of the upload of an image: the image in base64 with its signature.
+const BODY_LIMIT: usize = nu::MAX_IMAGE / 3 * 4 + 64 * 1024;
+
+pub fn routes() -> Router<Shared> {
+    Router::new()
+        .route("/api/v1/node-updates", get(list).post(add))
+        .route("/api/v1/node-updates/:id", delete(remove))
+        .route("/api/v1/node-updates/:id/info", get(info))
+        .route(
+            "/api/v1/node-updates/:id/image",
+            post(image).layer(DefaultBodyLimit::max(BODY_LIMIT)),
+        )
+        .route("/api/v1/node-updates/:id/send", post(send))
+}
+
+impl From<UpdateError> for ApiError {
+    fn from(e: UpdateError) -> Self {
+        let status = StatusCode::from_u16(e.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+        ApiError::new(status, e.code(), e.detail())
+    }
+}
+
+fn on(s: &Shared) -> Result<(), ApiError> {
+    if s.policy.get().node_update_enabled {
+        Ok(())
+    } else {
+        Err(UpdateError::Off.into())
+    }
+}
+
+fn admin(who: &Identity) -> Result<(), ApiError> {
+    crate::api::need(who, Role::Admin)?;
+    crate::api::need_scope(who, "machines:manage")
+}
+
+/// An administrator who logged in, not a token of a program.
+fn person(who: &Identity) -> Result<(), ApiError> {
+    admin(who)?;
+    if who.is_token {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "only a person who is an administrator updates the firmware of a node: log in",
+        ));
+    }
+    Ok(())
+}
+
+/// What is shown of a node: never its key.
+fn view(t: &Target) -> Value {
+    json!({
+        "id": t.id, "name": t.name, "kind": t.kind, "board": t.board, "address": t.address,
+        "machine": t.machine, "added_by": t.added_by, "added_at": t.added_at,
+    })
+}
+
+async fn list(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
+    admin(&who)?;
+    Ok(axum::Json(json!({
+        "enabled": s.policy.get().node_update_enabled,
+        "nodes": s.node_updates.list().iter().map(view).collect::<Vec<_>>(),
+        "kinds": nu::KINDS.iter().map(|(k, _)| *k).collect::<Vec<_>>(),
+        "boards": nu::BOARDS,
+        "max_image_bytes": nu::MAX_IMAGE,
+        "evidence": "simulator",
+    })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewTarget {
+    #[serde(default)]
+    id: String,
+    name: String,
+    kind: String,
+    board: String,
+    address: String,
+    machine: String,
+}
+
+fn machine_exists(s: &Shared, machine: &str) -> bool {
+    let drill = s.machines.locked().get(machine).is_some();
+    drill || s.work_find(machine).is_some()
+}
+
+async fn add(
+    State(s): State<Shared>,
+    Authed(who, _): Authed,
+    ApiJson(b): ApiJson<NewTarget>,
+) -> Result<(StatusCode, axum::Json<Value>), ApiError> {
+    person(&who)?;
+    on(&s)?;
+    if !machine_exists(&s, &b.machine) {
+        return Err(
+            UpdateError::Bad("the machine of a node is a machine of this server".into()).into(),
+        );
+    }
+    let t = s.node_updates.add(Target {
+        id: b.id,
+        name: b.name,
+        kind: b.kind,
+        board: b.board,
+        address: b.address,
+        machine: b.machine,
+        key: String::new(),
+        added_by: who.name.clone(),
+        added_at: crate::jobs::now(),
+    })?;
+    crate::api::note(
+        &s,
+        "node_update_add",
+        &who,
+        &[("node", &t.id), ("kind", &t.kind), ("machine", &t.machine)],
+    );
+    // the only answer that carries the key: it is pasted at the panel of the node
+    Ok((
+        StatusCode::CREATED,
+        axum::Json(json!({ "node": view(&t), "key": t.key })),
+    ))
+}
+
+async fn remove(
+    State(s): State<Shared>,
+    Authed(who, _): Authed,
+    Path(id): Path<String>,
+) -> ApiResult {
+    admin(&who)?;
+    s.node_updates.remove(&id)?;
+    crate::api::note(&s, "node_update_revoke", &who, &[("node", &id)]);
+    Ok(axum::Json(json!({ "ok": true })))
+}
+
+fn target(s: &Shared, id: &str) -> Result<Target, UpdateError> {
+    s.node_updates.get(id).ok_or(UpdateError::Unknown)
+}
+
+async fn info(
+    State(s): State<Shared>,
+    Authed(who, _): Authed,
+    Path(id): Path<String>,
+) -> ApiResult {
+    admin(&who)?;
+    on(&s)?;
+    let t = target(&s, &id)?;
+    let i = nu::ask(&t.address).await?;
+    Ok(axum::Json(json!({
+        "node": view(&t), "version": i.version, "board": i.board, "product": i.product, "enabled": i.enabled,
+    })))
+}
+
+/// The node is the one that was registered, takes updates and runs something older than the image.
+fn fits(t: &Target, i: &Info, facts: &nu::ImageFacts) -> Result<(), UpdateError> {
+    let wrong = |why: &str| Err(UpdateError::WrongNode(why.to_string()));
+    let product = nu::KINDS
+        .iter()
+        .find(|(k, _)| *k == t.kind)
+        .map_or("", |(_, p)| *p);
+    if facts.project != product {
+        return wrong("the image is of another firmware than the one of this kind of node");
+    }
+    if facts.board != t.board {
+        return wrong("the image is for another board than the one of this node");
+    }
+    if i.product != product || i.board != t.board {
+        return wrong(
+            "the node at this address is not the one that was registered (other firmware or board)",
+        );
+    }
+    if !i.enabled {
+        return Err(UpdateError::Disabled);
+    }
+    use crate::node_versions::numbers;
+    match (numbers(&facts.version), numbers(&i.version)) {
+        (Some(new), Some(old)) if new > old => Ok(()),
+        _ => Err(UpdateError::NotNewer),
+    }
+}
+
+/// The machine is there, is not running anything and no job or controller of it is busy.
+fn idle(s: &Shared, machine: &str) -> Result<(), UpdateError> {
+    if !machine_exists(s, machine) {
+        return Err(UpdateError::Bad(
+            "the machine of this node no longer exists".into(),
+        ));
+    }
+    let drill = s.jobs.locked().active_on(machine).is_some();
+    let queue = s.work.jobs.locked().active_on(machine).is_some();
+    let plugin = s.work_find(machine).is_some_and(|p| {
+        p.machines(s)
+            .iter()
+            .any(|m| m.id == machine && m.state != "idle")
+    });
+    if drill || queue || plugin {
+        return Err(UpdateError::MachineBusy);
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewImage {
+    /// The application image of the release, in base64.
+    image: String,
+    /// The text of its `.sig` file.
+    signature: String,
+}
+
+/// Checks an image for a node and keeps it for the confirmation; nothing is sent to the node.
+async fn image(
+    State(s): State<Shared>,
+    Authed(who, _): Authed,
+    Path(id): Path<String>,
+    ApiJson(b): ApiJson<NewImage>,
+) -> ApiResult {
+    person(&who)?;
+    on(&s)?;
+    let t = target(&s, &id)?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(&b.image)
+        .map_err(|_| UpdateError::BadImage("the image is not base64".into()))?;
+    let key = s.node_updates.release_key();
+    let facts = nu::inspect_image(&bytes)?;
+    if !nu::signed_by(&b.signature, &bytes, &key) {
+        crate::api::note(
+            &s,
+            "node_update_refused",
+            &who,
+            &[("node", &t.id), ("why", UpdateError::Unsigned.code())],
+        );
+        return Err(UpdateError::Unsigned.into());
+    }
+    idle(&s, &t.machine)?;
+    let i = nu::ask(&t.address).await?;
+    if let Err(e) = fits(&t, &i, &facts) {
+        crate::api::note(
+            &s,
+            "node_update_refused",
+            &who,
+            &[("node", &t.id), ("why", e.code())],
+        );
+        return Err(e.into());
+    }
+    let sha256 = hex::encode(Sha256::digest(&bytes));
+    let answer = json!({
+        "node": t.id, "sha256": sha256, "version": facts.version, "from_version": i.version,
+        "board": facts.board, "bytes": bytes.len(), "expires_in_s": nu::STAGED_FOR.as_secs(),
+    });
+    crate::api::note(
+        &s,
+        "node_update_checked",
+        &who,
+        &[
+            ("node", &t.id),
+            ("version", &facts.version),
+            ("sha256", &sha256),
+        ],
+    );
+    s.node_updates.stage(Staged {
+        node: t.id,
+        by: who.name.clone(),
+        sha256,
+        facts,
+        image: Arc::new(bytes),
+        signature: b.signature,
+        at: Instant::now(),
+    });
+    Ok(axum::Json(answer))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Confirm {
+    /// The hash of the image the person looked at.
+    sha256: String,
+    #[serde(default)]
+    confirm: bool,
+}
+
+/// Sends the checked image to the node, after the person confirmed this very one.
+async fn send(
+    State(s): State<Shared>,
+    Authed(who, _): Authed,
+    Path(id): Path<String>,
+    ApiJson(b): ApiJson<Confirm>,
+) -> ApiResult {
+    person(&who)?;
+    on(&s)?;
+    if !b.confirm {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "confirm_required",
+            "send confirm: true to update the node: it restarts",
+        ));
+    }
+    // a task of its own: a client that goes away neither cuts the upload nor leaves it out of the audit
+    let task = tokio::spawn(async move {
+        let t = target(&s, &id)?;
+        let staged = s.node_updates.staged(&id, &who.name, &b.sha256)?;
+        let _held = s.node_updates.hold(&t.machine)?;
+        // looked at with the machine held: nothing starts from here to the end
+        idle(&s, &t.machine)?;
+        let i = nu::ask(&t.address).await?;
+        fits(&t, &i, &staged.facts)?;
+        on(&s).map_err(|_| UpdateError::Off)?;
+        s.node_updates.unstage();
+        crate::api::note(
+            &s,
+            "node_update_send",
+            &who,
+            &[
+                ("node", &t.id),
+                ("version", &staged.facts.version),
+                ("sha256", &staged.sha256),
+            ],
+        );
+        let outcome = nu::upload(&t, &i, &staged).await;
+        let why = outcome.as_ref().err().map_or("ok", UpdateError::code);
+        crate::api::note(
+            &s,
+            "node_update_result",
+            &who,
+            &[("node", &t.id), ("result", why)],
+        );
+        outcome?;
+        Ok::<Value, UpdateError>(json!({
+            "ok": true, "node": t.id, "from_version": i.version, "version": staged.facts.version, "state": "restarting",
+        }))
+    });
+    match task.await {
+        Ok(outcome) => Ok(axum::Json(outcome?)),
+        Err(_) => Err(UpdateError::Io.into()),
+    }
+}

@@ -73,6 +73,7 @@ const OWN_NAMES: [&str; 34] = [
     "printer-secrets.json",
     "printer-history.json",
     "pnp-nodes.json",
+    "node-update.json",
     "projects.json",
     "pstore",
     "catalogs",

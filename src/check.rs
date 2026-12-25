@@ -114,6 +114,11 @@ pub fn verify(path: Option<&Path>) -> Report {
                 passed = false;
             }
         }
+        // nor is the list of the nodes to update
+        if let Err(e) = crate::node_update::NodeUpdates::file_reads(&cfg.data_dir) {
+            lines.push(format!("FAILED: the list of the nodes to update: {e}"));
+            passed = false;
+        }
     }
     Report { lines, passed }
 }

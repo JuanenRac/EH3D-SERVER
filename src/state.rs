@@ -120,6 +120,8 @@ pub struct AppState {
     pub pnp_nodes: crate::pnp_nodes::PnpNodes,
     /// The switch and the versions expected of the nodes (read only).
     pub node_versions: crate::node_versions::Expected,
+    /// The nodes whose firmware may be updated from the server, each with its key.
+    pub node_updates: crate::node_update::NodeUpdates,
     /// The jobs scheduled for a time of day (`src/schedules.rs`).
     pub schedules: crate::schedules::ScheduleBook,
     /// The 3D printers the server watches (read only) and what they said last.
@@ -290,6 +292,7 @@ impl AppState {
         let compat_keys = crate::compat::CompatKeys::open(&cfg.data_dir)?;
         let pnp_nodes = crate::pnp_nodes::PnpNodes::open(&cfg)?;
         let node_versions = crate::node_versions::Expected::from_config(&cfg);
+        let node_updates = crate::node_update::NodeUpdates::open(&cfg.data_dir)?;
         let schedules = crate::schedules::ScheduleBook::open(&cfg.data_dir)?;
         let printers = crate::printers::Printers::open(&cfg)?;
         let updates = cfg.updates_dir.clone().map(|d| {
@@ -333,6 +336,7 @@ impl AppState {
             compat_keys,
             pnp_nodes,
             node_versions,
+            node_updates,
             schedules,
             printers,
         });
@@ -461,7 +465,7 @@ impl AppState {
         // the job is marked running before the thread starts, under the same lock that checked the machine was free
         {
             let mut jobs = self.jobs.locked();
-            if jobs.active_on(&machine_id).is_some() {
+            if jobs.active_on(&machine_id).is_some() || self.node_updates.updating(&machine_id) {
                 return Err(StartError::MachineBusy);
             }
             let job = jobs.get_mut(id).ok_or(StartError::UnknownJob)?;
@@ -514,7 +518,7 @@ impl AppState {
         let started_line;
         {
             let mut jobs = self.jobs.locked();
-            if jobs.active_on(&machine.id).is_some() {
+            if jobs.active_on(&machine.id).is_some() || self.node_updates.updating(&machine.id) {
                 return Err(StartError::MachineBusy);
             }
             let job = jobs.get_mut(id).ok_or(StartError::UnknownJob)?;

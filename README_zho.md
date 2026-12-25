@@ -106,7 +106,8 @@ EH3D-SERVER 是 EH3D 家族的中心：程序把作业发给它，它通过节�
 * **运行：** SIGTERM（`systemctl stop`）会先停止正在运行的机器，再按顺序停止服务器；systemd 单元已加固（`UMask=0077`、`dialout` 组、无主目录、无新权限）；`GET /api/v1/health` 给出版本、接口修订号以及 `ok` 或 `degraded`（磁盘已满或只读，或某次 panic 毒化了锁，服务器现在可以继续运行），已登录的用户会得到更多信息；夜间定时器备份数据文件夹（`deploy/eh3d-backup.py`）；`deploy/Caddyfile.example` 和 `docs/DEPLOY.md` 给出用 Caddy 实现 HTTPS 的方法。这些文件只作为文件测试过，从未在 CM5 上测试。
 * **健康状态、支持与备份：** 管理员可查看计算机的处理器、内存、磁盘和温度，下载不含姓名、地址和机密的支持包；开启 `backup_enabled` 后，可为数据文件夹制作加密备份并在下次启动时恢复（`/api/v1/system`）。仅在测试中验证过。
 * **经服务器访问钻头节点：** 当机床配置写明节点（`head_address`、`head_token`）时，服务器转发它的状态（`GET /api/v1/machines/:id/head/status`）、它的 MJPEG 摄像头（`.../head/stream`，浏览器可把令牌放在地址里）和一次工作台测量（`POST .../head/measure`，操作员），这样另一个网络里的程序用同一个登录就能访问。已用替身节点测试，从未对真实节点测试。
-* **节点版本（只读）：** 启用 `node_versions_enabled` 后，`GET /api/v1/nodes/versions` 为每个供料器节点、贴装头节点和钻孔头节点并列显示其上报的版本与 `server.cfg` 期望的版本，并标记旧版本和未上报版本的节点。服务器从不更新节点：更新在节点自己的面板上进行。默认关闭；仅用内存中的节点试验过。
+* **节点版本（只读）：** 启用 `node_versions_enabled` 后，`GET /api/v1/nodes/versions` 为每个供料器节点、贴装头节点和钻孔头节点并列显示其上报的版本与 `server.cfg` 期望的版本，并标记旧版本和未上报版本的节点。此路由只读。默认关闭；仅用内存中的节点试验过。
+* **钻孔节点固件更新（默认关闭）：** 启用 `node_update_enabled` 后，管理员可在机器停止时、每次确认后，从服务器向钻孔节点发送已签名的固件映像；每个节点的密钥由服务器生成并只显示一次（`docs/NODE_UPDATE.md`）。仅用内存中的节点试验过：节点端尚未实现。
 * **通过钻头摄像头进行质量检查：** 服务器打开 LED 环形灯，从节点取一张图像，用工坊的分析器判断（每台机床的配置由服务器保存），让环形灯显示结果（绿色或红色闪烁），并保存最近一次检查，供机床旁的屏幕和手机显示：`GET/POST .../head/light`、`GET .../head/snapshot`、`POST/GET .../head/inspect`、`GET/PUT .../head/inspect/profile` 和 `POST .../head/inspect/calibrate`。
 * **机床的主轴：** `GET` 和 `PUT /api/v1/machines/:id/spindle` 说明机床装的是哪个主轴（`original` 或 `vfd`）及其限值（转速、切削进给、下刀进给、最粗的钻头）；要求超出的作业会被 `spindle_limit` 拒绝（安全开关 `guard` 默认为 `reject`；设为 `warn` 时作业通过，转速被削减到主轴最大值，每项超出列在 `spindle_warnings` 中）。
 * **带版本的项目存储：** 文件从不被覆盖，每次写入都是带 SHA-256 的新版本；对已有文件的写入必须说明它基于哪个版本（`If-Match`）；每次读取都用哈希校验字节；可能跳出文件夹或属于 Windows 的名称会被拒绝。
@@ -233,6 +234,7 @@ EH3D-SERVER/
 │   ├── bambu_state.rs bambu_source.rs bambu_net.rs bambu_command.rs                                     Bambu 打印机的状态（只读）
 │   ├── pnp_nodes.rs api_pnp_nodes.rs                                                                    贴片机的节点
 │   ├── node_versions.rs                                                                                 节点的固件版本（只读）
+│   ├── node_update.rs api_node_update.rs                                                                钻孔节点的固件更新
 │   ├── cnc.rs gerber.rs cam.rs                                                                          模拟的 CNC 机床以及 Gerber 和 CAM 工作进程
 │   ├── mdns.rs compat.rs                                                                                mDNS 发布与兼容密钥
 │   ├── printer3d.rs printer_drivers.rs simjobs.rs simclock.rs secrets.rs                                3D 打印机、其驱动以及各模拟共用的部分
