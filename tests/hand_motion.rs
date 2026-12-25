@@ -152,7 +152,7 @@ async fn off_by_default_nobody_moves_or_fires_and_stopping_stays_open() {
 async fn only_an_administrator_in_person_switches_it_on_and_confirms_it() {
     let s = server("hand-switch");
     let boss = admin(&s).await;
-    let operator = add_user(&s, &boss, "oper2", "operator").await;
+    let operator = studio(&s, &boss).await;
     let (status, _) = switch(&s, &operator, true, true).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     let (status, body) = switch(&s, &boss, true, false).await;
