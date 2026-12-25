@@ -438,10 +438,50 @@ fn heater_order(method: &str, route: &str, body: &Value) -> Option<bool> {
     (method != "GET").then(|| body.get(key).and_then(Value::as_f64) != Some(0.0))
 }
 
+/// A jog and a test fire are taken only while `hand_motion_enabled` is on, whoever asks. Read for each order, so switching it off counts at once.
+fn need_hand_motion(s: &Shared) -> Result<(), ApiError> {
+    if s.policy.get().hand_motion_enabled {
+        return Ok(());
+    }
+    Err(ApiError::new(
+        StatusCode::CONFLICT,
+        "hand_motion_off",
+        "moving by hand and the test fire are off: an administrator switches hand_motion_enabled on (the security page or server.cfg)",
+    ))
+}
+
+/// The operation, and in the audit the jog or the test fire that was refused, with the code of the refusal.
+async fn machine_op(
+    s: &Shared,
+    who: &Identity,
+    token: &str,
+    id: &str,
+    method: &'static str,
+    route: &'static str,
+    raw: &[u8],
+) -> ApiResult {
+    let answer = machine_op_checked(s, who, token, id, method, route, raw).await;
+    if let Err(e) = &answer {
+        if HELD_OPS.contains(&route) {
+            refused_by_hand(s, who, id, route, e);
+        }
+    }
+    answer
+}
+
+fn refused_by_hand(s: &Shared, who: &Identity, id: &str, op: &str, e: &ApiError) {
+    crate::api::note(
+        s,
+        "work_machine_op_refused",
+        who,
+        &[("machine", id), ("op", op), ("code", e.code())],
+    );
+}
+
 /// Does one of the routes a plugin adds under `/work/machines/{id}/`: the machine has to be of a plugin that has the route, and the caller has the role and the scope that
 /// the plugin names for it. The body is JSON, or nothing (an emergency stop must not need a body). An emergency stop is open to any valid login or token (a stop
 /// only makes the machine safer). A jog or a test fire from a phone names a live hold-to-run of its login in `hold`.
-async fn machine_op(
+async fn machine_op_checked(
     s: &Shared,
     who: &Identity,
     token: &str,
@@ -468,6 +508,9 @@ async fn machine_op(
     if route != "emergency-stop" {
         crate::api::need(who, role_of(spec.role))?;
         crate::api::need_scope(who, spec.scope)?;
+    }
+    if HELD_OPS.contains(&route) {
+        need_hand_motion(s)?;
     }
     let body: Value = if raw.iter().all(u8::is_ascii_whitespace) {
         Value::Null
@@ -681,6 +724,10 @@ async fn hold_arm(
         ));
     }
     holdable(&s, &id).await?;
+    if let Err(e) = need_hand_motion(&s) {
+        refused_by_hand(&s, &who, &id, "hold", &e);
+        return Err(e);
+    }
     need_motion(&s, &token)?;
     sweep_holds(&s);
     let beat = Duration::from_millis(s.cfg.phone_deadman_ms);
@@ -722,7 +769,8 @@ async fn hold_beat(
     Authed(_, token): Authed,
     Path((id, hold)): Path<(String, String)>,
 ) -> ApiResult {
-    // a locked login keeps no button alive: the hold lapses, and what it moves is stopped
+    // switched off, or a locked login: no button is kept alive, so the hold lapses and what it moves is stopped
+    need_hand_motion(&s)?;
     need_motion(&s, &token)?;
     sweep_holds(&s);
     let beat = Duration::from_millis(s.cfg.phone_deadman_ms);

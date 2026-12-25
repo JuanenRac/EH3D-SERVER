@@ -376,6 +376,8 @@ pub struct ServerConfig {
     pub job_schedule_enabled: bool,
     /// How late, in minutes, a scheduled job may still be queued (the server was off, the clock jumped); later it is missed.
     pub job_schedule_grace_min: u64,
+    /// Whether a machine may be moved by hand (a CNC jog) or a laser test-fired at all. Off by default: an administrator switches it on.
+    pub hand_motion_enabled: bool,
     /// The largest backup that can be uploaded to be restored, in megabytes.
     pub backup_restore_max_mb: u64,
     /// The share of the disk of the data folder in use, in per cent, from which the health of the system warns.
@@ -580,6 +582,7 @@ impl Default for ServerConfig {
             printer_idle_heat_off_min: 30,
             job_schedule_enabled: false,
             job_schedule_grace_min: 5,
+            hand_motion_enabled: false,
             backup_restore_max_mb: 4096,
             health_disk_warn_pct: 90,
             health_temp_warn_c: 80,
@@ -1080,6 +1083,7 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
                 c.printer_idle_heat_off_min = number(&key, value, 1, 1_440).map_err(at)?
             }
             "job_schedule_enabled" => c.job_schedule_enabled = flag(&key, value).map_err(at)?,
+            "hand_motion_enabled" => c.hand_motion_enabled = flag(&key, value).map_err(at)?,
             "job_schedule_grace_min" => {
                 c.job_schedule_grace_min = number(&key, value, 1, 60).map_err(at)?
             }

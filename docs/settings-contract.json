@@ -8501,6 +8501,58 @@
       }
     },
     {
+      "key": "hand_motion_enabled",
+      "group": "machines",
+      "type": "boolean",
+      "default": false,
+      "apply": "now",
+      "write": {
+        "via": "policy",
+        "method": "PUT",
+        "path": "/api/v1/auth/policy",
+        "body": {
+          "key": "hand_motion_enabled",
+          "value": "<value>",
+          "confirm_weak": "<true when the new value is looser than recommended>"
+        }
+      },
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": true,
+      "secret": false,
+      "risk": "machine",
+      "label": {
+        "en": "Move by hand and test fire",
+        "es": "Mover a mano y disparo de prueba",
+        "de": "Von Hand bewegen und Testschuss",
+        "fr": "Déplacement manuel et tir d'essai",
+        "it": "Movimento manuale e sparo di prova",
+        "ja": "手動移動とテスト照射",
+        "zh": "手动移动与试射",
+        "pt": "Mover à mão e disparo de teste"
+      },
+      "help": {
+        "en": "A CNC machine can be moved by hand and a laser test-fired. Off, both are refused to everybody: Studio, phones, panels and programs.",
+        "es": "Se puede mover a mano una máquina CNC y disparar de prueba un láser. Apagado, ambas cosas se rechazan a todos: Studio, móviles, paneles y programas.",
+        "de": "Eine CNC-Maschine lässt sich von Hand bewegen und ein Laser zur Probe auslösen. Aus: Beides wird allen verweigert, also Studio, Telefonen, Bedienfeldern und Programmen.",
+        "fr": "Une machine CNC peut être déplacée à la main et un laser tiré pour essai. Désactivé, les deux sont refusés à tous : Studio, téléphones, panneaux et programmes.",
+        "it": "Si può muovere a mano una macchina CNC e far sparare di prova un laser. Spento, entrambe le cose sono rifiutate a tutti: Studio, telefoni, pannelli e programmi.",
+        "ja": "CNC 機を手動で動かし、レーザーをテスト照射できます。オフの場合、Studio、スマートフォン、パネル、プログラムのすべてが拒否されます。",
+        "zh": "可以手动移动 CNC 机床并对激光器试射。关闭时，对所有来源一律拒绝：Studio、手机、面板和程序。",
+        "pt": "Pode mover-se à mão uma máquina CNC e fazer um disparo de teste de um laser. Desligado, ambos são recusados a todos: Studio, telemóveis, painéis e programas."
+      },
+      "warning": {
+        "en": "Takes effect at once. A wrong value can stop a job on a real machine or leave it held; try it on the simulator first.",
+        "es": "Se aplica al instante. Un valor erróneo puede detener un trabajo en una máquina real o dejarla retenida; probar antes en el simulador.",
+        "de": "Wirkt sofort. Ein falscher Wert kann einen Auftrag an einer echten Maschine stoppen oder sie angehalten lassen; zuerst im Simulator testen.",
+        "fr": "Prend effet immédiatement. Une mauvaise valeur peut arrêter un travail sur une vraie machine ou la laisser retenue ; essayer d'abord sur le simulateur.",
+        "it": "Ha effetto subito. Un valore sbagliato può fermare un lavoro su una macchina reale o lasciarla bloccata; provare prima sul simulatore.",
+        "ja": "すぐに反映されます。誤った値は実機のジョブを止めたり機械を保留状態にしたりします。先にシミュレーターで試してください。",
+        "zh": "立即生效。错误的值可能使真实机床上的作业中止或停在保持状态；请先在模拟器上试用。",
+        "pt": "Aplica-se de imediato. Um valor errado pode parar um trabalho numa máquina real ou deixá-la retida; experimentar primeiro no simulador."
+      }
+    },
+    {
       "key": "backup_enabled",
       "group": "system",
       "type": "boolean",

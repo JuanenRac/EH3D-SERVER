@@ -47,6 +47,10 @@ impl ApiError {
             detail: detail.into(),
         }
     }
+
+    pub(crate) fn code(&self) -> &'static str {
+        self.code
+    }
 }
 
 impl IntoResponse for ApiError {

@@ -49,7 +49,8 @@ fn moves() -> [(Method, &'static str, Value); 3] {
 async fn a_token_that_does_not_name_the_scope_moves_and_heats_nothing_while_the_switch_is_on() {
     for needs_station in [true, false] {
         let s = server_with(&format!("token-scopes-{needs_station}"), |c| {
-            c.auth_start_needs_station = needs_station
+            c.auth_start_needs_station = needs_station;
+            c.hand_motion_enabled = true;
         });
         let boss = admin(&s).await;
         for (id, plugin, settings) in [

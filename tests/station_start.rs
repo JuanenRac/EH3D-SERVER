@@ -409,7 +409,10 @@ async fn a_button_of_studio_that_stops_beating_ends() {
 
 /// A CNC and a laser machine of the simulator for the hold-to-run.
 async fn work_shop(name: &str, deadman_ms: u64) -> (Server, String, String) {
-    let s = common::server_with(name, |c| c.phone_deadman_ms = deadman_ms);
+    let s = common::server_with(name, |c| {
+        c.phone_deadman_ms = deadman_ms;
+        c.hand_motion_enabled = true;
+    });
     let boss = admin(&s).await;
     add_user(&s, &boss, "oper1", "operator").await;
     for (id, plugin, settings) in [
@@ -580,7 +583,7 @@ async fn a_hold_that_stops_beating_ends() {
 
 #[tokio::test]
 async fn a_laser_with_live_inputs_fires_only_on_a_fresh_reading_of_a_closed_enclosure() {
-    let s = common::server_with("station-laser", |_| {});
+    let s = common::server_with("station-laser", |c| c.hand_motion_enabled = true);
     let boss = admin(&s).await;
     let (status, body) = common::call_as_the_file(
         &s,
