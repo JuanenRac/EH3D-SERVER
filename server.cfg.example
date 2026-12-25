@@ -91,6 +91,20 @@ bambu_lan_timeout_s = 5
 push_enabled = false
 # The service account file of your own Firebase project (Firebase console, project settings, service accounts). It holds a private key: keep it readable by the server only and never share it.
 push_service_account_file = push-service-account.json
+# ---- the state published on an MQTT broker of your own (docs/MQTT.md). The server only publishes: it never subscribes and takes no order. No names of files, people or
+# jobs and no secret are published. mqtt_publish_enabled is a switch of the security page of Studio that takes effect at once; the rest is read when the server starts.
+mqtt_publish_enabled = false
+mqtt_host =
+mqtt_port = 1883
+# mqtt_tls on: TLS with the certificate of the broker pinned by its SHA-256 fingerprint; off: only a broker on this computer or the local network is taken.
+mqtt_tls = false
+mqtt_tls_fingerprint =
+# the password of mqtt_user is the content of mqtt_password_file (a file of this computer)
+mqtt_user =
+mqtt_password_file = mqtt-password.txt
+# the first part of every topic (empty: eh3d) and every how many seconds (2 to 3600) the state is looked at
+mqtt_topic_prefix =
+mqtt_interval_s = 10
 # ---- the 3D printers the server watches, READ ONLY (docs/API.md)
 # Let the server keep a list of printers (Bambu Lab on the LAN, Klipper through Moonraker, or simulated ones) and read their state: temperatures, progress, layers, alerts. The server never
 # sends them an order, G-code or a file. Off: the routes of /api/v1/printers answer 501 and no connection to a printer is opened. A Bambu Lab printer on the LAN also needs bambu_lan_enabled.

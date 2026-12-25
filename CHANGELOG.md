@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- The state of the server can be published on an MQTT broker of your own, off by default (`mqtt_publish_enabled`, a switch of the security page): status with a last will, job counts and the state and progress of each machine, as retained JSON (`docs/MQTT.md`). The server only publishes; TLS with a pinned certificate is optional and without it only a broker on the local network is taken. Tried against a broker in memory only.
+
 ### Changed
 
 - **Change of behaviour: moving by hand and the test fire are now off until they are switched on (safety; tried only on the simulators, nothing was tried on a machine):** after updating, the jog of a CNC machine and the test fire of a laser answer `409 hand_motion_off` to Studio, phones, panels and programs until an administrator who is a person switches `hand_motion_enabled` on (the security page of Studio or `server.cfg`). The password typed again, the held button, the travel of the machine, the latch and the limits of power and time of a test fire stay as they were. `GET /api/v1/auth/motion-unlock` adds `enabled`, and a refused jog or test fire is written in the audit (`work_machine_op_refused`). The phone applications do not yet say that it is off (`docs/CLIENT_SYNC.md`).

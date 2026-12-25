@@ -67,6 +67,7 @@ pub mod limit_memory;
 pub mod machines;
 pub mod marlin;
 pub mod mdns;
+pub mod mqtt_publish;
 pub mod multipart;
 pub mod node_update;
 pub mod node_versions;

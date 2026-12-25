@@ -4325,6 +4325,456 @@
       }
     },
     {
+      "key": "mqtt_publish_enabled",
+      "group": "network",
+      "type": "boolean",
+      "default": false,
+      "apply": "now",
+      "write": {
+        "via": "policy",
+        "method": "PUT",
+        "path": "/api/v1/auth/policy",
+        "body": {
+          "key": "mqtt_publish_enabled",
+          "value": "<value>",
+          "confirm_weak": "<true when the new value is looser than recommended>"
+        }
+      },
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": true,
+      "secret": false,
+      "risk": "exposure",
+      "label": {
+        "en": "State on MQTT",
+        "es": "Estado por MQTT",
+        "de": "Zustand über MQTT",
+        "fr": "État par MQTT",
+        "it": "Stato via MQTT",
+        "ja": "MQTT への状態公開",
+        "zh": "通过 MQTT 发布状态",
+        "pt": "Estado por MQTT"
+      },
+      "help": {
+        "en": "Publish the state of the machines on your MQTT broker. The server only speaks: it takes no order and sends no names or secrets; off: nothing is sent.",
+        "es": "Publica el estado de las máquinas en tu broker MQTT. El servidor solo habla: no acepta órdenes ni envía nombres ni secretos; apagado: no se envía nada.",
+        "de": "Den Zustand der Maschinen auf dem eigenen MQTT-Broker veröffentlichen. Der Server sendet nur: keine Befehle, keine Namen, keine Geheimnisse; aus: nichts wird gesendet.",
+        "fr": "Publie l'état des machines sur votre broker MQTT. Le serveur ne fait qu'émettre : aucun ordre accepté, aucun nom ni secret envoyé ; désactivé : rien n'est envoyé.",
+        "it": "Pubblica lo stato delle macchine sul tuo broker MQTT. Il server parla soltanto: non accetta comandi né invia nomi o segreti; spento: non si invia nulla.",
+        "ja": "自分の MQTT ブローカーに機械の状態を公開します。サーバーは送信のみで、命令は受け付けず、名称や秘密情報も送りません。オフなら何も送りません。",
+        "zh": "在您的 MQTT 代理上发布机器状态。服务器只发送：不接受任何指令，不发送名称或机密；关闭则什么都不发送。",
+        "pt": "Publica o estado das máquinas no seu broker MQTT. O servidor só fala: não aceita ordens nem envia nomes ou segredos; desligado: nada é enviado."
+      },
+      "warning": {
+        "en": "Takes effect at once. Turning it on makes the server, or a feature of it, reachable from outside or lets it run a program.",
+        "es": "Se aplica al instante. Activarlo hace accesible el servidor, o una función suya, desde fuera o le permite ejecutar un programa.",
+        "de": "Wirkt sofort. Aktiviert, ist der Server oder eine Funktion von außen erreichbar oder führt ein Programm aus.",
+        "fr": "Prend effet immédiatement. Activé, il rend le serveur, ou une fonction, joignable de l'extérieur ou lui fait exécuter un programme.",
+        "it": "Ha effetto subito. Attivandolo il server, o una sua funzione, diventa raggiungibile dall'esterno o può eseguire un programma.",
+        "ja": "すぐに反映されます。有効にすると、サーバーまたはその機能が外部から到達可能になるか、プログラムを実行します。",
+        "zh": "立即生效。开启后，服务器或其某项功能可从外部访问，或会运行外部程序。",
+        "pt": "Aplica-se de imediato. Ativado, torna o servidor, ou uma função dele, acessível a partir do exterior ou deixa-o executar um programa."
+      }
+    },
+    {
+      "key": "mqtt_host",
+      "group": "network",
+      "type": "string",
+      "format": "text",
+      "max_length": 253,
+      "default": "",
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "exposure",
+      "label": {
+        "en": "MQTT broker",
+        "es": "Broker MQTT",
+        "de": "MQTT-Broker",
+        "fr": "Broker MQTT",
+        "it": "Broker MQTT",
+        "ja": "MQTT ブローカー",
+        "zh": "MQTT 代理",
+        "pt": "Broker MQTT"
+      },
+      "help": {
+        "en": "Name or address of the broker the state is published on; empty: nothing is published.",
+        "es": "Nombre o dirección del broker donde se publica el estado; vacío: no se publica nada.",
+        "de": "Name oder Adresse des Brokers, auf dem der Zustand veröffentlicht wird; leer: nichts wird veröffentlicht.",
+        "fr": "Nom ou adresse du broker où l'état est publié ; vide : rien n'est publié.",
+        "it": "Nome o indirizzo del broker su cui si pubblica lo stato; vuoto: non si pubblica nulla.",
+        "ja": "状態を公開するブローカーの名前またはアドレス。空なら何も公開しません。",
+        "zh": "发布状态的代理名称或地址；留空则不发布任何内容。",
+        "pt": "Nome ou endereço do broker onde o estado é publicado; vazio: nada é publicado."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts. Turning it on makes the server, or a feature of it, reachable from outside or lets it run a program.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Activarlo hace accesible el servidor, o una función suya, desde fuera o le permite ejecutar un programa.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Aktiviert, ist der Server oder eine Funktion von außen erreichbar oder führt ein Programm aus.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Activé, il rend le serveur, ou une fonction, joignable de l'extérieur ou lui fait exécuter un programme.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Attivandolo il server, o una sua funzione, diventa raggiungibile dall'esterno o può eseguire un programma.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。有効にすると、サーバーまたはその機能が外部から到達可能になるか、プログラムを実行します。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。开启后，服务器或其某项功能可从外部访问，或会运行外部程序。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Ativado, torna o servidor, ou uma função dele, acessível a partir do exterior ou deixa-o executar um programa."
+      }
+    },
+    {
+      "key": "mqtt_port",
+      "group": "network",
+      "type": "integer",
+      "min": 1,
+      "max": 65535,
+      "default": 1883,
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "none",
+      "label": {
+        "en": "MQTT broker port",
+        "es": "Puerto del broker MQTT",
+        "de": "Port des MQTT-Brokers",
+        "fr": "Port du broker MQTT",
+        "it": "Porta del broker MQTT",
+        "ja": "MQTT ブローカーのポート",
+        "zh": "MQTT 代理端口",
+        "pt": "Porta do broker MQTT"
+      },
+      "help": {
+        "en": "Port of the broker (1 to 65535; 1883 by default, 8883 is usual with TLS).",
+        "es": "Puerto del broker (1 a 65535; 1883 por defecto, con TLS suele ser 8883).",
+        "de": "Port des Brokers (1 bis 65535; Vorgabe 1883, mit TLS meist 8883).",
+        "fr": "Port du broker (1 à 65535 ; 1883 par défaut, 8883 est courant avec TLS).",
+        "it": "Porta del broker (da 1 a 65535; 1883 predefinita, con TLS di solito 8883).",
+        "ja": "ブローカーのポート (1〜65535、既定は 1883、TLS では通常 8883)。",
+        "zh": "代理端口（1 至 65535；默认 1883，TLS 常用 8883）。",
+        "pt": "Porta do broker (1 a 65535; 1883 por omissão, com TLS é habitual 8883)."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor."
+      }
+    },
+    {
+      "key": "mqtt_tls",
+      "group": "network",
+      "type": "boolean",
+      "default": false,
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "none",
+      "label": {
+        "en": "TLS with the MQTT broker",
+        "es": "TLS con el broker MQTT",
+        "de": "TLS zum MQTT-Broker",
+        "fr": "TLS avec le broker MQTT",
+        "it": "TLS con il broker MQTT",
+        "ja": "MQTT ブローカーとの TLS",
+        "zh": "与 MQTT 代理使用 TLS",
+        "pt": "TLS com o broker MQTT"
+      },
+      "help": {
+        "en": "Encrypt the line and require the certificate whose fingerprint is given; off: only a broker on the local network is taken.",
+        "es": "Cifra la línea y exige el certificado cuya huella se indica; apagado: solo se admite un broker de la red local.",
+        "de": "Verbindung verschlüsseln und das Zertifikat mit dem angegebenen Fingerabdruck verlangen; aus: nur ein Broker im lokalen Netz.",
+        "fr": "Chiffre la liaison et exige le certificat à l'empreinte indiquée ; désactivé : seul un broker du réseau local est accepté.",
+        "it": "Cifra la linea ed esige il certificato con l'impronta indicata; spento: si accetta solo un broker della rete locale.",
+        "ja": "通信を暗号化し、指定した指紋の証明書を必須にします。オフならローカルネットワークのブローカーのみ。",
+        "zh": "加密连接并要求指纹相符的证书；关闭则只接受局域网内的代理。",
+        "pt": "Cifra a ligação e exige o certificado com a impressão digital indicada; desligado: só se aceita um broker da rede local."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor."
+      }
+    },
+    {
+      "key": "mqtt_tls_fingerprint",
+      "group": "network",
+      "type": "string",
+      "format": "text",
+      "max_length": 95,
+      "default": "",
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "none",
+      "label": {
+        "en": "Certificate of the MQTT broker",
+        "es": "Certificado del broker MQTT",
+        "de": "Zertifikat des MQTT-Brokers",
+        "fr": "Certificat du broker MQTT",
+        "it": "Certificato del broker MQTT",
+        "ja": "MQTT ブローカーの証明書",
+        "zh": "MQTT 代理的证书",
+        "pt": "Certificado do broker MQTT"
+      },
+      "help": {
+        "en": "SHA-256 fingerprint of the certificate of the broker, needed with TLS.",
+        "es": "Huella SHA-256 del certificado del broker, necesaria con TLS.",
+        "de": "SHA-256-Fingerabdruck des Broker-Zertifikats, bei TLS erforderlich.",
+        "fr": "Empreinte SHA-256 du certificat du broker, requise avec TLS.",
+        "it": "Impronta SHA-256 del certificato del broker, necessaria con TLS.",
+        "ja": "ブローカーの証明書の SHA-256 指紋。TLS では必須です。",
+        "zh": "代理证书的 SHA-256 指纹，使用 TLS 时必填。",
+        "pt": "Impressão digital SHA-256 do certificado do broker, necessária com TLS."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor."
+      }
+    },
+    {
+      "key": "mqtt_user",
+      "group": "network",
+      "type": "string",
+      "format": "text",
+      "max_length": 128,
+      "default": "",
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "none",
+      "label": {
+        "en": "User of the MQTT broker",
+        "es": "Usuario del broker MQTT",
+        "de": "Benutzer des MQTT-Brokers",
+        "fr": "Utilisateur du broker MQTT",
+        "it": "Utente del broker MQTT",
+        "ja": "MQTT ブローカーのユーザー",
+        "zh": "MQTT 代理用户名",
+        "pt": "Utilizador do broker MQTT"
+      },
+      "help": {
+        "en": "User the server signs in to the broker with; empty: no user and no password are sent.",
+        "es": "Usuario con el que el servidor entra en el broker; vacío: no se envían usuario ni contraseña.",
+        "de": "Benutzer, mit dem sich der Server am Broker anmeldet; leer: weder Benutzer noch Passwort werden gesendet.",
+        "fr": "Utilisateur avec lequel le serveur se connecte au broker ; vide : ni utilisateur ni mot de passe envoyés.",
+        "it": "Utente con cui il server accede al broker; vuoto: non si inviano utente né password.",
+        "ja": "サーバーがブローカーにサインインするユーザー。空ならユーザーもパスワードも送りません。",
+        "zh": "服务器登录代理使用的用户名；留空则不发送用户名和密码。",
+        "pt": "Utilizador com que o servidor entra no broker; vazio: não se enviam utilizador nem palavra-passe."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor."
+      }
+    },
+    {
+      "key": "mqtt_password_file",
+      "group": "network",
+      "type": "string",
+      "format": "path",
+      "default": "mqtt-password.txt",
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "none",
+      "label": {
+        "en": "File of the MQTT password",
+        "es": "Fichero de la contraseña MQTT",
+        "de": "Datei mit dem MQTT-Passwort",
+        "fr": "Fichier du mot de passe MQTT",
+        "it": "File della password MQTT",
+        "ja": "MQTT パスワードのファイル",
+        "zh": "MQTT 密码文件",
+        "pt": "Ficheiro da palavra-passe MQTT"
+      },
+      "help": {
+        "en": "File on this computer whose content is the password of that user.",
+        "es": "Fichero de este equipo cuyo contenido es la contraseña de ese usuario.",
+        "de": "Datei auf diesem Rechner, deren Inhalt das Passwort dieses Benutzers ist.",
+        "fr": "Fichier de cet ordinateur dont le contenu est le mot de passe de cet utilisateur.",
+        "it": "File di questo computer il cui contenuto è la password di quell'utente.",
+        "ja": "このコンピューター上の、そのユーザーのパスワードを内容とするファイル。",
+        "zh": "本机上的文件，其内容为该用户的密码。",
+        "pt": "Ficheiro deste computador cujo conteúdo é a palavra-passe desse utilizador."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor."
+      }
+    },
+    {
+      "key": "mqtt_topic_prefix",
+      "group": "network",
+      "type": "string",
+      "format": "text",
+      "max_length": 64,
+      "default": "",
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "none",
+      "label": {
+        "en": "First part of the MQTT topics",
+        "es": "Primera parte de los temas MQTT",
+        "de": "Erster Teil der MQTT-Topics",
+        "fr": "Début des sujets MQTT",
+        "it": "Prima parte dei topic MQTT",
+        "ja": "MQTT トピックの先頭部分",
+        "zh": "MQTT 主题前缀",
+        "pt": "Primeira parte dos tópicos MQTT"
+      },
+      "help": {
+        "en": "What every topic starts with (letters, digits, - and _, parts joined by /); empty: eh3d.",
+        "es": "Con lo que empieza cada tema (letras, cifras, - y _, partes unidas por /); vacío: eh3d.",
+        "de": "Womit jedes Topic beginnt (Buchstaben, Ziffern, - und _, Teile mit / verbunden); leer: eh3d.",
+        "fr": "Ce par quoi commence chaque sujet (lettres, chiffres, - et _, parties jointes par /) ; vide : eh3d.",
+        "it": "Con cosa inizia ogni topic (lettere, cifre, - e _, parti unite da /); vuoto: eh3d.",
+        "ja": "各トピックの先頭 (英数字、-、_ を / でつなぎます)。空なら eh3d。",
+        "zh": "每个主题的开头（字母、数字、- 和 _，各段用 / 连接）；留空为 eh3d。",
+        "pt": "Aquilo com que começa cada tópico (letras, algarismos, - e _, partes unidas por /); vazio: eh3d."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor."
+      }
+    },
+    {
+      "key": "mqtt_interval_s",
+      "group": "network",
+      "type": "integer",
+      "min": 2,
+      "max": 3600,
+      "default": 10,
+      "unit": "seconds",
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "none",
+      "label": {
+        "en": "Seconds between MQTT updates",
+        "es": "Segundos entre envíos MQTT",
+        "de": "Sekunden zwischen MQTT-Meldungen",
+        "fr": "Secondes entre envois MQTT",
+        "it": "Secondi tra gli invii MQTT",
+        "ja": "MQTT 更新の間隔 (秒)",
+        "zh": "MQTT 更新间隔（秒）",
+        "pt": "Segundos entre envios MQTT"
+      },
+      "help": {
+        "en": "Every how many seconds the state is looked at and what changed is published (2 to 3600; 10 by default).",
+        "es": "Cada cuántos segundos se mira el estado y se publica lo que cambió (2 a 3600; 10 por defecto).",
+        "de": "Alle wie viele Sekunden der Zustand geprüft und Geändertes veröffentlicht wird (2 bis 3600; Vorgabe 10).",
+        "fr": "Intervalle en secondes entre deux lectures de l'état et publication de ce qui a changé (2 à 3600 ; 10 par défaut).",
+        "it": "Ogni quanti secondi si controlla lo stato e si pubblica ciò che è cambiato (da 2 a 3600; 10 predefinito).",
+        "ja": "状態を確認して変化を公開する間隔の秒数 (2〜3600、既定は 10)。",
+        "zh": "每隔多少秒检查状态并发布变化（2 至 3600；默认 10）。",
+        "pt": "De quantos em quantos segundos se vê o estado e se publica o que mudou (2 a 3600; 10 por omissão)."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor."
+      }
+    },
+    {
       "key": "bambu_lan_port",
       "group": "printers",
       "type": "integer",

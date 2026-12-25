@@ -89,6 +89,8 @@ async fn main() {
     let _printer_poller = eh3d_server::printers::spawn(state.clone());
     // notices on a phone are sent only while their switch is on (off by default)
     let _pusher = eh3d_server::push::spawn(state.clone());
+    // the state is published on an MQTT broker only while its switch is on (off by default); nothing is ever taken from it
+    let _publisher = eh3d_server::mqtt_publish::spawn(state.clone());
     let app = api::router(state.clone());
     let stopper = state.clone();
     let served = axum::serve(
