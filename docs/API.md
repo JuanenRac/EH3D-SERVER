@@ -672,6 +672,10 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `wrong_machine` | 422 | The job is of a kind the machine does not take. |
 | `wrong_password` | 403 | The password typed again in a login is not the one of its person; the login stays. |
 
+## The state on MQTT
+
+With `mqtt_publish_enabled` on (off by default) the server publishes its state on your MQTT broker; it never subscribes and takes no order. The topics, their JSON and the settings are in [MQTT.md](MQTT.md).
+
 ## Notices on a phone
 
 With `push_enabled` on (off by default) the server sends the registered phones a message through Firebase Cloud Messaging when a job starts waiting for the operator, fails, or ends after running. The message carries no name and no text, only `data.eh3d` = `waiting`, `failed` or `finished`: the app words the notice and asks this server for the rest. The server needs the service account file of your own Firebase project (`push_service_account_file`); it holds a private key and stays on the server.
