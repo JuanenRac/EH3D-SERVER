@@ -224,3 +224,6 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/work/machines/:id/temperatures` | GET | viewer + `machines:view` | The heaters of a 3D printer |
 | `/api/v1/work/machines/:id/temperatures` | PUT | operator + `jobs:start` | Set the target of a heater of a 3D printer |
 | `/api/v1/work/machines/:id/tools` | GET | viewer + `machines:view` | What a CAM worker has built in |
+| `/api/v1/work/schedules` | GET | viewer + `machines:view` | List the scheduled jobs: the caller's, or all of them for an administrator |
+| `/api/v1/work/schedules` | POST | operator + `jobs:prepare` | Schedule a job for a time |
+| `/api/v1/work/schedules/:id` | DELETE | operator + `jobs:cancel` | Remove a scheduled job or the record of a finished one |

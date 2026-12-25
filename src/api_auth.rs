@@ -623,6 +623,16 @@ async fn policy(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
             json!(h.printer_idle_heat_off_min),
             h.is_safe("printer_idle_heat_off_min"),
         ),
+        switch(
+            "job_schedule_enabled",
+            json!(h.job_schedule_enabled),
+            h.is_safe("job_schedule_enabled"),
+        ),
+        switch(
+            "job_schedule_grace_min",
+            json!(h.job_schedule_grace_min),
+            h.is_safe("job_schedule_grace_min"),
+        ),
         switch("compat_api", json!(h.compat_api), h.is_safe("compat_api")),
         switch(
             "compat_write",

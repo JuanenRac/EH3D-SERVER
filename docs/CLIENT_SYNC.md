@@ -36,7 +36,7 @@ A client that edits machines offers the member `tool_head` (`laser`, `spindle` o
 
 ## The contract of the settings
 
-`docs/settings-contract.json` lists every key of `server.cfg` (160 today): its group, type (`boolean`, `integer`, `string`, `list`), range, default and unit, whether a change is in
+`docs/settings-contract.json` lists every key of `server.cfg` (162 today): its group, type (`boolean`, `integer`, `string`, `list`), range, default and unit, whether a change is in
 force at once (`apply: "now"`) or read when the server starts (`apply: "restart"`), the route that writes it, the role and scope it needs, whether it is a secret, the kind of
 risk (`none`, `security`, `exposure`, `capacity`, `machine`, `data`) and three texts in each of the eight languages (en, es, de, fr, it, ja, zh and pt of Portugal): the `label`,
 a short `help` and the `warning` (how a change is applied and what it risks). The same document, with the value in force of every key that is not a secret in `values` and the
@@ -212,3 +212,7 @@ Four keys are new in the contract (`laser_vector_bridges`, `laser_live_adjust`, 
 * an operation with `mode: cut` may carry `tabs`, `tab_width_mm`, `perf_cut_mm` and `perf_gap_mm` only while `detail.vector_bridges` of the machine is true; the window of PHOENIX-LASER sends them from its layers and reads `view.bridges` (`paths`, `whole_paths`, `pieces`) of the job, and the note that the server ignores them goes only when `vector_bridges` is true;
 * the screen of a running laser job offers the adjustment only when `detail.live_adjust.enabled` is true, draws its sliders inside `detail.live_adjust.bounds` (`power_pct` and `speed_pct`, each with `min` and `max`) and sends `POST /work/machines/{id}/laser/adjust` with whole percents; whatever a client lets a person type, the server decides (`422 laser_adjust_limit`) and the client shows the values the answer gives (`power_pct`, `speed_pct`, `was`, `bounds`);
 * a client never sends a value above the bounds, and its own ceiling for raising a value can only be lower than the one of the server.
+
+## Scheduled jobs
+
+Two keys are new in the contract, in the group `machines`: the switch `job_schedule_enabled` (off by default, looser when on) and `job_schedule_grace_min` (minutes, 5 by default), both changed with `PUT /auth/policy`. New routes `GET|POST /api/v1/work/schedules` and `DELETE /api/v1/work/schedules/{id}`, new error codes `schedule_off`, `bad_schedule_time` and `unknown_schedule`, and new kinds of notification `schedule.queued`, `schedule.missed` and `schedule.failed` (`docs/API.md`). Studio has them; the phone applications do not yet, and no notice is sent to a phone.
