@@ -266,9 +266,11 @@ SCHEMAS: dict[str, dict] = {
         "name": s(), "format": s(), "schema_version": s(), "origin": {"type": "object"}, "producer": {"type": "object"}, "inputs": arr({"type": "object"}),
         "params": {"type": "object"}, "result_type": s(),
     }, ["name", "format"], description="The description of an artifact, as in `POST /artifacts` without the bytes."),
-    "Revision": obj({"number": I, "artifact_id": s(), "by": s(), "at": I}, ["number", "artifact_id"], extra=True),
+    "Revision": obj({"number": I, "artifact_id": s(), "by": s(), "at": I,
+                     "withdrawn": obj({"by": s(), "at": I}, ["by", "at"], description="Present while the revision is withdrawn: who did it and when.")},
+                    ["number", "artifact_id"], extra=True),
     "Project": obj({
-        "id": s(), "name": s(), "owner": s(), "created": I, "head": I, "revisions": arr(ref("Revision")), "deleted": B,
+        "id": s(), "name": s(), "owner": s(), "created": I, "head": I, "revisions": arr(ref("Revision")), "withdrawn_count": I, "deleted": B,
         "shares": arr(ref("Share")),
     }, ["id", "name", "owner"], extra=True, description="`shares` only for the owner and the administrators."),
     "NewProject": obj({"name": s(minLength=1, maxLength=80)}, ["name"]),
@@ -281,6 +283,7 @@ SCHEMAS: dict[str, dict] = {
 # The table of operations
 
 PATH_PARAMS = {
+    "number": "The number of a revision of the project.",
     "id": "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says).",
     "name": "The name of the user.",
     "sha": "The SHA-256 of the bytes, 64 lower-case hexadecimal digits.",
@@ -756,15 +759,21 @@ op("POST", "/uploads/{id}/complete", "artifacts", "operator", "Finish an upload 
 PRJ_ERR = ["unknown_project"]
 op("GET", "/projects", "projects", "viewer", "List the projects the caller sees", scope="projects:read", ok=(200, arr(ref("Project")), "application/json"),
    desc="Newest first. Without `limit` the whole list is given.",
-   query=[q("limit", {"type": "integer", "minimum": 1, "maximum": 500}, "Projects per page."), q("offset", {"type": "integer", "minimum": 0}, "Projects to skip.")])
+   query=[q("limit", {"type": "integer", "minimum": 1, "maximum": 500}, "Projects per page."), q("offset", {"type": "integer", "minimum": 0}, "Projects to skip."),
+          q("withdrawn", {"type": "boolean"}, "Show the withdrawn revisions too.")])
 op("POST", "/projects", "projects", "operator", "Make a project", scope="projects:write", body="NewProject", ok=(201, "Project", "application/json"), errors=["bad_name"],
    example={"name": "front panel"})
-op("GET", "/projects/{id}", "projects", "viewer", "Read a project with its revisions", scope="projects:read", ok=(200, "Project", "application/json"), errors=PRJ_ERR)
+op("GET", "/projects/{id}", "projects", "viewer", "Read a project with its revisions", scope="projects:read", ok=(200, "Project", "application/json"), errors=PRJ_ERR,
+   query=[q("withdrawn", {"type": "boolean"}, "Show the withdrawn revisions too.")])
 op("DELETE", "/projects/{id}", "projects", "operator", "Hide a project", scope="projects:write", errors=PRJ_ERR, desc="Allowed to the owner and the administrators; the revisions stay until a purge.")
 op("POST", "/projects/{id}/purge", "projects", "admin", "Remove a hidden project for good", scope="projects:write", errors=PRJ_ERR)
 op("POST", "/projects/{id}/revisions", "projects", "operator", "Add a revision", scope="projects:write", body="NewRevision", ok=(201, "Revision", "application/json"),
-   errors=PRJ_ERR + ["stale_parent", "unknown_artifact"], desc="Needs write access to the project. `parent` must still be the last revision.",
+   errors=PRJ_ERR + ["stale_parent", "unknown_artifact", "revision_withdrawn"], desc="Needs write access to the project. `parent` must still be the last revision in force.",
    example={"artifact_id": "a-0190", "parent": 0})
+op("POST", "/projects/{id}/revisions/{number}/withdraw", "projects", "operator", "Withdraw a revision", scope="projects:write", ok=(200, "Revision", "application/json"),
+   errors=PRJ_ERR + ["unknown_revision"], desc="Allowed to the owner and the administrators. The file is kept; the revision is hidden and nothing new may be made from it.")
+op("POST", "/projects/{id}/revisions/{number}/restore", "projects", "operator", "Restore a withdrawn revision", scope="projects:write", ok=(200, "Revision", "application/json"),
+   errors=PRJ_ERR + ["unknown_revision"], desc="Allowed to the owner and the administrators.")
 op("POST", "/projects/{id}/shares", "projects", "operator", "Share a project with one person or token", scope="projects:write", body="NewShare",
    errors=PRJ_ERR + ["unknown_user", "unknown_token", "bad_share", "shares_off"], desc="Allowed to the owner and the administrators.", example={"user": "ana", "access": "read"})
 op("DELETE", "/projects/{id}/shares/{who}", "projects", "operator", "Take a sharing back", scope="projects:write", errors=PRJ_ERR + ["shares_off"],

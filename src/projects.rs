@@ -15,6 +15,10 @@
 //! **Two people saving at once.** A revision says which revision it follows (`parent`, 0 for the first); the server accepts it only when that is still the last one
 //! (`409 stale_parent` otherwise), so one of two concurrent saves wins and the other is told to look at what changed.
 //!
+//! **Withdrawing a revision.** The owner (or an administrator) may withdraw a revision: its file is kept, the revision is marked with who and when, it is left out of the
+//! project unless asked for, and nothing new may be made from it. It can be restored. The `head` of a project is the last revision that is not withdrawn, and the next one
+//! follows it; numbers are never used twice.
+//!
 //! **Deleting.** Deleting a project hides it and keeps its revisions until an administrator purges it, which is audited.
 
 use std::io;
@@ -82,14 +86,28 @@ pub struct Revision {
     pub artifact_id: String,
     pub by: String,
     pub at: u64,
+    /// Set while the revision is withdrawn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub withdrawn: Option<Withdrawal>,
+}
+
+/// Who withdrew a revision, and when.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Withdrawal {
+    pub by: String,
+    pub at: u64,
 }
 
 impl Revision {
     /// The revision as the API shows it.
     pub fn view(&self) -> Value {
-        json!({
+        let mut v = json!({
             "number": self.number, "artifact_id": self.artifact_id, "by": display_owner(&self.by), "at": self.at,
-        })
+        });
+        if let Some(w) = &self.withdrawn {
+            v["withdrawn"] = json!({ "by": display_owner(&w.by), "at": w.at });
+        }
+        v
     }
 }
 
@@ -121,16 +139,22 @@ impl ProjectRecord {
             .map(|s| s.access)
     }
 
+    /// The last revision in force (not withdrawn), 0 when there is none: the one the next revision follows.
     pub fn head(&self) -> u64 {
-        self.revisions.last().map_or(0, |r| r.number)
+        self.revisions
+            .iter()
+            .rev()
+            .find(|r| r.withdrawn.is_none())
+            .map_or(0, |r| r.number)
     }
 
-    /// The project as the API shows it; the list of shares only to those who manage it.
-    pub fn view(&self, manager: bool) -> Value {
+    /// The project as the API shows it; the list of shares only to those who manage it, the withdrawn revisions only when asked for.
+    pub fn view(&self, manager: bool, withdrawn: bool) -> Value {
         let mut v = json!({
             "id": self.id, "name": self.name, "owner": display_owner(&self.owner), "created": self.created,
             "head": self.head(),
-            "revisions": self.revisions.iter().map(Revision::view).collect::<Vec<_>>(),
+            "revisions": self.revisions.iter().filter(|r| withdrawn || r.withdrawn.is_none()).map(Revision::view).collect::<Vec<_>>(),
+            "withdrawn_count": self.revisions.iter().filter(|r| r.withdrawn.is_some()).count(),
             "deleted": self.deleted,
         });
         if manager {
@@ -148,6 +172,9 @@ pub enum ProjectError {
     BadShare(&'static str),
     SharesOff,
     UnknownArtifact,
+    UnknownRevision,
+    /// The file belongs to a withdrawn revision only.
+    RevisionWithdrawn,
     /// The project is seen by the caller, who may not do this to it.
     ReadOnly,
     /// The book, the owner or the project holds as many as it may.
@@ -164,6 +191,8 @@ impl ProjectError {
             ProjectError::BadShare(_) => "bad_share",
             ProjectError::SharesOff => "shares_off",
             ProjectError::UnknownArtifact => "unknown_artifact",
+            ProjectError::UnknownRevision => "unknown_revision",
+            ProjectError::RevisionWithdrawn => "revision_withdrawn",
             ProjectError::ReadOnly => "forbidden",
             ProjectError::Full => "project_quota",
             ProjectError::Storage => "storage",
@@ -173,8 +202,10 @@ impl ProjectError {
     pub fn status(&self) -> u16 {
         match self {
             ProjectError::BadName | ProjectError::BadShare(_) => 422,
-            ProjectError::Unknown | ProjectError::UnknownArtifact => 404,
-            ProjectError::StaleParent => 409,
+            ProjectError::Unknown
+            | ProjectError::UnknownArtifact
+            | ProjectError::UnknownRevision => 404,
+            ProjectError::StaleParent | ProjectError::RevisionWithdrawn => 409,
             ProjectError::SharesOff => 501,
             ProjectError::ReadOnly => 403,
             ProjectError::Full => 507,
@@ -266,6 +297,7 @@ impl ProjectBook {
         artifact_id: &str,
         parent: u64,
     ) -> Result<Revision, ProjectError> {
+        let withdrawn = self.artifact_withdrawn(artifact_id, None);
         let project = self
             .projects
             .iter_mut()
@@ -279,14 +311,18 @@ impl ProjectBook {
         if project.head() != parent {
             return Err(ProjectError::StaleParent);
         }
+        if withdrawn {
+            return Err(ProjectError::RevisionWithdrawn);
+        }
         if project.revisions.len() >= self.limits.revisions_per_project {
             return Err(ProjectError::Full);
         }
         let revision = Revision {
-            number: parent + 1,
+            number: project.revisions.last().map_or(0, |r| r.number) + 1,
             artifact_id: artifact_id.to_string(),
             by: who.owner(),
             at: now(),
+            withdrawn: None,
         };
         project.revisions.push(revision.clone());
         if let Err(e) = self.save() {
@@ -296,6 +332,71 @@ impl ProjectBook {
             return Err(e);
         }
         Ok(revision)
+    }
+
+    /// Withdraws a revision (`withdraw`) or restores it. Only the owner and the administrators may. Asking for what is already so changes nothing and keeps who did it
+    /// first and when; the second value says whether something changed.
+    pub fn set_withdrawn(
+        &mut self,
+        who: &Identity,
+        id: &str,
+        number: u64,
+        withdraw: bool,
+    ) -> Result<(Revision, bool), ProjectError> {
+        let project = self
+            .projects
+            .iter_mut()
+            .find(|p| p.id == id)
+            .filter(|p| p.access_of(who).is_some())
+            .ok_or(ProjectError::Unknown)?;
+        if !(who.role == Role::Admin || project.owner == who.owner()) {
+            return Err(ProjectError::ReadOnly);
+        }
+        let revision = project
+            .revisions
+            .iter_mut()
+            .find(|r| r.number == number)
+            .ok_or(ProjectError::UnknownRevision)?;
+        if revision.withdrawn.is_some() == withdraw {
+            return Ok((revision.clone(), false));
+        }
+        let before = revision.withdrawn.clone();
+        revision.withdrawn = withdraw.then(|| Withdrawal {
+            by: who.owner(),
+            at: now(),
+        });
+        let after = revision.clone();
+        if let Err(e) = self.save() {
+            let kept = self
+                .projects
+                .iter_mut()
+                .find(|p| p.id == id)
+                .and_then(|p| p.revisions.iter_mut().find(|r| r.number == number));
+            if let Some(r) = kept {
+                r.withdrawn = before;
+            }
+            return Err(e);
+        }
+        Ok((after, true))
+    }
+
+    /// Whether nothing new may be made from the artifact: a withdrawn revision lists it (or `origin`, the project and revision it says it was made for, is withdrawn) and no
+    /// revision in force of a project that is not deleted lists it.
+    pub fn artifact_withdrawn(&self, artifact_id: &str, origin: Option<(&str, u64)>) -> bool {
+        let in_force = self
+            .projects
+            .iter()
+            .filter(|p| !p.deleted)
+            .flat_map(|p| &p.revisions)
+            .any(|r| r.withdrawn.is_none() && r.artifact_id == artifact_id);
+        !in_force
+            && self.projects.iter().any(|p| {
+                p.revisions.iter().any(|r| {
+                    r.withdrawn.is_some()
+                        && (r.artifact_id == artifact_id
+                            || origin == Some((p.id.as_str(), r.number)))
+                })
+            })
     }
 
     /// Shares the project with `target` (an owner key), or changes the access given. Only the owner and the administrators may.
@@ -602,6 +703,64 @@ mod tests {
             "made for the project"
         );
         assert_eq!(book.revision_artifacts(), ["a-1"]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_withdrawn_revision_is_hidden_reversible_and_its_file_starts_nothing() {
+        let d = dir("withdraw");
+        let mut book = ProjectBook::open(&d).unwrap();
+        let (ana, bob) = (person("ana", Role::Operator), person("bob", Role::Operator));
+        let p = book.create(&ana, "x").unwrap();
+        book.add_revision(&ana, &p.id, "a-1", 0).unwrap();
+        book.add_revision(&ana, &p.id, "a-2", 1).unwrap();
+        book.share(&ana, &p.id, "bob", Access::Write).unwrap();
+        // writing to a project is not enough to withdraw from it
+        assert_eq!(
+            book.set_withdrawn(&bob, &p.id, 2, true).unwrap_err(),
+            ProjectError::ReadOnly
+        );
+        assert_eq!(
+            book.set_withdrawn(&ana, &p.id, 7, true).unwrap_err(),
+            ProjectError::UnknownRevision
+        );
+        let (r, changed) = book.set_withdrawn(&ana, &p.id, 2, true).unwrap();
+        assert!(changed && r.withdrawn.as_ref().is_some_and(|w| w.by == ana.owner()));
+        let (again, changed) = book.set_withdrawn(&ana, &p.id, 2, true).unwrap();
+        assert!(!changed && again == r);
+        let kept = book.get(&p.id).unwrap();
+        assert_eq!((kept.head(), kept.revisions.len()), (1, 2));
+        let shown = kept.view(true, false);
+        assert_eq!(shown["revisions"].as_array().unwrap().len(), 1);
+        assert_eq!(shown["withdrawn_count"], 1);
+        assert_eq!(
+            kept.view(true, true)["revisions"][1]["withdrawn"]["at"],
+            r.withdrawn.as_ref().unwrap().at
+        );
+        // the file is kept, and nothing new is made from it
+        assert_eq!(book.revision_artifacts(), ["a-1", "a-2"]);
+        assert!(book.artifact_withdrawn("a-2", None));
+        assert!(!book.artifact_withdrawn("a-1", None));
+        assert!(book.artifact_withdrawn("a-9", Some((&p.id, 2))));
+        assert_eq!(
+            book.add_revision(&ana, &p.id, "a-2", 1),
+            Err(ProjectError::RevisionWithdrawn)
+        );
+        // a copy that starts from the withdrawn one is stale; the number is not used again
+        assert_eq!(
+            book.add_revision(&ana, &p.id, "a-3", 2),
+            Err(ProjectError::StaleParent)
+        );
+        assert_eq!(book.add_revision(&ana, &p.id, "a-3", 1).unwrap().number, 3);
+        // it is on the disk
+        let mut again = ProjectBook::open(&d).unwrap();
+        assert!(again.artifact_withdrawn("a-2", None));
+        again.set_withdrawn(&ana, &p.id, 2, false).unwrap();
+        assert!(!again.artifact_withdrawn("a-2", None));
+        assert_eq!(
+            again.get(&p.id).unwrap().view(true, false)["withdrawn_count"],
+            0
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -585,6 +585,8 @@ pub enum TaskError {
     BadParams(String),
     BadName,
     NoProject,
+    /// The file the task would work on belongs to a withdrawn revision.
+    Withdrawn,
     TooBig,
     QueueFull,
     EngineMissing,
@@ -603,6 +605,7 @@ impl TaskError {
             TaskError::BadParams(_) => "bad_params",
             TaskError::BadName => "bad_name",
             TaskError::NoProject => "no_project",
+            TaskError::Withdrawn => "revision_withdrawn",
             TaskError::TooBig => "too_big",
             TaskError::QueueFull => "queue_full",
             TaskError::EngineMissing => "engine_missing",
@@ -624,7 +627,7 @@ impl TaskError {
             | TaskError::TooBig
             | TaskError::EngineMissing => 422,
             TaskError::QueueFull | TaskError::Quota => 429,
-            TaskError::IdempotencyConflict | TaskError::Active => 409,
+            TaskError::IdempotencyConflict | TaskError::Active | TaskError::Withdrawn => 409,
             TaskError::UnknownTask => 404,
             TaskError::Storage => 500,
         }
@@ -730,9 +733,10 @@ impl AppState {
             let store = self.artifacts.store.locked();
             let seen = store
                 .get(project)
-                .is_some_and(|r| self.artifact_visible(r, who));
-            if !seen {
-                return Err(TaskError::NoProject);
+                .filter(|r| self.artifact_visible(r, who))
+                .ok_or(TaskError::NoProject)?;
+            if self.artifact_withdrawn(seen) {
+                return Err(TaskError::Withdrawn);
             }
         }
         let record = TaskRecord {
