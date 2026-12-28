@@ -275,3 +275,34 @@ pub async fn call_as_the_file(
         .unwrap();
     (done, machine.view())
 }
+
+/// A JSON request that comes from the address `peer`, as the server sees a connection.
+pub async fn call_from(
+    s: &Server,
+    peer: &str,
+    headers: &[(&str, &str)],
+    path: &str,
+    token: &str,
+    body: Value,
+) -> (StatusCode, Value) {
+    let mut request = Request::builder()
+        .method(Method::POST)
+        .uri(path)
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json");
+    for (k, v) in headers {
+        request = request.header(*k, *v);
+    }
+    let mut request = request.body(Body::from(body.to_string())).unwrap();
+    let address = std::net::SocketAddr::new(peer.parse().unwrap(), 50_000);
+    request
+        .extensions_mut()
+        .insert(axum::extract::ConnectInfo(address));
+    let response = s.app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}

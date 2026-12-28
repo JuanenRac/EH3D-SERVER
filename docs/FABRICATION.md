@@ -20,7 +20,7 @@ A project of the store (`docs/PROJECT_STORE.md`) holds an `.eh3d` file like any 
 | make a file, write a branch, `export/prepare`, `export/sign`, results | operator | `projects:write` |
 | the profile `developer`, or `mark` with `code`, `cad` or `origin` | administrator | (the one of the request) |
 
-The sources leave a package only for an administrator. Whoever can see a project can still download its files whole with the store: the rule is about what goes to a factory, not about who reads the project.
+The sources are for an administrator: they leave a package only for one, only one downloads the whole `.eh3d` file of the store that holds them (`403 sources_admin_only`, `docs/PROJECT_STORE.md`), and only one reads the files of the branch `code` or under `origin/` with `.../content`.
 
 ## Branches
 
@@ -44,6 +44,8 @@ A step of `firmware` that cannot be undone (`irreversible`, or `kind` `fuse` wit
 2. `POST .../export/prepare?file=` with the same body plus `public_key` (the Ed25519 public key of the owner, 64 hexadecimal digits) and optionally `encrypt` (`{"pcb":"a password of 12 characters or more"}`; not `common`, `firmware` or `production`) gives `{export_id, algorithm:"ed25519", key_id, to_sign, expires_s, files, left_out, warnings}`.
 3. The client decodes `to_sign` (base64) and signs those bytes with Ed25519 (RFC 8032, PureEdDSA) with the key of the owner. **The private key is never sent to the server.** A key file of the suite holds the 32 byte seed in hexadecimal; one protected by a password is opened on the computer of the owner.
 4. `POST .../export/sign` with `{export_id, signature}` (128 hexadecimal digits) checks the signature and gives the package (`application/zip`, `<name>-<profile>.eh3d`). A wrong signature is `422 bad_fabrication_signature` and the package keeps waiting; after ten minutes, or once given, it is `404 unknown_fabrication_export`. Only who prepared it may sign it.
+
+**The passwords of `encrypt` travel in the request**, so they are taken only through HTTPS or from the computer of the server (`403 https_required_for_passwords`): a connection from this computer with no proxy headers, or through a proxy of this computer that sends `X-Forwarded-Proto: https` (Caddy does, `docs/DEPLOY.md`; with another proxy, make it send that header and `X-Forwarded-For`). Without `encrypt` the connection does not matter.
 
 Nothing unsigned leaves the server. Branches that lose their own signature on the way are named in the warnings; the server does not sign them again (`eh3d-project export --sign-branches` does it on the computer of the owner, where the whole export can also be done).
 

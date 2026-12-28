@@ -109,6 +109,7 @@ pub mod settings_write;
 pub mod simclock;
 pub mod simjobs;
 pub mod slicer;
+pub mod sources;
 pub mod spindle;
 pub mod state;
 pub mod stop_all;

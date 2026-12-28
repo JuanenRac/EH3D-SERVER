@@ -62,6 +62,7 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/auth/sessions/:id` | DELETE | a person | Close one login |
 | `/api/v1/auth/stations` | GET | admin + `admin:tokens` | List the registered stations |
 | `/api/v1/auth/stations` | POST | admin + `admin:tokens` | Register a station |
+| `/api/v1/auth/stations/:id` | PUT | admin + `admin:tokens` | Let a station log in without the code, or not |
 | `/api/v1/auth/stations/:id` | DELETE | admin + `admin:tokens` | Remove a station |
 | `/api/v1/auth/totp` | GET | a person | Whether the own account signs in with a second step |
 | `/api/v1/auth/totp/disable` | POST | a person | Turn two-step sign-in off |

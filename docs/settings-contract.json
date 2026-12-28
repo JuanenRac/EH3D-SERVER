@@ -9138,14 +9138,14 @@
         "pt": "Cópias de segurança cifradas"
       },
       "help": {
-        "en": "An administrator can download a backup of the data folder, sealed with a password, and restore one.",
-        "es": "Un administrador puede descargar una copia de la carpeta de datos, cifrada con una contraseña, y restaurarla.",
-        "de": "Ein Administrator kann eine mit Passwort verschlüsselte Sicherung des Datenordners herunterladen und wiederherstellen.",
-        "fr": "Un administrateur peut télécharger une sauvegarde du dossier de données, chiffrée avec un mot de passe, et la restaurer.",
-        "it": "Un amministratore può scaricare una copia della cartella dei dati, cifrata con una password, e ripristinarla.",
-        "ja": "管理者はパスワードで暗号化されたデータフォルダーのバックアップをダウンロードし、復元できます。",
-        "zh": "管理员可以下载用密码加密的数据文件夹备份，并进行恢复。",
-        "pt": "Um administrador pode descarregar uma cópia da pasta de dados, cifrada com uma palavra-passe, e repô-la."
+        "en": "An administrator can download a backup of the data folder, sealed with a password, and restore one. Switching it on, making and restoring one ask for the password of the login and the second-step code again.",
+        "es": "Un administrador puede descargar una copia de la carpeta de datos, cifrada con una contraseña, y restaurarla. Activarla, hacerla y restaurarla vuelven a pedir la contraseña de la cuenta y el código de dos pasos.",
+        "de": "Ein Administrator kann eine mit Passwort verschlüsselte Sicherung des Datenordners herunterladen und wiederherstellen. Einschalten, Erstellen und Wiederherstellen verlangen erneut das Kontopasswort und den Zwei-Schritte-Code.",
+        "fr": "Un administrateur peut télécharger une sauvegarde du dossier de données, chiffrée avec un mot de passe, et la restaurer. L'activer, la faire et la restaurer redemandent le mot de passe du compte et le code en deux étapes.",
+        "it": "Un amministratore può scaricare una copia della cartella dei dati, cifrata con una password, e ripristinarla. Attivarla, crearla e ripristinarla richiedono di nuovo la password dell'account e il codice in due passaggi.",
+        "ja": "管理者はパスワードで暗号化されたデータフォルダーのバックアップをダウンロードし、復元できます。有効化、作成、復元ではアカウントのパスワードと2段階認証コードをもう一度求めます。",
+        "zh": "管理员可以下载用密码加密的数据文件夹备份，并进行恢复。开启、制作和恢复时会再次要求账户密码和两步验证码。",
+        "pt": "Um administrador pode descarregar uma cópia da pasta de dados, cifrada com uma palavra-passe, e repô-la. Ativá-la, fazê-la e repô-la voltam a pedir a palavra-passe da conta e o código de dois passos."
       },
       "warning": {
         "en": "Takes effect at once. A looser value weakens the protection of the server.",

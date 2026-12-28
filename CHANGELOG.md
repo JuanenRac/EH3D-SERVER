@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- **Change of behaviour: a login at a registered station now asks for the code of the second step too.** Entering with the key of a station and a password alone is an option of each station (`login_without_code`, `PUT /api/v1/auth/stations/{id}`), off for every station, the registered ones included. Switching it off closes the logins of the station.
+- **Change of behaviour: switching the backup on, making one and restoring one ask again for the password of the login** (`account_password`) and, for a person with the second step on, for a code (`code`). New codes `account_password_required` and `account_code_required`.
+- **Change of behaviour: an `.eh3d` file of the project store that holds source code is downloaded whole by an administrator only** (`403 sources_admin_only`), in the download of a file, the export of a project and the files of the branch `code`.
+- **Change of behaviour: the passwords that encrypt branches of a factory package are taken only through HTTPS or from the computer of the server** (`403 https_required_for_passwords`).
+- The clients (Studio, Android, iOS and the panels) have to follow these rules (`docs/CLIENT_SYNC.md`). Tried only in the tests.
+
 ### Added
 
 - **Fabrication (off by default, `fabrication_enabled`; tried only in the tests, with files made by the tests):** the branches of manufacture of EH3D-SPEC 1.1 of an `.eh3d` file kept in the project store can be read and written, a package for a factory made by profile and signed by a key the server never sees (`export/prepare`, then `export/sign`), and the lots of the return of a factory inspected and imported (a lot of another project is always refused, and so are results without a signature that verifies against the key of the factory, unless an administrator sends `accept_unsigned=true`, which the audit records). Only an administrator exports sources. Eleven new error codes; no client has a screen for it yet (`docs/FABRICATION.md`, `docs/CLIENT_SYNC.md`).

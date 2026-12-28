@@ -215,6 +215,9 @@ pub struct Station {
     /// SHA-256 of the key, in hexadecimal.
     hash: String,
     pub created: u64,
+    /// A person with the second step on logs in at this station with the password alone. Off unless an administrator switches it on for this station.
+    #[serde(default)]
+    pub login_without_code: bool,
 }
 
 /// The prefix of the key of a station.
@@ -516,7 +519,7 @@ pub struct Auth {
 /// What a login shows besides the password.
 #[derive(Clone, Copy)]
 enum Second<'a> {
-    /// The login is made at a registered station, whose key it already holds: no code is asked.
+    /// The login is made at a registered station that is allowed to log in without the code (`Station::login_without_code`).
     Station,
     Code(Option<&'a str>),
 }
@@ -1218,6 +1221,30 @@ impl Auth {
         Ok(())
     }
 
+    /// The person of a login proves again who they are, before an action that gives away or replaces the whole server: the password, and a code when their second step
+    /// is on. A wrong one counts like a wrong one of a login. True when a recovery code was used.
+    pub fn confirm_person(
+        &mut self,
+        name: &str,
+        password: &str,
+        code: Option<&str>,
+        now: u64,
+        ip: Option<std::net::IpAddr>,
+    ) -> Result<bool, AuthError> {
+        self.verify_password(name, password, now, ip)?;
+        let uid = self.uid_of(name).filter(|uid| self.totp.enabled(uid));
+        let mut recovery = false;
+        if let Some(uid) = uid {
+            let code = code
+                .map(str::trim)
+                .filter(|c| !c.is_empty())
+                .ok_or(AuthError::TotpRequired)?;
+            recovery = self.second_step(&uid, name, code, now, ip)? == Factor::Recovery;
+        }
+        self.clear_failures(name, ip);
+        Ok(recovery)
+    }
+
     /// The password of a login, with the slowdown of the wrong ones by name and by address: the same for a new login and for asking it again.
     fn check_password(
         &mut self,
@@ -1402,6 +1429,7 @@ impl Auth {
         &mut self,
         name: &str,
         app: &str,
+        login_without_code: bool,
         now: u64,
     ) -> Result<(Station, String), AuthError> {
         if !crate::apps::valid_label(name, 64) {
@@ -1417,6 +1445,7 @@ impl Auth {
             app: app.to_string(),
             hash: sha(&key),
             created: now,
+            login_without_code,
         };
         self.stations.push(station.clone());
         if let Err(e) = self.save_stations() {
@@ -1424,6 +1453,35 @@ impl Auth {
             return Err(e);
         }
         Ok((station, key))
+    }
+
+    /// Switches on or off the login without the code at a station. Switching it off closes the logins made at it. The station and how many logins were closed.
+    pub fn set_station_without_code(
+        &mut self,
+        id: &str,
+        on: bool,
+    ) -> Result<(Station, usize), AuthError> {
+        let at = self
+            .stations
+            .iter()
+            .position(|st| st.id == id)
+            .ok_or(AuthError::UnknownStation)?;
+        let before = self.stations[at].login_without_code;
+        self.stations[at].login_without_code = on;
+        if let Err(e) = self.save_stations() {
+            self.stations[at].login_without_code = before;
+            return Err(e);
+        }
+        let mut closed = 0;
+        if before && !on {
+            let count = self.sessions.len();
+            self.sessions.retain(|_, s| s.station != id);
+            closed = count - self.sessions.len();
+            if closed > 0 {
+                self.save_sessions(crate::jobs::now());
+            }
+        }
+        Ok((self.stations[at].clone(), closed))
     }
 
     /// Removes a station: its key no longer logs in and the logins made with it are closed. How many logins were closed.
@@ -1459,8 +1517,9 @@ impl Auth {
             .map(|st| (st.id.clone(), st.app.clone()))
     }
 
-    /// A login made with the key of a station: the login of the person, with the application of the station and marked as made at it. Gives the token, the role,
-    /// how long it lasts, the id of the session and the application. A wrong key is a wrong login: the password is checked (and a wrong one counted) all the same, so
+    /// A login made with the key of a station: the login of the person, with the application of the station and marked as made at it. A person with the second step on
+    /// sends the code too, unless the station has `login_without_code`. Gives the token, the role, how long it lasts, the id of the session, the application and
+    /// whether a recovery code was used. A wrong key is a wrong login: the password is checked (and a wrong one counted) all the same, so
     /// the answer does not tell which of the two was wrong.
     #[allow(clippy::too_many_arguments)]
     pub fn login_at_station(
@@ -1468,11 +1527,12 @@ impl Auth {
         name: &str,
         password: &str,
         key: &str,
+        code: Option<&str>,
         now: u64,
         ip: Option<std::net::IpAddr>,
         max_sessions: usize,
         declared: &str,
-    ) -> Result<(String, Role, u64, String, String), AuthError> {
+    ) -> Result<(String, Role, u64, String, String, bool), AuthError> {
         let Some((station, app)) = self.station_of_key(key) else {
             if let Ok((token, ..)) = self.login_with(name, password, now, ip, "", 0) {
                 self.sessions.remove(&sha(&token));
@@ -1480,14 +1540,23 @@ impl Auth {
             }
             return Err(AuthError::BadCredentials);
         };
-        let (token, role, secs, id, _) =
-            self.login_checked(name, password, Second::Station, now, ip, &app, max_sessions)?;
+        let free = self
+            .stations
+            .iter()
+            .any(|st| st.id == station && st.login_without_code);
+        let second = if free {
+            Second::Station
+        } else {
+            Second::Code(code)
+        };
+        let (token, role, secs, id, recovery) =
+            self.login_checked(name, password, second, now, ip, &app, max_sessions)?;
         if let Some(session) = self.sessions.get_mut(&sha(&token)) {
             session.station = station;
             session.web |= declared == WEB_APP;
         }
         self.save_sessions(now);
-        Ok((token, role, secs, id, app))
+        Ok((token, role, secs, id, app, recovery))
     }
 
     /// The logins that are still good, the newest first: those of one person, or all of them.

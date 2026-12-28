@@ -814,10 +814,12 @@
           "maintenance"
         ],
         "summary": "Make an encrypted backup of the data folder",
-        "description": "A person only (never a token of a program), with the switch `backup_enabled` on (`PUT /auth/policy`) and no job running. The password is kept nowhere: without it the file cannot be opened. Role admin. Scope `admin:policy` if the token is limited by scopes.",
+        "description": "A person only (never a token of a program), with the switch `backup_enabled` on (`PUT /auth/policy`) and no job running, who types the password of the login again (and a code, with the second step on). The password is kept nowhere: without it the file cannot be opened. Role admin. Scope `admin:policy` if the token is limited by scopes.",
         "x-role": "admin",
         "x-scope": "admin:policy",
         "x-error-codes": [
+          "account_code_required",
+          "account_password_required",
           "backup_busy",
           "backup_off",
           "bad_backup_password",
@@ -827,7 +829,11 @@
           "forbidden_scope",
           "machines_busy",
           "storage",
-          "unauthorized"
+          "throttled",
+          "totp_invalid",
+          "totp_used",
+          "unauthorized",
+          "wrong_password"
         ],
         "requestBody": {
           "required": true,
@@ -866,28 +872,28 @@
             }
           },
           "401": {
-            "description": "Refused with `unauthorized`.",
+            "description": "Refused with `totp_invalid`, `totp_used`, `unauthorized`.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 },
                 "example": {
-                  "error": "unauthorized",
+                  "error": "totp_invalid",
                   "detail": ""
                 }
               }
             }
           },
           "403": {
-            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "description": "Refused with `account_code_required`, `account_password_required`, `forbidden`, `forbidden_scope`, `wrong_password`.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 },
                 "example": {
-                  "error": "forbidden",
+                  "error": "account_code_required",
                   "detail": ""
                 }
               }
@@ -916,6 +922,20 @@
                 },
                 "example": {
                   "error": "bad_backup_password",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Refused with `throttled`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "throttled",
                   "detail": ""
                 }
               }
@@ -1000,10 +1020,12 @@
           "maintenance"
         ],
         "summary": "Verify the uploaded backup and put it in place at the next start",
-        "description": "The whole file is opened and verified first; a wrong password or a damaged file changes nothing. The server has to be restarted: it then moves what it replaces to `restore-previous-<time>` in the data folder. What is changed between this call and the restart is in that folder, not in the restored data. Role admin. Scope `admin:policy` if the token is limited by scopes.",
+        "description": "The person types the password of the login again (and a code, with the second step on). The whole file is opened and verified first; a wrong password or a damaged file changes nothing. The server has to be restarted: it then moves what it replaces to `restore-previous-<time>` in the data folder. What is changed between this call and the restart is in that folder, not in the restored data. Role admin. Scope `admin:policy` if the token is limited by scopes.",
         "x-role": "admin",
         "x-scope": "admin:policy",
         "x-error-codes": [
+          "account_code_required",
+          "account_password_required",
           "backup_busy",
           "backup_off",
           "bad_backup",
@@ -1014,7 +1036,11 @@
           "machines_busy",
           "no_backup_upload",
           "storage",
-          "unauthorized"
+          "throttled",
+          "totp_invalid",
+          "totp_used",
+          "unauthorized",
+          "wrong_password"
         ],
         "requestBody": {
           "required": true,
@@ -1052,28 +1078,28 @@
             }
           },
           "401": {
-            "description": "Refused with `unauthorized`.",
+            "description": "Refused with `totp_invalid`, `totp_used`, `unauthorized`.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 },
                 "example": {
-                  "error": "unauthorized",
+                  "error": "totp_invalid",
                   "detail": ""
                 }
               }
             }
           },
           "403": {
-            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "description": "Refused with `account_code_required`, `account_password_required`, `forbidden`, `forbidden_scope`, `wrong_password`.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 },
                 "example": {
-                  "error": "forbidden",
+                  "error": "account_code_required",
                   "detail": ""
                 }
               }
@@ -1116,6 +1142,20 @@
                 },
                 "example": {
                   "error": "bad_backup",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Refused with `throttled`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "throttled",
                   "detail": ""
                 }
               }
@@ -13241,6 +13281,7 @@
           "bad_app",
           "blob_damaged",
           "forbidden_scope",
+          "sources_admin_only",
           "unauthorized",
           "unknown_file",
           "unknown_project",
@@ -13312,7 +13353,7 @@
             }
           },
           "403": {
-            "description": "Refused with `forbidden_scope`.",
+            "description": "Refused with `forbidden_scope`, `sources_admin_only`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14439,6 +14480,7 @@
           "bad_container",
           "blob_damaged",
           "forbidden_scope",
+          "sources_admin_only",
           "unauthorized",
           "unknown_project"
         ],
@@ -14502,7 +14544,7 @@
             }
           },
           "403": {
-            "description": "Refused with `forbidden_scope`.",
+            "description": "Refused with `forbidden_scope`, `sources_admin_only`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15460,6 +15502,7 @@
           "fabrication_refused",
           "forbidden_scope",
           "queue_full",
+          "sources_admin_only",
           "storage",
           "unauthorized",
           "unknown_fabrication_branch",
@@ -15540,7 +15583,7 @@
             }
           },
           "403": {
-            "description": "Refused with `forbidden_scope`.",
+            "description": "Refused with `forbidden_scope`, `sources_admin_only`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15826,7 +15869,7 @@
           "store"
         ],
         "summary": "Make a package and give the bytes to sign",
-        "description": "The private key is never sent. The package waits for its signature for ten minutes; at most four wait at once. Role operator or higher. Scope `projects:write` if the token is limited by scopes.",
+        "description": "The passwords of `encrypt` are taken only through HTTPS or from the computer of the server. The private key is never sent. The package waits for its signature for ten minutes; at most four wait at once. Role operator or higher. Scope `projects:write` if the token is limited by scopes.",
         "x-role": "operator",
         "x-scope": "projects:write",
         "x-error-codes": [
@@ -15838,6 +15881,7 @@
           "fabrication_refused",
           "forbidden",
           "forbidden_scope",
+          "https_required_for_passwords",
           "queue_full",
           "storage",
           "unauthorized",
@@ -15923,7 +15967,7 @@
             }
           },
           "403": {
-            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "description": "Refused with `forbidden`, `forbidden_scope`, `https_required_for_passwords`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -25303,13 +25347,19 @@
         "x-role": "admin",
         "x-scope": "admin:policy",
         "x-error-codes": [
+          "account_code_required",
+          "account_password_required",
           "bad_policy",
           "bad_request",
           "forbidden",
           "forbidden_scope",
           "storage",
+          "throttled",
+          "totp_invalid",
+          "totp_used",
           "unauthorized",
-          "weak_confirm_required"
+          "weak_confirm_required",
+          "wrong_password"
         ],
         "requestBody": {
           "required": true,
@@ -25355,28 +25405,28 @@
             }
           },
           "401": {
-            "description": "Refused with `unauthorized`.",
+            "description": "Refused with `totp_invalid`, `totp_used`, `unauthorized`.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 },
                 "example": {
-                  "error": "unauthorized",
+                  "error": "totp_invalid",
                   "detail": ""
                 }
               }
             }
           },
           "403": {
-            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "description": "Refused with `account_code_required`, `account_password_required`, `forbidden`, `forbidden_scope`, `wrong_password`.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 },
                 "example": {
-                  "error": "forbidden",
+                  "error": "account_code_required",
                   "detail": ""
                 }
               }
@@ -25405,6 +25455,20 @@
                 },
                 "example": {
                   "error": "bad_policy",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Refused with `throttled`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "throttled",
                   "detail": ""
                 }
               }
@@ -25807,6 +25871,112 @@
       }
     },
     "/auth/stations/{id}": {
+      "put": {
+        "operationId": "put_auth_stations_id",
+        "tags": [
+          "auth"
+        ],
+        "summary": "Let a station log in without the code, or not",
+        "description": "Off for every station until an administrator switches it on; only a person switches it on. Switching it off closes the logins made at the station (`closed`). Role admin. Scope `admin:tokens` if the token is limited by scopes.",
+        "x-role": "admin",
+        "x-scope": "admin:tokens",
+        "x-error-codes": [
+          "bad_request",
+          "forbidden",
+          "forbidden_scope",
+          "unauthorized",
+          "unknown_station"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StationChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Station"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused with `bad_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused with `unknown_station`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unknown_station",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "operationId": "delete_auth_stations_id",
         "tags": [
@@ -28870,11 +29040,21 @@
           "confirm": {
             "type": "string",
             "description": "The word `backup`."
+          },
+          "account_password": {
+            "type": "string",
+            "description": "The password of the login, typed again.",
+            "writeOnly": true
+          },
+          "code": {
+            "type": "string",
+            "description": "The code of the second step or a recovery code, for a person who has it on."
           }
         },
         "required": [
           "password",
-          "confirm"
+          "confirm",
+          "account_password"
         ],
         "additionalProperties": false
       },
@@ -28889,11 +29069,21 @@
           "confirm": {
             "type": "string",
             "description": "The word `restore`."
+          },
+          "account_password": {
+            "type": "string",
+            "description": "The password of the login, typed again.",
+            "writeOnly": true
+          },
+          "code": {
+            "type": "string",
+            "description": "The code of the second step or a recovery code, for a person who has it on."
           }
         },
         "required": [
           "password",
-          "confirm"
+          "confirm",
+          "account_password"
         ],
         "additionalProperties": false
       },
@@ -33787,7 +33977,7 @@
           },
           "code": {
             "type": "string",
-            "description": "The code of the authenticator app or a recovery code, for a person with the second step on (not asked at a station)."
+            "description": "The code of the authenticator app or a recovery code, for a person with the second step on (not asked at a station with `login_without_code`)."
           }
         },
         "required": [
@@ -34020,16 +34210,24 @@
           "created": {
             "type": "integer"
           },
+          "login_without_code": {
+            "type": "boolean"
+          },
           "key": {
             "type": "string",
             "description": "Only in the answer that registers it: shown once, never kept."
+          },
+          "closed": {
+            "type": "integer",
+            "description": "Only in the answer of a change: how many logins were closed."
           }
         },
         "required": [
           "id",
           "name",
           "app",
-          "created"
+          "created",
+          "login_without_code"
         ],
         "additionalProperties": false
       },
@@ -34057,11 +34255,28 @@
           "app": {
             "type": "string",
             "description": "One of `GET /auth/apps`."
+          },
+          "login_without_code": {
+            "type": "boolean",
+            "default": false,
+            "description": "Let a person with the second step on log in at this station with the password alone. Only a person sets it."
           }
         },
         "required": [
           "name",
           "app"
+        ],
+        "additionalProperties": false
+      },
+      "StationChange": {
+        "type": "object",
+        "properties": {
+          "login_without_code": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "login_without_code"
         ],
         "additionalProperties": false
       },
@@ -34629,6 +34844,15 @@
             "type": "boolean",
             "default": false,
             "description": "Needed when the new value is looser than the recommended one."
+          },
+          "account_password": {
+            "type": "string",
+            "description": "The password of the login, typed again: needed to switch `backup_enabled` on.",
+            "writeOnly": true
+          },
+          "code": {
+            "type": "string",
+            "description": "With `account_password`, the code of the second step or a recovery code, for a person who has it on."
           }
         },
         "required": [

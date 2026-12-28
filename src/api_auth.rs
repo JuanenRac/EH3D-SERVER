@@ -11,13 +11,13 @@
 use axum::extract::{ConnectInfo, Path, Query, RawQuery, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::api::{ApiError, ApiJson, ApiResult, Authed, Shared};
-use crate::auth::{AuthError, Role, SessionInfo};
+use crate::auth::{AuthError, Role, SessionInfo, Station};
 use crate::jobs::now;
 use crate::sync::Locked;
 
@@ -47,7 +47,10 @@ pub fn routes() -> Router<Shared> {
             "/api/v1/auth/stations",
             get(list_stations).post(add_station),
         )
-        .route("/api/v1/auth/stations/:id", delete(delete_station))
+        .route(
+            "/api/v1/auth/stations/:id",
+            put(change_station).delete(delete_station),
+        )
 }
 
 fn internal() -> ApiError {
@@ -70,7 +73,7 @@ struct AppLogin {
     /// The key of a registered station: the login is then made at that station, with the application it was registered as.
     #[serde(default)]
     station_key: Option<String>,
-    /// The code of the authenticator app or a recovery code, for a user with the second step on (a login at a registered station is not asked for it).
+    /// The code of the authenticator app or a recovery code, for a user with the second step on (not asked at a station with `login_without_code`).
     #[serde(default)]
     code: Option<String>,
 }
@@ -108,9 +111,16 @@ async fn login(
         let mut auth = state.auth.locked();
         match &b.station_key {
             // the application is the station's, whatever the client named
-            Some(key) => auth
-                .login_at_station(&b.name, &b.password, key, now(), ip, max, &b.app)
-                .map(|(token, role, secs, id, app)| (token, role, secs, id, app, false)),
+            Some(key) => auth.login_at_station(
+                &b.name,
+                &b.password,
+                key,
+                b.code.as_deref(),
+                now(),
+                ip,
+                max,
+                &b.app,
+            ),
             None => auth
                 .login_with_code(
                     &b.name,
@@ -260,16 +270,28 @@ async fn motion_lock(State(s): State<Shared>, Authed(who, token): Authed) -> Api
     motion_answer(&s, &token)
 }
 
+fn station_view(st: &Station) -> Value {
+    json!({
+        "id": st.id, "name": st.name, "app": st.app, "created": st.created,
+        "login_without_code": st.login_without_code,
+    })
+}
+
+/// Only a person lets a station skip the second step, never a token of a program.
+fn person_only_skip() -> ApiError {
+    ApiError::new(
+        StatusCode::FORBIDDEN,
+        "forbidden",
+        "only a person who is an administrator lets a station log in without the code: log in",
+    )
+}
+
 /// The stations registered with the server (never their keys).
 async fn list_stations(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
     crate::api::need(&who, Role::Admin)?;
     crate::api::need_scope(&who, "admin:tokens")?;
     let auth = s.auth.locked();
-    let items: Vec<Value> = auth
-        .stations()
-        .iter()
-        .map(|st| json!({ "id": st.id, "name": st.name, "app": st.app, "created": st.created }))
-        .collect();
+    let items: Vec<Value> = auth.stations().iter().map(station_view).collect();
     Ok(Json(json!({ "stations": items })))
 }
 
@@ -278,6 +300,8 @@ async fn list_stations(State(s): State<Shared>, Authed(who, _): Authed) -> ApiRe
 struct NewStation {
     name: String,
     app: String,
+    #[serde(default)]
+    login_without_code: bool,
 }
 
 /// Registers a station (Studio on a computer of the workshop, a panel next to a machine): the answer has its key, shown this once. A login made with the key is made
@@ -296,20 +320,71 @@ async fn add_station(
             "",
         ));
     }
-    let (station, key) = s.auth.locked().add_station(&b.name, &b.app, now())?;
+    if b.login_without_code && who.is_token {
+        return Err(person_only_skip());
+    }
+    let (station, key) =
+        s.auth
+            .locked()
+            .add_station(&b.name, &b.app, b.login_without_code, now())?;
     crate::api::note(
         &s,
         "station_add",
         &who,
-        &[("station", &station.id), ("app", &station.app)],
+        &[
+            ("station", &station.id),
+            ("app", &station.app),
+            ("login_without_code", yes_no(station.login_without_code)),
+        ],
     );
-    Ok((
-        StatusCode::CREATED,
-        Json(json!({
-            "id": station.id, "name": station.name, "app": station.app, "created": station.created,
-            "key": key,
-        })),
-    ))
+    let mut answer = station_view(&station);
+    answer["key"] = json!(key);
+    Ok((StatusCode::CREATED, Json(answer)))
+}
+
+fn yes_no(on: bool) -> &'static str {
+    if on {
+        "yes"
+    } else {
+        "no"
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StationChange {
+    login_without_code: bool,
+}
+
+/// Switches on or off, for one station, the login without the code of the second step. Switching it off closes the logins made at the station.
+async fn change_station(
+    State(s): State<Shared>,
+    Authed(who, _): Authed,
+    Path(id): Path<String>,
+    ApiJson(b): ApiJson<StationChange>,
+) -> ApiResult {
+    crate::api::need(&who, Role::Admin)?;
+    crate::api::need_scope(&who, "admin:tokens")?;
+    if b.login_without_code && who.is_token {
+        return Err(person_only_skip());
+    }
+    let (station, closed) = s
+        .auth
+        .locked()
+        .set_station_without_code(&id, b.login_without_code)?;
+    crate::api::note(
+        &s,
+        "station_change",
+        &who,
+        &[
+            ("station", &station.id),
+            ("login_without_code", yes_no(station.login_without_code)),
+            ("closed", &closed.to_string()),
+        ],
+    );
+    let mut answer = station_view(&station);
+    answer["closed"] = json!(closed);
+    Ok(Json(answer))
 }
 
 /// Removes a station: its key no longer logs in and the logins made with it are closed.
@@ -888,11 +963,19 @@ struct PolicyChange {
     /// A value looser than the recommended one is applied only when this is true.
     #[serde(default)]
     confirm_weak: bool,
+    /// The password of the login, asked again to switch the backup on.
+    #[serde(default)]
+    account_password: Option<String>,
+    /// The code of the second step (or a recovery code), asked with `account_password` from a person who has it on.
+    #[serde(default)]
+    code: Option<String>,
 }
 
 /// Changes one switch of security while the server runs. Only the keys `GET /auth/policy` lists as `editable`; a value looser than recommended needs `confirm_weak`.
 async fn change_policy(
     State(s): State<Shared>,
+    peer: Option<ConnectInfo<std::net::SocketAddr>>,
+    headers: HeaderMap,
     Authed(who, token): Authed,
     ApiJson(b): ApiJson<PolicyChange>,
 ) -> ApiResult {
@@ -928,6 +1011,12 @@ async fn change_policy(
                 b.key
             ),
         ));
+    }
+    // switching the backup on opens the way to a copy of the whole server: the person proves again who they are (without
+    // confirm_weak nothing is switched on, so nothing is asked and the answer says what is missing)
+    if b.key == "backup_enabled" && b.value == Value::Bool(true) && b.confirm_weak {
+        let ip = crate::api::client_ip(&s, peer, &headers);
+        crate::api_totp::confirm_identity(&s, &who, ip, b.account_password, b.code).await?;
     }
     let outcome = s.policy.change(&b.key, &b.value, b.confirm_weak);
     match outcome {

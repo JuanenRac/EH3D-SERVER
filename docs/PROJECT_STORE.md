@@ -54,6 +54,10 @@ All of them are in `server.cfg`: `project_max_file_mb` (`413 file_too_big`), `pr
 
 Under the data folder: `pstore/apps/<app>/<project>/meta.json` (the record, written through a temporary file so a power cut leaves the old one or the new one whole, with the previous kept as `.bak`) and `blobs/<sha256>` (the bytes of a version, written the same way, once per distinct content in the project). Every read of the bytes checks their size and SHA-256: bytes that changed on the disk are never given back (`500 blob_damaged`). Hiding a project keeps everything; purging removes the folder and is audited. A record that does not read stops the server at the start, as the other files do.
 
+## Files with source code
+
+An `.eh3d` file that holds source code is downloaded whole by an administrator only: `GET .../files/content` (every version that holds it) and `GET .../export` of a project with such a file answer `403 sources_admin_only` to anyone else, and the audit records `sources_refused`. The sources are the branches `code` and `cad`, their documentation (`docs/code`, `docs/cad`) and the imported originals under `origin/` of any branch, encrypted or not. The file is judged by its content, whatever its name; a ZIP file named `.eh3d` that the reader of the containers does not open counts as holding sources. Versions without sources stay as open as before. Writing is unchanged.
+
 ## The `.eh3dproj` container
 
 `POST .../import` takes the bytes of an `.eh3dproj` and makes every entry a new version of the file of that name (`project.json`, `layers/top.gbr`...). The package is opened with the reader of `eh3d-container`, so its limits hold (names, sizes, number of entries, ZIP structure) and its integrity record is verified; it is read as 1.0 and, if that fails, as 1.1. Everything or nothing: one entry over a limit refuses the whole container (`422 bad_container`, `413`, `507`) and writes nothing. Entries that did not change make no version.

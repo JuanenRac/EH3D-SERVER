@@ -13,7 +13,7 @@ use std::path::PathBuf;
 
 use axum::http::{Method, StatusCode};
 use base64::Engine as _;
-use common::{admin, call, send, server, server_with, user, Reply, Server};
+use common::{admin, call, call_from, send, server, server_with, user, Reply, Server};
 use eh3d_container::AtomicOptions;
 use eh3d_project::export::{self, ExportOptions, Profile};
 use eh3d_project::manufacture::{self, Lot, LotRecord, Unit};
@@ -382,14 +382,15 @@ async fn a_package_leaves_signed_by_a_key_the_server_never_sees() {
     // a wrong signature gives nothing and the package waits for the right one; nobody else may sign it
     let mut body = json!({"profile": "developer", "encrypt": {"code": "a-long-password-1"}});
     body["public_key"] = json!(hex::encode(key().public_key()));
-    let (status, prepared) = call(
-        &s,
-        Method::POST,
-        &format!("{base}/export/prepare?file={FILE}"),
-        Some(&boss),
-        Some(body),
-    )
-    .await;
+    let prepare = format!("{base}/export/prepare?file={FILE}");
+    // the passwords of the branches are not taken from another computer over plain HTTP
+    let https = [("x-forwarded-proto", "https")];
+    for (peer, headers) in [("192.168.1.20", &https[..]), ("192.168.1.20", &[][..])] {
+        let (status, refused) = call_from(&s, peer, headers, &prepare, &boss, body.clone()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(refused["error"], "https_required_for_passwords");
+    }
+    let (status, prepared) = call_from(&s, "127.0.0.1", &https, &prepare, &boss, body).await;
     assert_eq!(status, StatusCode::OK, "{prepared}");
     let sign = format!("{base}/export/sign");
     let id = prepared["export_id"].clone();
@@ -439,12 +440,13 @@ async fn a_package_leaves_signed_by_a_key_the_server_never_sees() {
     ));
 
     // a short password is refused
-    let (status, short) = call(
+    let (status, short) = call_from(
         &s,
-        Method::POST,
+        "127.0.0.1",
+        &[],
         &format!("{base}/export/prepare?file={FILE}"),
-        Some(&boss),
-        Some(json!({"profile": "developer", "public_key": hex::encode(key().public_key()), "encrypt": {"code": "short"}})),
+        &boss,
+        json!({"profile": "developer", "public_key": hex::encode(key().public_key()), "encrypt": {"code": "short"}}),
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{short}");
@@ -617,4 +619,40 @@ async fn a_return_nobody_stands_behind_is_refused() {
     )
     .await;
     assert_eq!(audit["lines"][0]["who"], "juan", "{audit}");
+}
+
+#[tokio::test]
+async fn a_file_with_sources_is_downloaded_by_an_administrator_only() {
+    let s = server_with("fab-sources", |c| c.fabrication_enabled = true);
+    let boss = admin(&s).await;
+    let operator = user(&s, &boss, "luis", "operator").await;
+    let base = store_project(&s, &operator).await;
+    let project = base.strip_suffix("/fabrication").unwrap();
+    let download = format!("{project}/files/content?name={FILE}");
+    let made = create_file(&s, &operator, &base).await;
+    let tag = made["tag"].as_str().unwrap();
+    let get = |path: String, who: String| {
+        let s = &s;
+        async move { send(s, Method::GET, &path, Some(&who), &[], None, None).await }
+    };
+    // no sources yet: the file is whoever's who sees the project
+    let plain = get(download.clone(), operator.clone()).await;
+    assert_eq!(plain.status, StatusCode::OK, "{}", plain.json());
+
+    let done = put_branch(&s, &operator, &base, "code", Some(tag), code_branch()).await;
+    assert_eq!(done.status, StatusCode::OK, "{}", done.json());
+    for path in [
+        download.clone(),
+        format!("{project}/export"),
+        format!("{base}/branches/code/content?file={FILE}&name=src%2Ffw%2Fmain.c"),
+    ] {
+        let refused = get(path.clone(), operator.clone()).await;
+        assert_eq!(refused.status, StatusCode::FORBIDDEN, "{path}");
+        assert_eq!(refused.error(), "sources_admin_only", "{path}");
+    }
+    let whole = get(download.clone(), boss.clone()).await;
+    assert_eq!(whole.status, StatusCode::OK, "{}", whole.json());
+    // the version from before the sources stays open
+    let first = get(format!("{download}&version=1"), operator.clone()).await;
+    assert_eq!(first.status, StatusCode::OK, "{}", first.json());
 }

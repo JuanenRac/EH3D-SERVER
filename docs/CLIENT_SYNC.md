@@ -235,3 +235,14 @@ One key is new in the contract, in the group `projects`: the switch `fabrication
 
 * **Studio** has no screen yet. It signs on the computer of the owner: the `to_sign` of `export/prepare` is signed there and only the signature and the public key are sent. It sends the key of the factory with the results, offers `accept_unsigned=true` only to an administrator, off by default and after a warning, never offers to force a return of another project, asks a person before `replace=true`, and shows `notes` with `note_warning`.
 * **Android and iOS** take the new codes into their copy of `error-codes.json`, their sentences and the lists of their error tests, and the new key into their copy of the settings contract.
+
+## Access rules: the clients have to follow them
+
+These change what an existing client gets; until it follows them, the action fails with the code named here. Four new error codes need their sentence in the eight languages (`account_password_required`, `account_code_required`, `https_required_for_passwords`, `sources_admin_only`): copy `docs/error-codes.json` again (`tools/sync_api_examples.py`) and regenerate the client of `docs/openapi.json`; copy `docs/settings-contract.json` for the new words of `backup_enabled`.
+
+* **Login at a station** (Studio, the panels, the machine programs, every client that sends `station_key`): a person with the second step on now gets `401 totp_required`; ask for the code and send the login again with `code`, unless the station has `login_without_code` (off by default). A panel that cannot ask for a code cannot sign such a person in until an administrator switches it on.
+* **Station list** (Studio): `GET /auth/stations` answers `login_without_code`; offer the switch with `PUT /api/v1/auth/stations/{id}` `{"login_without_code": true|false}` (and in the registration), off by default, with a warning that the key of the station and a password then get in without the code. Say that switching it off closes its logins (`closed`).
+* **Backup** (Studio and any client that switches it on, makes or restores one): send `account_password` and, for a person with the second step on (`GET /auth/totp`), `code` in `PUT /auth/policy` (`backup_enabled` to `true`), `POST /system/backup` and `POST /system/restore`. Ask for them each time and keep neither. A code works once.
+* **Project store** (every client that reads files or exports a project): for a login that is not an administrator, an `.eh3d` with source code answers `403 sources_admin_only`, also to the person who wrote it. Show the words of the code; do not offer a retry. The same holds for reading the files of the branch `code` of the fabrication routes.
+* **Factory package** (Studio): `encrypt` in `export/prepare` needs HTTPS or the computer of the server (`403 https_required_for_passwords`); over plain HTTP offer the package without encryption or tell the person to use the `https://` address.
+

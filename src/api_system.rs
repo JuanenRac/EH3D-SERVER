@@ -5,14 +5,15 @@
 // =============================================================================
 //! The routes of the system: the health of the computer, the support bundle, the encrypted backup and its restore. All of them are for an administrator; the
 //! backup and the restore are also for a person only (never a token of a program), ask for a confirmation and are off until `backup_enabled` (a switch of the security page). The password of a
-//! backup is read from the request and is not written anywhere.
+//! backup is read from the request and is not written anywhere. Making a
+//! backup and restoring one also ask for the password of the login again, and for a code when the person has the second step on.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use axum::body::{Body, Bytes};
-use axum::extract::State;
-use axum::http::{header, StatusCode};
+use axum::extract::{ConnectInfo, State};
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
@@ -294,6 +295,12 @@ struct SecretBody {
     password: String,
     #[serde(default)]
     confirm: String,
+    /// The password of the login, typed again.
+    #[serde(default)]
+    account_password: Option<String>,
+    /// The code of the second step, for a person who has it on.
+    #[serde(default)]
+    code: Option<String>,
 }
 
 /// Sends what is written to it to the body of the answer, in pieces.
@@ -327,6 +334,8 @@ fn outside(s: &Shared) -> Vec<std::path::PathBuf> {
 
 async fn make_backup(
     State(s): State<Shared>,
+    peer: Option<ConnectInfo<std::net::SocketAddr>>,
+    headers: HeaderMap,
     Authed(who, _): Authed,
     ApiJson(b): ApiJson<SecretBody>,
 ) -> Result<Response, ApiError> {
@@ -344,6 +353,8 @@ async fn make_backup(
         )
     })?;
     no_job_running(&s)?;
+    let ip = crate::api::client_ip(&s, peer, &headers);
+    crate::api_totp::confirm_identity(&s, &who, ip, b.account_password, b.code).await?;
     let turn = Turn::take(&s)?;
     let dir = s.cfg.data_dir.clone();
     let skipped = outside(&s);
@@ -451,6 +462,8 @@ async fn restore_upload(State(s): State<Shared>, Authed(who, _): Authed, body: B
 
 async fn restore_stage(
     State(s): State<Shared>,
+    peer: Option<ConnectInfo<std::net::SocketAddr>>,
+    headers: HeaderMap,
     Authed(who, _): Authed,
     ApiJson(b): ApiJson<SecretBody>,
 ) -> ApiResult {
@@ -465,6 +478,8 @@ async fn restore_stage(
     };
     let password = Password::given(b.password).ok_or_else(refused)?;
     no_job_running(&s)?;
+    let ip = crate::api::client_ip(&s, peer, &headers);
+    crate::api_totp::confirm_identity(&s, &who, ip, b.account_password, b.code).await?;
     let turn = Turn::take(&s)?;
     let dir = s.cfg.data_dir.clone();
     let staged = tokio::task::spawn_blocking(move || {

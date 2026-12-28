@@ -12,6 +12,8 @@
 
 /// `(code, status, description)`.
 pub const ALL: &[(&str, u16, &str)] = &[
+    ("account_code_required", 403, "This action asks again for the second step of the person of the login: send code."),
+    ("account_password_required", 403, "This action asks again for the password of the login: send account_password."),
     ("air_assist_off", 409, "The air assist input of the laser machine says off and the machine requires it on."),
     ("artifact_in_use", 409, "A task still works on this artifact or made it: remove the task first."),
     ("authorization_required", 409, "The server asks for the authorization of a job of this plugin before it starts (work_require_authorization) and the job has none for its present hash."),
@@ -117,6 +119,7 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("heater_timeout", 409, "A heater did not get to its target in heat_timeout_s: the job stops and the heaters go off."),
     ("hold_required", 403, "From a phone or from Studio a jog or a test fire needs a live hold-to-run of the same login and machine: asked for apart with a confirmation, beaten at least every phone_deadman_ms and named in `hold`."),
     ("https_required", 403, "The client is not on this computer nor on a private network and came over plain HTTP: it has to come through the HTTPS address of the server (plain_http_private_only)."),
+    ("https_required_for_passwords", 403, "The passwords of the branches of a package are taken only through HTTPS or from the computer of the server."),
     ("idempotency_conflict", 409, "The idempotency key was already used by this caller for a request with another body."),
     ("input_too_large", 413, "The files of a job are bigger than max_input_mib of the worker."),
     ("internal", 500, "A task of the server failed; the server is still up."),
@@ -200,6 +203,7 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("slice_failed", 502, "The program that slices did not give a result."),
     ("slice_limit", 422, "The object or the profile goes past a limit of the printer or of the slicer; nothing is cut down to fit."),
     ("slice_off", 404, "Slicing on the server is off: the switch slice of the security page is not on."),
+    ("sources_admin_only", 403, "The file holds source code: only an administrator downloads it."),
     ("spindle_limit", 422, "The job asks for more than the spindle of the machine gives (the machine's switch is on reject)."),
     ("stale_authorization", 409, "The hash a person authorised, or the one a start names, is not the hash of the job as it is now, so nothing starts."),
     ("stale_parent", 409, "The revision does not follow the last one of the project: look at what changed first."),

@@ -232,6 +232,42 @@ pub fn forwarded_ip(
     Some(parsed.unwrap_or(peer))
 }
 
+/// Whether a request may carry a password that is not the one of the login (the passwords of the branches of a package): it comes from this computer, or through a
+/// proxy of this computer that says it was reached by HTTPS (`X-Forwarded-Proto: https`; Caddy writes it). The server itself speaks plain HTTP, so a connection from
+/// another address is never accepted, nor is one whose address is unknown.
+pub fn safe_for_passwords(peer: Option<std::net::IpAddr>, headers: &header::HeaderMap) -> bool {
+    let local = match peer {
+        Some(std::net::IpAddr::V4(a)) => a.is_loopback(),
+        Some(std::net::IpAddr::V6(a)) => {
+            a.is_loopback() || a.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
+        }
+        None => false,
+    };
+    if !local {
+        return false;
+    }
+    let forwarded = [
+        "forwarded",
+        "x-forwarded-for",
+        "x-forwarded-host",
+        "x-forwarded-proto",
+        "x-real-ip",
+    ]
+    .iter()
+    .any(|name| headers.contains_key(*name));
+    if !forwarded {
+        return true;
+    }
+    // the proxy's own word is the last one
+    headers
+        .get_all("x-forwarded-proto")
+        .iter()
+        .next_back()
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.rsplit(',').next())
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("https"))
+}
+
 /// Tells the audit that `who` did something (and, in `more`, to what).
 pub(crate) fn note(s: &Shared, event: &str, who: &Identity, more: &[(&str, &str)]) {
     let mut fields: Vec<(&str, &str)> = vec![("who", who.name.as_str()), ("role", who.role.name())];
@@ -3006,6 +3042,42 @@ mod tests {
 
     fn ip(text: &str) -> std::net::IpAddr {
         text.parse().unwrap()
+    }
+
+    #[test]
+    fn passwords_of_branches_come_from_this_computer_or_through_https() {
+        let ip = |t: &str| Some(t.parse::<std::net::IpAddr>().unwrap());
+        let with = |pairs: &[(&'static str, &str)]| {
+            let mut h = axum::http::HeaderMap::new();
+            for (k, v) in pairs {
+                h.append(*k, v.parse().unwrap());
+            }
+            h
+        };
+        let none = with(&[]);
+        for local in ["127.0.0.1", "::1", "::ffff:127.0.0.1"] {
+            assert!(safe_for_passwords(ip(local), &none), "{local}");
+        }
+        assert!(!safe_for_passwords(None, &none));
+        assert!(!safe_for_passwords(ip("192.168.1.5"), &none));
+        let https = with(&[
+            ("x-forwarded-for", "192.168.1.5"),
+            ("x-forwarded-proto", "https"),
+        ]);
+        assert!(safe_for_passwords(ip("127.0.0.1"), &https));
+        // only a proxy of this computer is believed
+        assert!(!safe_for_passwords(ip("192.168.1.5"), &https));
+        for bad in [
+            with(&[("x-forwarded-proto", "http")]),
+            with(&[("x-forwarded-for", "192.168.1.5")]),
+            with(&[
+                ("x-forwarded-proto", "https"),
+                ("x-forwarded-proto", "http"),
+            ]),
+            with(&[("x-forwarded-proto", "https, http")]),
+        ] {
+            assert!(!safe_for_passwords(ip("127.0.0.1"), &bad), "{bad:?}");
+        }
     }
 
     #[test]

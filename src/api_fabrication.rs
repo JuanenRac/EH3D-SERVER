@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 use axum::body::{Body, Bytes};
 use axum::extract::rejection::BytesRejection;
-use axum::extract::{DefaultBodyLimit, Path, Query, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -584,6 +584,10 @@ async fn read_content(
     known_branch(&branch)?;
     let file = file_name(q.file)?;
     let name = q.name.unwrap_or_default();
+    // reading the files of the sources one by one is downloading them
+    if (branch == "code" || name.starts_with("origin/")) && !crate::sources::may_download(&who) {
+        return Err(crate::sources::refusal());
+    }
     let bytes = work(place_of(&s), move || {
         let w = load(&s, &who, &app, &id, &file)?;
         let mut project = open(&w.path)?;
@@ -895,12 +899,23 @@ fn expire(pending: &mut HashMap<String, Pending>) {
 
 async fn export_prepare(
     State(s): State<Shared>,
+    peer: Option<ConnectInfo<std::net::SocketAddr>>,
+    headers: HeaderMap,
     Authed(who, _): Authed,
     Path((app, id)): Path<(String, String)>,
     Query(q): Query<FileQuery>,
     ApiJson(b): ApiJson<PrepareBody>,
 ) -> ApiResult {
     allowed(&s, &who, &app, true)?;
+    // the passwords of the branches travel in the request: only over HTTPS or from this computer
+    let address = peer.map(|ConnectInfo(a)| a.ip());
+    if !b.encrypt.is_empty() && !crate::api::safe_for_passwords(address, &headers) {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "https_required_for_passwords",
+            "the passwords of the branches are taken only through HTTPS or from the computer of the server",
+        ));
+    }
     let file = file_name(q.file)?;
     let public_key = key_of(&b.public_key)?;
     let options = options_of(b.export, &who)?;

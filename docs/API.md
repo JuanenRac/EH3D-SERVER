@@ -199,13 +199,13 @@ For an administrator (a token needs the scope `admin:policy`).
 |---|---|
 | `GET /api/v1/system/health` | The computer of the server: `cpu` (`cores`, `usage_pct`, `load_1m`), `memory`, `disk` of the data folder, `temperature_c`, `process`, `os`, `arch`, `uptime_s`, `warnings` (`disk_high`, `temperature_high`, `memory_high`) and `thresholds` (`health_disk_warn_pct`, `health_temp_warn_c`; memory from 90 %). The figures are read from `/proc`, `/sys/class/thermal` and `df`; on Windows `memory`, `disk` and `process` come from the calls of the system, with no administrator rights. A figure the system does not offer is `null`: on Windows `usage_pct`, `load_1m` and `temperature_c` (there is no temperature there to be trusted without administrator rights, so `temperature_high` never warns). |
 | `GET /api/v1/system/support-bundle` | A JSON file to find a fault with (`eh3d.support.bundle/1`): the version, the health, the settings that are a number or a switch, counts of users by role, tokens, machines by plugin and jobs by state, and the last `support_bundle_log_lines` events of the audit with the moment, the event and, of a refusal, the method and the status. It is built from that list, so it carries no name, address, path, password, token or key. |
-| `POST /api/v1/system/backup` | Body `{ "password", "confirm": "backup" }`: the encrypted backup of the data folder, as `application/octet-stream`. The password has at least 12 characters (`422 bad_backup_password`). |
+| `POST /api/v1/system/backup` | Body `{ "password", "confirm": "backup", "account_password", "code"? }`: the encrypted backup of the data folder, as `application/octet-stream`. The password has at least 12 characters (`422 bad_backup_password`). |
 | `GET /api/v1/system/restore` | `{ "enabled", "max_mb", "uploaded_bytes", "pending": { "server_version", "created" } or null }`. |
 | `PUT /api/v1/system/restore/upload` | The backup file as the body; `413 too_big` over `backup_restore_max_mb`. |
-| `POST /api/v1/system/restore` | Body `{ "password", "confirm": "restore" }`: opens and verifies the whole uploaded file and leaves it for the next start. `422 bad_backup` for a wrong password, a damaged file or a backup of a newer server; nothing is changed then. Answers `restart_required`. |
+| `POST /api/v1/system/restore` | Body `{ "password", "confirm": "restore", "account_password", "code"? }`: opens and verifies the whole uploaded file and leaves it for the next start. `422 bad_backup` for a wrong password, a damaged file or a backup of a newer server; nothing is changed then. Answers `restart_required`. |
 | `DELETE /api/v1/system/restore` | Throws away the uploaded file and the restore that waits. |
 
-The backup and the restore are for a **person** who is an administrator (a token of a program is `403 forbidden`), are off until the switch `backup_enabled` is on (`409 backup_off`; the security page of Studio, `PUT /api/v1/auth/policy`, by a person who is an administrator, or `backup_enabled = true` in `server.cfg`), ask for the word in `confirm` (`409 confirm_required`), wait for no job to be running (`409 machines_busy`) and go one at a time (`409 backup_busy`). The password is in no file and in no log, and without it the backup cannot be opened.
+The backup and the restore are for a **person** who is an administrator (a token of a program is `403 forbidden`), are off until the switch `backup_enabled` is on (`409 backup_off`; the security page of Studio, `PUT /api/v1/auth/policy`, by a person who is an administrator, or `backup_enabled = true` in `server.cfg`), ask for the word in `confirm` (`409 confirm_required`), wait for no job to be running (`409 machines_busy`) and go one at a time (`409 backup_busy`). Making and restoring one also ask again for the password of the login (`account_password`, not the password of the backup) and, when the person has the second step on, for a code (`code`): `403 account_password_required`, `account_code_required`, `wrong_password`, `totp_invalid` or `totp_used` (`docs/AUTH.md`); switching `backup_enabled` on over the API asks for the same. The password is in no file and in no log, and without it the backup cannot be opened.
 
 **What is in a backup.** Every file of the data folder, except the open logins, what is half written, the scratch folders, the folders of the updates and of Studio when they sit inside it, and settings files. `server.cfg` is not in it: keep your own copy. **The file** is a header in the clear (`EH3DBKUP`, format 1, the costs of Argon2id, salt, nonce prefix) and chunks of 64 KiB sealed with XChaCha20-Poly1305; the key is Argon2id of the password (64 MiB, 3 passes).
 
@@ -464,6 +464,8 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 
 | Code | Status | Meaning |
 |---|---|---|
+| `account_code_required` | 403 | This action asks again for the second step of the person of the login: send code. |
+| `account_password_required` | 403 | This action asks again for the password of the login: send account_password. |
 | `air_assist_off` | 409 | The air assist input of the laser machine says off and the machine requires it on. |
 | `artifact_in_use` | 409 | A task still works on this artifact or made it: remove the task first. |
 | `authorization_required` | 409 | The server asks for the authorization of a job of this plugin before it starts (work_require_authorization) and the job has none for its present hash. |
@@ -530,6 +532,7 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `firmware_not_newer` | 409 | The image is not newer than the firmware the node runs. |
 | `firmware_unsigned` | 422 | The image has no good signature of the releases. |
 | `firmware_wrong_node` | 422 | The image or the node at the address is of another firmware or board than the node that was registered. |
+| `https_required_for_passwords` | 403 | The passwords of the branches of a package are taken only through HTTPS or from the computer of the server. |
 | `machine_limit_looser` | 422 | A limit of a machine can only be made stricter through the API; loosen it in the file of the machines on the server. |
 | `bad_spindle` | 422 | The spindle, the switch or the limits of a spindle are not valid. |
 | `bad_station` | 422 | The station of a machine is not made of lowercase letters, digits and hyphens (up to 32). |
@@ -652,6 +655,7 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `slice_failed` | 502 | The program that slices did not give a result. |
 | `slice_limit` | 422 | The object or the profile goes past a limit of the printer or of the slicer; nothing is cut down to fit. |
 | `slice_off` | 404 | Slicing on the server is off: the switch slice of the security page is not on. |
+| `sources_admin_only` | 403 | The file holds source code: only an administrator downloads it. |
 | `spindle_limit` | 422 | The job asks for more than the spindle of the machine gives (the machine's switch is on reject). |
 | `stale_authorization` | 409 | The hash a person authorised, or the one a start names, is not the hash of the job as it is now, so nothing starts. |
 | `stale_parent` | 409 | The revision does not follow the last one of the project: look at what changed first. |
