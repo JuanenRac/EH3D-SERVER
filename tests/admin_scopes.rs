@@ -9,7 +9,7 @@
 mod common;
 
 use axum::http::{Method, StatusCode};
-use common::{admin, call, scoped_token, server, server_with, PASSWORD};
+use common::{admin, call, scoped_token, server_with, PASSWORD};
 use serde_json::{json, Value};
 
 /// Every request of administration with a body that passes the checks of the shape, and the scope it needs.

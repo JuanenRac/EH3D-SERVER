@@ -11,7 +11,7 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use axum::http::{Method, StatusCode};
-use common::{add_user, admin, call, scoped_token, server, server_with, user, Server, PASSWORD};
+use common::{add_user, admin, call, scoped_token, server_with, user, Server, PASSWORD};
 use eh3d_server::auth::Auth;
 use serde_json::{json, Value};
 
