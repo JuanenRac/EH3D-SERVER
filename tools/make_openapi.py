@@ -64,6 +64,13 @@ def nullable(schema: dict) -> dict:
 
 NUMBER_PAIR = arr(N, minItems=2, maxItems=2)
 
+# who does an action on an account types the password of the login again (and the code of the second step)
+PROOF = {"account_password": {"type": "string", "writeOnly": True, "description": "The password of the login, typed again (a person)."},
+         "code": {"type": "string", "description": "The code of the second step or a recovery code, for a person who has it on."}}
+PROOF_ERRORS = ("account_password_required", "account_code_required", "wrong_password", "totp_invalid", "totp_used", "throttled", "forbidden")
+PROOF_DESC = ("A person types the password of the login again (`account_password`, and `code` with the second step on). A token of a program is refused "
+              "(`403 forbidden`) unless the switch `tokens_manage_accounts` is on.")
+
 SCHEMAS: dict[str, dict] = {
     "ErrorBody": obj({"error": s("A code of the catalog (docs/error-codes.json)."), "detail": s("Words for a person; may be empty.")}, ["error", "detail"],
                      description="Every refusal has this shape, with the status that fits the code."),
@@ -80,11 +87,12 @@ SCHEMAS: dict[str, dict] = {
     "LoginRequest": obj({"name": s(), "password": s(), "code": s("The code of the authenticator app or a recovery code, for a person with the second step on.")}, ["name", "password"]),
     "LoginResponse": obj({"token": s(), "name": s(), "role": ref("Role"), "expires_s": I}, ["token", "name", "role", "expires_s"]),
     "Session": obj({"name": s(), "role": ref("Role"), "is_token": B}, ["name", "role", "is_token"]),
-    "PasswordChange": obj({"old": s(), "new": s(minLength=8, maxLength=128)}, ["old", "new"]),
+    "PasswordChange": obj({"old": s(), "new": s(minLength=8, maxLength=128), "code": s("The code of the second step or a recovery code, for a person who has it on.")}, ["old", "new"]),
     "User": obj({"name": s(), "role": ref("Role"), "disabled": B, "totp": {"type": "boolean", "description": "True when the person signs in with a second step."}}, ["name", "role", "disabled"]),
-    "NewUser": obj({"name": s("Letters, digits, `.`, `_` and `-`, up to 32.", maxLength=32), "role": ref("Role"), "password": s(minLength=8, maxLength=128)},
+    "NewUser": obj({"name": s("Letters, digits, `.`, `_` and `-`, up to 32.", maxLength=32), "role": ref("Role"), "password": s(minLength=8, maxLength=128), **PROOF},
                    ["name", "role", "password"]),
-    "UserChange": obj({"role": ref("Role"), "password": s(minLength=8, maxLength=128), "disabled": B}),
+    "UserChange": obj({"role": ref("Role"), "password": s(minLength=8, maxLength=128), "disabled": B, **PROOF}),
+    "AccountProof": obj(dict(PROOF)),
     "Token": obj({
         "id": s(), "name": s(), "role": ref("Role"), "created": I, "last_used": nullable(I), "expires": nullable(I),
         "template": nullable(s()), "scopes": nullable(arr(S)),
@@ -93,6 +101,7 @@ SCHEMAS: dict[str, dict] = {
         "name": s(), "role": ref("Role"), "days": {"type": "integer", "minimum": 1, "maximum": 3650},
         "template": {"type": "string", "enum": ["phoenix", "cam", "client", "custom"]},
         "scopes": arr(S, description="Scopes that narrow the role, see the scopes table of docs/API.md."),
+        **PROOF,
     }, ["name", "role"]),
     "TokenSecret": obj({"id": s(), "token": s("Shown this once.")}, ["id", "token"]),
     "Connection": obj({
@@ -343,8 +352,8 @@ op("POST", "/login", "auth", "none", "Log in", body="LoginRequest", ok=(200, "Lo
    example={"name": "juan", "password": "a long password"})
 op("POST", "/logout", "auth", "any", "End the login")
 op("GET", "/session", "auth", "any", "Say who is logged in", ok=(200, "Session", "application/json"), example={"name": "juan", "role": "admin", "is_token": False})
-op("PUT", "/account", "auth", "person", "Change the own password", body="PasswordChange", errors=["bad_credentials", "weak_password", "forbidden", "throttled"],
-   desc="A token of a program has no password and is refused with `403 forbidden`. Wrong old passwords count like wrong passwords of a login.")
+op("PUT", "/account", "auth", "person", "Change the own password", body="PasswordChange", errors=["bad_credentials", "weak_password", "forbidden", "throttled", "account_code_required", "totp_invalid", "totp_used"],
+   desc="A token of a program has no password and is refused with `403 forbidden`. Wrong old passwords count like wrong passwords of a login. A person with the second step on sends `code` too.")
 op("POST", "/tickets", "auth", "any", "Make a ticket for the camera or the websocket", ok=(200, "Ticket", "application/json"), errors=["throttled"],
    desc="Good for one use within 30 seconds and made for the session that asked, so the address of the camera or of the websocket never carries the token.")
 op("GET", "/events", "system", "viewer", "Open the websocket of the events", security=SECURITY_OPEN, ok=(101, None, None), ok_desc="Switching protocols: a websocket.",
@@ -372,18 +381,19 @@ op("DELETE", "/system/restore", "maintenance", "admin", "Throw away the uploaded
 
 # -- admin
 op("GET", "/users", "admin", "admin", "List the users", scope="admin:users", ok=(200, arr(ref("User")), "application/json"))
-op("POST", "/users", "admin", "admin", "Create a user", scope="admin:users", body="NewUser", errors=["bad_name", "weak_password", "user_exists"], example={"name": "ana", "role": "operator", "password": "a long password"})
-op("PUT", "/users/{name}", "admin", "admin", "Change a user", scope="admin:users", body="UserChange", errors=["unknown_user", "weak_password", "last_admin"],
-   desc="The last administrator cannot be disabled or demoted.")
+op("POST", "/users", "admin", "admin", "Create a user", scope="admin:users", body="NewUser", errors=["bad_name", "weak_password", "user_exists", *PROOF_ERRORS], desc=PROOF_DESC,
+   example={"name": "ana", "role": "operator", "password": "a long password", "account_password": "the password of the login"})
+op("PUT", "/users/{name}", "admin", "admin", "Change a user", scope="admin:users", body="UserChange", errors=["unknown_user", "weak_password", "last_admin", *PROOF_ERRORS],
+   desc="The last administrator cannot be disabled or demoted. A change that sets a password, enables a disabled user or raises a role asks who does it to prove it again: " + PROOF_DESC + " Lowering a role or disabling asks nothing.")
 op("DELETE", "/users/{name}", "admin", "admin", "Delete a user", scope="admin:users", errors=["unknown_user", "last_admin"])
 op("GET", "/tokens", "admin", "admin", "List the tokens of programs", scope="admin:tokens", ok=(200, arr(ref("Token")), "application/json"))
 op("POST", "/tokens", "admin", "admin", "Make a token for a program", scope="admin:tokens", body="NewToken", ok=(200, "TokenSecret", "application/json"),
-   errors=["bad_name", "bad_days", "bad_template", "bad_scope", "forbidden_scope"],
-   desc="The token is shown this once. Without `days` the token lasts `token_default_days` of `server.cfg` (0: it does not expire). With scopes its power is the intersection of the role and the scopes.",
-   example={"name": "design-program", "role": "operator", "days": 90, "template": "phoenix"})
+   errors=["bad_name", "bad_days", "bad_template", "bad_scope", "forbidden_scope", *PROOF_ERRORS],
+   desc="The token is shown this once. Without `days` the token lasts `token_default_days` of `server.cfg` (0: it does not expire). With scopes its power is the intersection of the role and the scopes. " + PROOF_DESC,
+   example={"name": "design-program", "role": "operator", "days": 90, "template": "phoenix", "account_password": "the password of the login"})
 op("DELETE", "/tokens/{id}", "admin", "admin", "Revoke a token", scope="admin:tokens", errors=["unknown_token"])
-op("POST", "/tokens/{id}/rotate", "admin", "admin", "Give a token a new secret", scope="admin:tokens", ok=(200, "TokenSecret", "application/json"), errors=["unknown_token"],
-   desc="The new secret is shown this once and the old one stops working at once; the id, the scopes and the expiry stay. A token limited to some scopes may only rotate one limited to some of the same scopes.")
+op("POST", "/tokens/{id}/rotate", "admin", "admin", "Give a token a new secret", scope="admin:tokens", ok=(200, "TokenSecret", "application/json"), errors=["unknown_token", *PROOF_ERRORS], body="AccountProof", body_required=False,
+   desc=PROOF_DESC + " The new secret is shown this once and the old one stops working at once; the id, the scopes and the expiry stay. A token limited to some scopes may only rotate one limited to some of the same scopes.")
 op("GET", "/updates", "admin", "admin", "See the updates of the services", scope="admin:updates", ok=(200, "Updates", "application/json"),
    desc="Without `updates_dir` in `server.cfg` the answer is `{\"enabled\": false}`.")
 op("POST", "/updates/check", "admin", "admin", "Ask the helper to look for the latest releases", scope="admin:updates", errors=["updates_off", "update_refused"])
@@ -1287,8 +1297,8 @@ SCHEMAS.update({
     }, ["id", "name", "role", "app", "created", "expires", "current"]),
     "Station": obj({"id": s(), "name": s(), "app": s(), "created": I, "login_without_code": B, "key": s("Only in the answer that registers it: shown once, never kept."), "closed": s("Only in the answer of a change: how many logins were closed.", type="integer")}, ["id", "name", "app", "created", "login_without_code"]),
     "StationList": obj({"stations": arr(ref("Station"))}, ["stations"]),
-    "NewStation": obj({"name": s(), "app": s("One of `GET /auth/apps`."), "login_without_code": {"type": "boolean", "default": False, "description": "Let a person with the second step on log in at this station with the password alone. Only a person sets it."}}, ["name", "app"]),
-    "StationChange": obj({"login_without_code": B}, ["login_without_code"]),
+    "NewStation": obj({"name": s(), "app": s("One of `GET /auth/apps`."), "login_without_code": {"type": "boolean", "default": False, "description": "Let a person with the second step on log in at this station with the password alone. Only a person sets it."}, **PROOF}, ["name", "app"]),
+    "StationChange": obj({"login_without_code": B, **PROOF}, ["login_without_code"]),
     "AuthSessionList": obj({"sessions": arr(ref("AuthSession"))}, ["sessions"]),
     "Refreshed": obj({"expires_s": I}, ["expires_s"]),
     "LoggedOutAll": obj({"closed": I}, ["closed"]),
@@ -1361,11 +1371,11 @@ op("DELETE", "/auth/motion-unlock", "auth", "any", "Lock this login again and le
    desc="What the page does when the person leaves it. A move a hold allowed that may still be going is stopped.")
 op("GET", "/auth/stations", "auth", "admin", "List the registered stations", scope="admin:tokens", ok=(200, "StationList", "application/json"),
    desc="Never their keys.")
-op("POST", "/auth/stations", "auth", "admin", "Register a station", scope="admin:tokens", body="NewStation", ok=(201, "Station", "application/json"), errors=["bad_app", "bad_name", "station_limit"],
-   desc="A station is a computer or a panel of the workshop. The answer has its key, shown this once; a login made with it gets the application given here. With `auth_start_needs_station` on, only a login at a station sets a machine that moves going.",
+op("POST", "/auth/stations", "auth", "admin", "Register a station", scope="admin:tokens", body="NewStation", ok=(201, "Station", "application/json"), errors=["bad_app", "bad_name", "station_limit", "forbidden", *PROOF_ERRORS],
+   desc="With `login_without_code` the person types the password of the login again (`account_password`, and `code` with the second step on). A station is a computer or a panel of the workshop. The answer has its key, shown this once; a login made with it gets the application given here. With `auth_start_needs_station` on, only a login at a station sets a machine that moves going.",
    example={"name": "bench-1", "app": "studio"})
-op("PUT", "/auth/stations/{id}", "auth", "admin", "Let a station log in without the code, or not", scope="admin:tokens", body="StationChange", ok=(200, "Station", "application/json"), errors=["unknown_station"],
-   desc="Off for every station until an administrator switches it on; only a person switches it on. Switching it off closes the logins made at the station (`closed`).")
+op("PUT", "/auth/stations/{id}", "auth", "admin", "Let a station log in without the code, or not", scope="admin:tokens", body="StationChange", ok=(200, "Station", "application/json"), errors=["unknown_station", "forbidden", *PROOF_ERRORS],
+   desc="Off for every station until an administrator switches it on; only a person switches it on, typing the password of the login again (`account_password`, and `code` with the second step on). Switching it off closes the logins made at the station (`closed`).")
 op("DELETE", "/auth/stations/{id}", "auth", "admin", "Remove a station", scope="admin:tokens", ok=(200, "MachineOperation", "application/json"), errors=["unknown_station"],
    desc="Its key no longer logs in and the logins made with it are closed (`closed`).")
 # -- two-step sign-in (docs/AUTH.md)
@@ -1385,8 +1395,9 @@ op("POST", "/auth/totp/enable", "auth", "person", "Turn two-step sign-in on with
 op("POST", "/auth/totp/disable", "auth", "person", "Turn two-step sign-in off", body="TotpProof", errors=["wrong_password", "totp_invalid", "totp_used", "totp_not_enabled", "throttled", "forbidden", "storage"])
 op("POST", "/auth/totp/recovery-codes", "auth", "person", "Make new recovery codes", body="TotpProof", ok=(200, "TotpCodes", "application/json"),
    errors=["wrong_password", "totp_invalid", "totp_used", "totp_not_enabled", "throttled", "forbidden", "storage"])
-op("DELETE", "/users/{name}/totp", "admin", "admin", "Take two-step sign-in off another person", scope="admin:users", errors=["unknown_user", "totp_not_enabled", "forbidden", "storage"],
-   desc="A person who is an administrator only, and not their own account. Their logins are closed.")
+op("DELETE", "/users/{name}/totp", "admin", "admin", "Take two-step sign-in off another person", scope="admin:users", body="AccountProof", body_required=False,
+   errors=["unknown_user", "totp_not_enabled", "forbidden", "storage", "account_password_required", "account_code_required", "wrong_password", "totp_invalid", "totp_used", "throttled"],
+   desc="A person who is an administrator only, and not their own account, who types the password of the login again (`account_password`, and `code` with the second step on). Their logins are closed.")
 op("GET", "/auth/apps", "auth", "any", "The applications the server accepts", ok=(200, "AuthApps", "application/json"))
 op("GET", "/settings/contract", "admin", "admin", "The contract of the settings and their values", scope="admin:policy", ok=(200, "SettingsContract", "application/json"),
    desc="Every key of `server.cfg` with its type, range, default, group, label, short help and warning in eight languages, whether a change is read at once or when the server starts, "
@@ -1415,7 +1426,7 @@ SCHEMAS.update({
     "PolicyChange": obj({
         "key": s("One of `editable` in `GET /auth/policy`."), "value": {"description": "A boolean or a whole number, as the key takes."},
         "confirm_weak": {"type": "boolean", "default": False, "description": "Needed when the new value is looser than the recommended one."},
-        "account_password": s("The password of the login, typed again: needed to switch `backup_enabled` on.", writeOnly=True),
+        "account_password": s("The password of the login, typed again: needed to switch `backup_enabled` or `tokens_manage_accounts` on.", writeOnly=True),
         "code": s("With `account_password`, the code of the second step or a recovery code, for a person who has it on."),
     }, ["key", "value"], description="Changes one switch of security while the server runs. The change is kept in `policy.json` of the data folder and wins over `server.cfg` for that key."),
     "AuthKeys": obj({

@@ -184,7 +184,7 @@ pub async fn user(s: &Server, boss: &str, name: &str, role: &str) -> String {
         Method::POST,
         "/api/v1/users",
         Some(boss),
-        Some(json!({"name": name, "role": role, "password": PASSWORD})),
+        Some(json!({"name": name, "role": role, "password": PASSWORD, "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -207,7 +207,7 @@ pub async fn add_user(s: &Server, boss: &str, name: &str, role: &str) {
         Method::POST,
         "/api/v1/users",
         Some(boss),
-        Some(json!({"name": name, "role": role, "password": PASSWORD})),
+        Some(json!({"name": name, "role": role, "password": PASSWORD, "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -220,7 +220,7 @@ pub async fn scoped_token(s: &Server, boss: &str, role: &str, scopes: &[&str]) -
         Method::POST,
         "/api/v1/tokens",
         Some(boss),
-        Some(json!({"name": "program", "role": role, "scopes": scopes})),
+        Some(json!({"name": "program", "role": role, "scopes": scopes, "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");

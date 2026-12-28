@@ -6,6 +6,8 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- **Change of behaviour: making a user, setting a password, enabling a user, raising a role, making or rotating a token and taking two-step sign-in off another person ask again for the password of the login** (`account_password`) and, for a person with the second step on, for a code (`code`; `PUT /api/v1/account` takes `code` too). The same is asked to let a station log in without the code. Nobody is required to turn two-step sign-in on.
+- **Change of behaviour: a token of a program no longer makes users or tokens, rotates a token, sets passwords, enables users or raises roles** (`403 forbidden`), unless the new switch `tokens_manage_accounts` is on. It is off by default; only a person switches it on. Studio and the mobile apps have to follow (`docs/CLIENT_SYNC.md`). Tried only in the tests.
 - **Change of behaviour: a login at a registered station now asks for the code of the second step too.** Entering with the key of a station and a password alone is an option of each station (`login_without_code`, `PUT /api/v1/auth/stations/{id}`), off for every station, the registered ones included. Switching it off closes the logins of the station.
 - **Change of behaviour: switching the backup on, making one and restoring one ask again for the password of the login** (`account_password`) and, for a person with the second step on, for a code (`code`). New codes `account_password_required` and `account_code_required`.
 - **Change of behaviour: an `.eh3d` file of the project store that holds source code is downloaded whole by an administrator only** (`403 sources_admin_only`), in the download of a file, the export of a project and the files of the branch `code`.

@@ -174,7 +174,8 @@ async fn a_station_key_and_a_token_of_a_program_keep_working() {
     assert_eq!(status, StatusCode::CREATED, "{station}");
     let program = scoped_token(&s, &boss, "operator", &["machines:view"]).await;
     assert_eq!(station["login_without_code"], false);
-    let (secret, _) = enable(&s, &boss, "una-clave-larga").await;
+    let tokens = scoped_token(&s, &boss, "admin", &["admin:tokens"]).await;
+    let (secret, codes) = enable(&s, &boss, "una-clave-larga").await;
     let at_station = json!({"name": "juan", "password": "una-clave-larga", "app": "hmi", "station_key": station["key"]});
     // a station asks for the code like any other place until it is allowed not to
     let (status, body) = call(
@@ -203,7 +204,6 @@ async fn a_station_key_and_a_token_of_a_program_keep_working() {
     assert_eq!(body["station"], true);
     let path = format!("/api/v1/auth/stations/{}", station["id"].as_str().unwrap());
     // a token of a program never lets a station skip the code
-    let tokens = scoped_token(&s, &boss, "admin", &["admin:tokens"]).await;
     let (status, _) = call(
         &s,
         Method::PUT,
@@ -218,7 +218,7 @@ async fn a_station_key_and_a_token_of_a_program_keep_working() {
         Method::PUT,
         &path,
         Some(&boss),
-        Some(json!({"login_without_code": true})),
+        Some(json!({"login_without_code": true, "account_password": "una-clave-larga", "code": codes[0]})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{changed}");
@@ -344,7 +344,7 @@ async fn a_person_turns_it_off_with_both_and_an_administrator_resets_it_for_anot
         Method::DELETE,
         "/api/v1/users/ana/totp",
         Some(&boss),
-        None,
+        Some(json!({"account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -361,7 +361,7 @@ async fn a_person_turns_it_off_with_both_and_an_administrator_resets_it_for_anot
         Method::DELETE,
         "/api/v1/users/ana/totp",
         Some(&boss),
-        None,
+        Some(json!({"account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(body["error"], "totp_not_enabled");

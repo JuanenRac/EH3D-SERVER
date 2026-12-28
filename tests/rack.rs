@@ -388,7 +388,7 @@ async fn the_chained_job_asks_for_the_same_permissions_as_any_job() {
             Method::POST,
             "/api/v1/users",
             Some(&boss),
-            Some(json!({"name": name, "role": role, "password": "clave-larga-123"})),
+            Some(json!({"name": name, "role": role, "password": "clave-larga-123", "account_password": "una-clave-larga"})),
         )
         .await;
         assert_eq!(status, StatusCode::OK);

@@ -230,13 +230,18 @@ async fn an_optional_body_that_does_not_read_is_refused_not_ignored() {
 #[tokio::test]
 async fn a_token_limited_to_some_scopes_cannot_take_a_wider_one_by_rotating_it() {
     let s = server("edge-rotate");
+    // programs manage tokens here: what each one may reach is what is tried
+    s.state
+        .policy
+        .change("tokens_manage_accounts", &json!(true), true)
+        .unwrap();
     let token = admin(&s).await;
     let mut made = Vec::new();
     for body in [
-        json!({"name": "wide", "role": "admin"}),
-        json!({"name": "other", "role": "admin", "scopes": ["admin:tokens", "admin:users"]}),
-        json!({"name": "narrow", "role": "viewer", "scopes": ["admin:tokens"]}),
-        json!({"name": "keeper", "role": "admin", "scopes": ["admin:tokens"]}),
+        json!({"name": "wide", "role": "admin", "account_password": "una-clave-larga"}),
+        json!({"name": "other", "role": "admin", "scopes": ["admin:tokens", "admin:users"], "account_password": "una-clave-larga"}),
+        json!({"name": "narrow", "role": "viewer", "scopes": ["admin:tokens"], "account_password": "una-clave-larga"}),
+        json!({"name": "keeper", "role": "admin", "scopes": ["admin:tokens"], "account_password": "una-clave-larga"}),
     ] {
         let (status, answer) =
             call(&s, Method::POST, "/api/v1/tokens", Some(&token), Some(body)).await;

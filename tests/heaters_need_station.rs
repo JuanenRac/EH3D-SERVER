@@ -163,7 +163,7 @@ async fn a_program_heats_only_with_the_scope_by_name_and_switches_off_without_it
         Method::POST,
         "/api/v1/tokens",
         Some(&boss),
-        Some(json!({"name": "wide", "role": "operator"})),
+        Some(json!({"name": "wide", "role": "operator", "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{wide}");

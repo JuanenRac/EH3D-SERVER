@@ -77,6 +77,8 @@ pub struct Hot {
     pub password_deny_name: bool,
     /// Whether an administrator may make and restore encrypted backups of the data folder.
     pub backup_enabled: bool,
+    /// Whether a token of a program may make users and tokens, set passwords and raise roles.
+    pub tokens_manage_accounts: bool,
     /// Whether the heaters of a 3D printer left hot with no job are switched off, and after how many minutes. Read at each look.
     pub printer_idle_heat_off: bool,
     pub printer_idle_heat_off_min: u64,
@@ -127,6 +129,7 @@ pub const KEYS: &[&str] = &[
     "password_classes",
     "password_deny_name",
     "backup_enabled",
+    "tokens_manage_accounts",
     "printer_idle_heat_off",
     "printer_idle_heat_off_min",
     "job_schedule_enabled",
@@ -205,6 +208,7 @@ impl Hot {
             password_classes: c.password_classes,
             password_deny_name: c.password_deny_name,
             backup_enabled: c.backup_enabled,
+            tokens_manage_accounts: c.tokens_manage_accounts,
             printer_idle_heat_off: c.printer_idle_heat_off,
             printer_idle_heat_off_min: c.printer_idle_heat_off_min,
             job_schedule_enabled: c.job_schedule_enabled,
@@ -252,6 +256,7 @@ impl Hot {
             "password_classes" => json!(self.password_classes),
             "password_deny_name" => json!(self.password_deny_name),
             "backup_enabled" => json!(self.backup_enabled),
+            "tokens_manage_accounts" => json!(self.tokens_manage_accounts),
             "printer_idle_heat_off" => json!(self.printer_idle_heat_off),
             "printer_idle_heat_off_min" => json!(self.printer_idle_heat_off_min),
             "job_schedule_enabled" => json!(self.job_schedule_enabled),
@@ -300,6 +305,7 @@ impl Hot {
             "password_classes" => self.password_classes >= 2,
             "password_deny_name" => self.password_deny_name,
             "backup_enabled" => !self.backup_enabled,
+            "tokens_manage_accounts" => !self.tokens_manage_accounts,
             "printer_idle_heat_off" => self.printer_idle_heat_off,
             "printer_idle_heat_off_min" => self.printer_idle_heat_off_min <= 30,
             "job_schedule_enabled" => !self.job_schedule_enabled,
@@ -352,6 +358,7 @@ impl Hot {
             "password_classes" => self.password_classes = whole(value, key, 1, 4)? as usize,
             "password_deny_name" => self.password_deny_name = flag(value, key)?,
             "backup_enabled" => self.backup_enabled = flag(value, key)?,
+            "tokens_manage_accounts" => self.tokens_manage_accounts = flag(value, key)?,
             "printer_idle_heat_off" => self.printer_idle_heat_off = flag(value, key)?,
             "printer_idle_heat_off_min" => {
                 self.printer_idle_heat_off_min = whole(value, key, 1, 1_440)?

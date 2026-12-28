@@ -136,7 +136,7 @@ async fn prepare(server: &Running) -> String {
             .call(
                 "POST",
                 "/api/v1/tokens",
-                Some(&json!({"name": "drillpro-pc", "role": "operator"})),
+                Some(&json!({"name": "drillpro-pc", "role": "operator", "account_password": "una-clave-larga"})),
             )
             .unwrap();
         made["token"].as_str().unwrap().to_string()

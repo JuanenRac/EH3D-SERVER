@@ -481,7 +481,7 @@ async fn the_policy_changes_what_can_change_and_refuses_the_rest() {
         Method::POST,
         "/api/v1/users",
         Some(&boss),
-        Some(json!({"name": "bob", "role": "viewer", "password": "short-pass1"})),
+        Some(json!({"name": "bob", "role": "viewer", "password": "short-pass1", "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(
@@ -633,7 +633,9 @@ async fn the_keys_are_listed_by_identifier_and_the_certificate_by_fingerprint() 
         Method::POST,
         "/api/v1/tokens",
         Some(&boss),
-        Some(json!({"name": "pcb tool", "role": "operator"})),
+        Some(
+            json!({"name": "pcb tool", "role": "operator", "account_password": "una-clave-larga"}),
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{made}");

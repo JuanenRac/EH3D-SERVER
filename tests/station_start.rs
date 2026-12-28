@@ -211,7 +211,7 @@ async fn a_program_token_starts_a_machine_only_with_the_scope_in_its_own_list() 
         Method::POST,
         "/api/v1/tokens",
         Some(&boss),
-        Some(json!({"name": "runner", "role": "operator"})),
+        Some(json!({"name": "runner", "role": "operator", "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{wide}");
@@ -233,7 +233,7 @@ async fn a_token_made_without_days_expires_after_the_default_ninety() {
         Method::POST,
         "/api/v1/tokens",
         Some(&boss),
-        Some(json!({"name": "runner", "role": "viewer"})),
+        Some(json!({"name": "runner", "role": "viewer", "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{made}");

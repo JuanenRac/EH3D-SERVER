@@ -136,7 +136,7 @@ async fn token_with(
     role: &str,
     extra: Value,
 ) -> (String, String) {
-    let mut body = json!({"name": name, "role": role});
+    let mut body = json!({"name": name, "role": role, "account_password": "una-clave-larga"});
     for (k, v) in extra.as_object().cloned().unwrap_or_default() {
         body[k] = v;
     }
@@ -958,7 +958,7 @@ async fn a_token_of_a_design_program_can_never_hold_a_scope_of_the_machines() {
             "jobs:confirm",
             "jobs:cancel",
         ] {
-            let (st, b) = call(&s, Method::POST, "/api/v1/tokens", Some(&a), Some(json!({"name": "p", "role": "operator", "template": template, "scopes": ["tasks:run", scope]}))).await;
+            let (st, b) = call(&s, Method::POST, "/api/v1/tokens", Some(&a), Some(json!({"name": "p", "role": "operator", "template": template, "scopes": ["tasks:run", scope], "account_password": "una-clave-larga"}))).await;
             assert_eq!(
                 (st, code(&b)),
                 (StatusCode::FORBIDDEN, Some("forbidden_scope")),
@@ -968,10 +968,10 @@ async fn a_token_of_a_design_program_can_never_hold_a_scope_of_the_machines() {
     }
     // the same scopes are fine for a person's client or a custom token
     for template in ["client", "custom"] {
-        let (st, _) = call(&s, Method::POST, "/api/v1/tokens", Some(&a), Some(json!({"name": "p", "role": "operator", "template": template, "scopes": ["jobs:start", "jobs:confirm"]}))).await;
+        let (st, _) = call(&s, Method::POST, "/api/v1/tokens", Some(&a), Some(json!({"name": "p", "role": "operator", "template": template, "scopes": ["jobs:start", "jobs:confirm"], "account_password": "una-clave-larga"}))).await;
         assert_eq!(st, StatusCode::OK, "{template}");
     }
-    let (st, b) = call(&s, Method::POST, "/api/v1/tokens", Some(&a), Some(json!({"name": "p", "role": "operator", "template": "phoenix", "scopes": ["tasks:run", "nonsense"]}))).await;
+    let (st, b) = call(&s, Method::POST, "/api/v1/tokens", Some(&a), Some(json!({"name": "p", "role": "operator", "template": "phoenix", "scopes": ["tasks:run", "nonsense"], "account_password": "una-clave-larga"}))).await;
     assert_eq!(
         (st, code(&b)),
         (StatusCode::UNPROCESSABLE_ENTITY, Some("bad_scope"))
@@ -981,7 +981,7 @@ async fn a_token_of_a_design_program_can_never_hold_a_scope_of_the_machines() {
         Method::POST,
         "/api/v1/tokens",
         Some(&a),
-        Some(json!({"name": "p", "role": "operator", "template": "robot"})),
+        Some(json!({"name": "p", "role": "operator", "template": "robot", "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(
@@ -1137,7 +1137,7 @@ async fn a_token_that_is_revoked_rotated_or_expired_stops_working() {
         Method::POST,
         &format!("/api/v1/tokens/{id}/rotate"),
         Some(&a),
-        None,
+        Some(json!({"account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(st, StatusCode::OK, "{rotated}");
@@ -1167,7 +1167,7 @@ async fn a_token_that_is_revoked_rotated_or_expired_stops_working() {
         Method::POST,
         "/api/v1/tokens/nope/rotate",
         Some(&a),
-        None,
+        Some(json!({"account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(

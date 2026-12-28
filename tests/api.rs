@@ -277,7 +277,7 @@ async fn roles_decide_who_may_do_what() {
             Method::POST,
             "/api/v1/users",
             Some(&boss),
-            Some(json!({"name": name, "role": role, "password": "clave-larga-123"})),
+            Some(json!({"name": name, "role": role, "password": "clave-larga-123", "account_password": "una-clave-larga"})),
         )
         .await;
         assert_eq!(status, StatusCode::OK);
@@ -370,7 +370,7 @@ async fn roles_decide_who_may_do_what() {
         Method::POST,
         "/api/v1/tokens",
         Some(&boss),
-        Some(json!({"name": "drillpro-pc", "role": "operator"})),
+        Some(json!({"name": "drillpro-pc", "role": "operator", "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -1293,7 +1293,7 @@ async fn an_administrator_puts_back_the_version_an_update_left_behind_and_emptie
             Method::POST,
             "/api/v1/users",
             Some(&token),
-            Some(json!({"name": "ana", "password": "otra-clave-larga", "role": "viewer"})),
+            Some(json!({"name": "ana", "password": "otra-clave-larga", "role": "viewer", "account_password": "una-clave-larga"})),
         )
         .await;
         assert_eq!(status, StatusCode::OK);
@@ -1523,7 +1523,7 @@ async fn the_node_of_the_drill_head_is_reached_through_the_server_with_the_machi
         Method::POST,
         "/api/v1/users",
         Some(&token),
-        Some(json!({"name": "luis", "role": "viewer", "password": "otra-clave-larga"})),
+        Some(json!({"name": "luis", "role": "viewer", "password": "otra-clave-larga", "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -1899,7 +1899,7 @@ async fn the_work_is_checked_through_the_camera_of_the_head_and_the_ring_says_ho
         Method::POST,
         "/api/v1/users",
         Some(&token),
-        Some(json!({"name": "ana", "role": "viewer", "password": "otra-clave-larga"})),
+        Some(json!({"name": "ana", "role": "viewer", "password": "otra-clave-larga", "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -2083,7 +2083,7 @@ async fn only_an_administrator_changes_the_spindle_and_nonsense_is_refused() {
         Method::POST,
         "/api/v1/users",
         Some(&boss),
-        Some(json!({"name": "op", "role": "operator", "password": "clave-larga-123"})),
+        Some(json!({"name": "op", "role": "operator", "password": "clave-larga-123", "account_password": "una-clave-larga"})),
     )
     .await;
     assert!(made.get("error").is_none(), "{made}");
@@ -2638,7 +2638,7 @@ async fn user_with_role(s: &Server, boss: &str, name: &str, role: &str) -> Strin
         s,
         boss,
         "/api/v1/users",
-        Some(json!({"name": name, "role": role, "password": "clave-larga-123"})),
+        Some(json!({"name": name, "role": role, "password": "clave-larga-123", "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -3331,7 +3331,7 @@ async fn a_viewer_never_sees_the_secrets_of_the_tuning_text_and_a_busy_machine_i
         Method::POST,
         "/api/v1/users",
         Some(&token),
-        Some(json!({"name": "viewer1", "role": "viewer", "password": "otra-clave-larga"})),
+        Some(json!({"name": "viewer1", "role": "viewer", "password": "otra-clave-larga", "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -3824,7 +3824,7 @@ async fn a_program_token_can_expire_and_the_list_says_when_it_was_last_used() {
         Method::POST,
         "/api/v1/tokens",
         Some(&token),
-        Some(json!({"name": "laptop", "role": "operator", "days": 0})),
+        Some(json!({"name": "laptop", "role": "operator", "days": 0, "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(
@@ -3836,7 +3836,7 @@ async fn a_program_token_can_expire_and_the_list_says_when_it_was_last_used() {
         Method::POST,
         "/api/v1/tokens",
         Some(&token),
-        Some(json!({"name": "laptop", "role": "operator", "days": 30})),
+        Some(json!({"name": "laptop", "role": "operator", "days": 30, "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{made}");
@@ -3846,7 +3846,7 @@ async fn a_program_token_can_expire_and_the_list_says_when_it_was_last_used() {
         Method::POST,
         "/api/v1/tokens",
         Some(&token),
-        Some(json!({"name": "fixed", "role": "viewer"})),
+        Some(json!({"name": "fixed", "role": "viewer", "account_password": "una-clave-larga"})),
     )
     .await;
     assert!(forever["id"].is_string());
@@ -3889,7 +3889,7 @@ async fn the_default_life_of_a_token_is_a_setting() {
         Method::POST,
         "/api/v1/tokens",
         Some(&token),
-        Some(json!({"name": "a", "role": "viewer"})),
+        Some(json!({"name": "a", "role": "viewer", "account_password": "una-clave-larga"})),
     )
     .await;
     call(
@@ -3897,7 +3897,7 @@ async fn the_default_life_of_a_token_is_a_setting() {
         Method::POST,
         "/api/v1/tokens",
         Some(&token),
-        Some(json!({"name": "b", "role": "viewer", "days": 2})),
+        Some(json!({"name": "b", "role": "viewer", "days": 2, "account_password": "una-clave-larga"})),
     )
     .await;
     let (_, list) = call(&s, Method::GET, "/api/v1/tokens", Some(&token), None).await;

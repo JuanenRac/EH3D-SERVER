@@ -1736,6 +1736,20 @@ impl Auth {
         Ok(())
     }
 
+    /// Whether a change of a user opens or widens a way into an account (a password, enabling one that is disabled, a higher role): the person who asks for it
+    /// proves again who they are. A user that does not exist is left to the change itself.
+    pub fn change_opens(
+        &self,
+        name: &str,
+        role: Option<Role>,
+        password: bool,
+        disabled: Option<bool>,
+    ) -> bool {
+        self.users.iter().find(|u| u.name == name).is_some_and(|u| {
+            password || (u.disabled && disabled == Some(false)) || role.is_some_and(|r| r > u.role)
+        })
+    }
+
     /// The same for deleting a user: a caller limited to scopes never deletes an administrator.
     pub fn check_user_delete(&self, actor: &Identity, name: &str) -> Result<(), AuthError> {
         let admin = self
@@ -1863,6 +1877,29 @@ impl Auth {
         }
         self.failures.remove(name);
         self.update_user(name, None, Some(new), None)
+    }
+
+    /// The change of the own password of a person who may have the second step on: then a code is asked too. A new password that is refused does not use the code up.
+    /// True when a recovery code was used.
+    pub fn change_password_with_code(
+        &mut self,
+        name: &str,
+        old: &str,
+        new: &str,
+        code: Option<&str>,
+        now: u64,
+        ip: Option<std::net::IpAddr>,
+    ) -> Result<bool, AuthError> {
+        if !self.totp_status(name).0 {
+            return self.change_password(name, old, new).map(|()| false);
+        }
+        self.verify_password(name, old, now, ip)?;
+        if !self.policy.allows(name, new) {
+            return Err(AuthError::WeakPassword);
+        }
+        let recovery = self.confirm_person(name, old, code, now, ip)?;
+        self.update_user(name, None, Some(new), None)?;
+        Ok(recovery)
     }
 
     // ---- the tokens of programs
