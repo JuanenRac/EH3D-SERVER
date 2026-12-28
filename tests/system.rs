@@ -20,6 +20,8 @@ const BACKUP: &str = "/api/v1/system/backup";
 const RESTORE: &str = "/api/v1/system/restore";
 const UPLOAD: &str = "/api/v1/system/restore/upload";
 const SECRET: &str = "the backup password 42";
+/// The password of the administrator that `common::admin` makes.
+const ADMIN_PASSWORD: &str = "una-clave-larga";
 
 fn with_backup(name: &str) -> Server {
     server_with(name, |c| c.backup_enabled = true)
@@ -33,7 +35,7 @@ async fn make(s: &Server, token: &str, password: &str) -> (StatusCode, Vec<u8>) 
         Some(token),
         &[],
         Some(
-            json!({"password": password, "confirm": "backup"})
+            json!({"password": password, "confirm": "backup", "account_password": ADMIN_PASSWORD})
                 .to_string()
                 .into_bytes(),
         ),
@@ -63,7 +65,9 @@ async fn restore(s: &Server, token: &str, password: &str) -> (StatusCode, Value)
         Method::POST,
         RESTORE,
         Some(token),
-        Some(json!({"password": password, "confirm": "restore"})),
+        Some(
+            json!({"password": password, "confirm": "restore", "account_password": ADMIN_PASSWORD}),
+        ),
     )
     .await
 }
@@ -286,4 +290,34 @@ async fn an_upload_over_the_limit_is_refused_and_a_restore_can_be_thrown_away() 
     let (status, _) = call(&s, Method::DELETE, RESTORE, Some(&boss), None).await;
     assert_eq!(status, StatusCode::OK);
     assert!(!s.dir.join("restore-upload.bin").exists());
+}
+
+#[tokio::test]
+async fn a_backup_and_a_restore_ask_for_the_password_of_the_login_again() {
+    let s = with_backup("system-again");
+    let boss = admin(&s).await;
+    for (path, confirm) in [(BACKUP, "backup"), (RESTORE, "restore")] {
+        for (given, code) in [
+            (None, "account_password_required"),
+            (Some("not the password"), "wrong_password"),
+            // the password of the backup is not the password of the login
+            (Some(SECRET), "wrong_password"),
+        ] {
+            let mut ask = json!({"password": SECRET, "confirm": confirm});
+            if let Some(p) = given {
+                ask["account_password"] = json!(p);
+            }
+            let (status, body) = call(&s, Method::POST, path, Some(&boss), Some(ask)).await;
+            assert_eq!(
+                (status, body["error"].as_str()),
+                (StatusCode::FORBIDDEN, Some(code)),
+                "{path}"
+            );
+        }
+    }
+    // the login stays, and the right password gives the backup
+    assert_eq!(make(&s, &boss, SECRET).await.0, StatusCode::OK);
+    let audit = std::fs::read_to_string(s.dir.join("audit.jsonl")).unwrap();
+    assert!(audit.contains("identity_refused"));
+    assert!(!audit.contains("not the password"));
 }

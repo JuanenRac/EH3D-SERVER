@@ -199,8 +199,8 @@ SCHEMAS: dict[str, dict] = {
         "history": arr({"type": "object"}), "components": arr(obj({"id": s(), "name": s(), "installed": s(), "can_undo": B, "newer": B}, extra=True)),
     }, ["enabled"], extra=True),
     "UpdateComponents": obj({"components": arr(S)}, ["components"]),
-    "BackupRequest": obj({"password": s("The password of the backup: 12 characters or more. It is written nowhere.", writeOnly=True), "confirm": s("The word `backup`.")}, ["password", "confirm"]),
-    "RestoreRequest": obj({"password": s("The password the backup was made with.", writeOnly=True), "confirm": s("The word `restore`.")}, ["password", "confirm"]),
+    "BackupRequest": obj({"password": s("The password of the backup: 12 characters or more. It is written nowhere.", writeOnly=True), "confirm": s("The word `backup`."), "account_password": s("The password of the login, typed again.", writeOnly=True), "code": s("The code of the second step or a recovery code, for a person who has it on.")}, ["password", "confirm", "account_password"]),
+    "RestoreRequest": obj({"password": s("The password the backup was made with.", writeOnly=True), "confirm": s("The word `restore`."), "account_password": s("The password of the login, typed again.", writeOnly=True), "code": s("The code of the second step or a recovery code, for a person who has it on.")}, ["password", "confirm", "account_password"]),
     "SystemHealth": obj({}, extra=True, description="`cpu` (`cores`, `usage_pct`, `load_1m`), `memory` (`total_mb`, `available_mb`, `used_pct`), `disk` of the data folder (`total_mb`, `free_mb`, `used_pct`), `temperature_c`, `process` (`memory_mb`), `os`, `arch`, `uptime_s`, `at`, `warnings` (`disk_high`, `temperature_high`, `memory_high`) and `thresholds`. A figure the system does not offer is null."),
     "SupportBundle": obj({}, extra=True, description="`server`, `health`, `recovered_locks`, `settings` (only numbers and switches), `counts` and `recent_events` (moment, event, and of a refusal the method and the status). No name, address, path, password, token or key."),
     "RestoreState": obj({"enabled": B, "max_mb": I, "uploaded_bytes": {"type": ["integer", "null"]}, "pending": {"type": ["object", "null"]}}, ["enabled", "max_mb", "uploaded_bytes", "pending"]),
@@ -360,14 +360,14 @@ op("GET", "/system/support-bundle", "maintenance", "admin", "Download the suppor
    desc="A JSON file to find a fault with. It is built from a list of what may go in: it carries no name, address, path, password, token or key.")
 op("POST", "/system/backup", "maintenance", "admin", "Make an encrypted backup of the data folder", scope="admin:policy", body="BackupRequest",
    ok=(200, {"type": "string", "format": "binary"}, "application/octet-stream"), ok_desc="The backup, sealed with the password (Argon2id and XChaCha20-Poly1305).",
-   errors=["backup_off", "forbidden", "confirm_required", "bad_backup_password", "machines_busy", "backup_busy", "storage"],
-   desc="A person only (never a token of a program), with the switch `backup_enabled` on (`PUT /auth/policy`) and no job running. The password is kept nowhere: without it the file cannot be opened.")
+   errors=["backup_off", "forbidden", "confirm_required", "bad_backup_password", "machines_busy", "backup_busy", "storage", "account_password_required", "account_code_required", "wrong_password", "totp_invalid", "totp_used", "throttled"],
+   desc="A person only (never a token of a program), with the switch `backup_enabled` on (`PUT /auth/policy`) and no job running, who types the password of the login again (and a code, with the second step on). The password is kept nowhere: without it the file cannot be opened.")
 op("GET", "/system/restore", "maintenance", "admin", "See the restore that waits", scope="admin:policy", ok=(200, "RestoreState", "application/json"))
 op("PUT", "/system/restore/upload", "maintenance", "admin", "Upload a backup to restore", scope="admin:policy", body={"type": "string", "format": "binary"}, body_media="application/octet-stream",
    ok=(200, "BackupUploaded", "application/json"), errors=["backup_off", "forbidden", "backup_busy", "too_big", "bad_request", "storage"])
 op("POST", "/system/restore", "maintenance", "admin", "Verify the uploaded backup and put it in place at the next start", scope="admin:policy", body="RestoreRequest",
-   ok=(200, "RestoreStaged", "application/json"), errors=["backup_off", "forbidden", "confirm_required", "bad_backup", "no_backup_upload", "machines_busy", "backup_busy", "storage"],
-   desc="The whole file is opened and verified first; a wrong password or a damaged file changes nothing. The server has to be restarted: it then moves what it replaces to `restore-previous-<time>` in the data folder. What is changed between this call and the restart is in that folder, not in the restored data.")
+   ok=(200, "RestoreStaged", "application/json"), errors=["backup_off", "forbidden", "confirm_required", "bad_backup", "no_backup_upload", "machines_busy", "backup_busy", "storage", "account_password_required", "account_code_required", "wrong_password", "totp_invalid", "totp_used", "throttled"],
+   desc="The person types the password of the login again (and a code, with the second step on). The whole file is opened and verified first; a wrong password or a damaged file changes nothing. The server has to be restarted: it then moves what it replaces to `restore-previous-<time>` in the data folder. What is changed between this call and the restart is in that folder, not in the restored data.")
 op("DELETE", "/system/restore", "maintenance", "admin", "Throw away the uploaded backup and the restore that waits", scope="admin:policy", errors=["backup_off", "forbidden", "backup_busy", "storage"])
 
 # -- admin
@@ -800,7 +800,7 @@ op("POST", STORE + "/{id}/purge", "store", "admin", "Remove a hidden project for
 op("GET", STORE + "/{id}/files", "store", "viewer", "List the files of a project", scope="projects:read", ok=(200, "StoreFiles", "application/json"), errors=STORE_ERR,
    desc="The current version of each file, by name. With the `ETag` of the project in the header.")
 op("GET", STORE + "/{id}/files/content", "store", "viewer", "Read a file", scope="projects:read", ok=(200, BINARY, "application/octet-stream"),
-   errors=STORE_ERR + ["unknown_file", "unknown_version", "blob_damaged"],
+   errors=STORE_ERR + ["unknown_file", "unknown_version", "blob_damaged", "sources_admin_only"],
    query=[FILE_Q, q("version", {"type": "integer", "minimum": 1}, "An older version (the current one without it).")],
    desc="The bytes are read and checked against their SHA-256 every time (`500 blob_damaged` if they changed on the disk). The header `ETag` is the SHA-256 of the version and `X-Eh3d-Version` its number.")
 op("PUT", STORE + "/{id}/files/content", "store", "operator", "Write a file as a new version", scope="projects:write", body=BINARY, body_media="application/octet-stream",
@@ -825,7 +825,7 @@ op("POST", STORE + "/{id}/import", "store", "operator", "Import an .eh3dproj con
    desc="The container is opened with the bounds of the container library of EH3D-COMMON (names, sizes, integrity record) as 1.0 or 1.1, and every entry becomes a new version of the file of that name; "
         "the entries that did not change make none. Everything or nothing.")
 op("GET", STORE + "/{id}/export", "store", "viewer", "Export a project as an .eh3dproj container", scope="projects:read", ok=(200, BINARY, "application/zip"),
-   errors=STORE_ERR + ["bad_container", "blob_damaged"], query=[q("spec", {"type": "string", "enum": ["1.0", "1.1"]}, "The version of the container (1.0 first, then 1.1, without it).")],
+   errors=STORE_ERR + ["bad_container", "blob_damaged", "sources_admin_only"], query=[q("spec", {"type": "string", "enum": ["1.0", "1.1"]}, "The version of the container (1.0 first, then 1.1, without it).")],
    desc="The current files, each checked against its hash, in a container with its integrity record. The project has to hold the `project.json` of the format.")
 
 # -- fabrication (docs/FABRICATION.md)
@@ -890,11 +890,11 @@ op("PUT", FAB + "/branches/{branch}", "store", "operator", "Write a branch of ma
    errors=FAB_ERR + FAB_WRITE + ["unknown_fabrication_branch", "production_by_import", "bad_filename", "too_big"], query=[FAB_Q],
    desc="`If-Match` names the version of the file read. `production` is written by importing results only. Private keys are refused.")
 op("GET", FAB + "/branches/{branch}/content", "store", "viewer", "Download one file of a branch", scope="projects:read", ok=(200, BINARY, "application/octet-stream"),
-   errors=FAB_ERR + ["unknown_fabrication_branch"], query=[FAB_Q, q("name", S, "The name of the file inside the branch.", True)])
+   errors=FAB_ERR + ["unknown_fabrication_branch", "sources_admin_only"], query=[FAB_Q, q("name", S, "The name of the file inside the branch.", True)])
 op("POST", FAB + "/export/plan", "store", "viewer", "See what a package for a factory would hold", scope="projects:read", body="FabricationExport", ok=(200, "FabricationPlan", "application/json"),
    errors=FAB_ERR + ["forbidden"], query=[FAB_Q], desc="Writes nothing. The developer profile and the marked sources are for an administrator.", example={"profile": "ems"})
 op("POST", FAB + "/export/prepare", "store", "operator", "Make a package and give the bytes to sign", scope="projects:write", body="FabricationPrepare", ok=(200, "FabricationPrepared", "application/json"),
-   errors=FAB_ERR + ["forbidden"], query=[FAB_Q], desc="The private key is never sent. The package waits for its signature for ten minutes; at most four wait at once.")
+   errors=FAB_ERR + ["forbidden", "https_required_for_passwords"], query=[FAB_Q], desc="The passwords of `encrypt` are taken only through HTTPS or from the computer of the server. The private key is never sent. The package waits for its signature for ten minutes; at most four wait at once.")
 op("POST", FAB + "/export/sign", "store", "operator", "Sign a prepared package and download it", scope="projects:write", body="FabricationSign", ok=(200, BINARY, "application/zip"),
    errors=STORE_ERR + ["fabrication_off", "unknown_fabrication_export", "bad_fabrication_signature", "fabrication_refused", "storage", "queue_full"],
    desc="Only for who prepared it. A wrong signature keeps the package waiting.")
@@ -1272,7 +1272,7 @@ op("GET", "/work/machines/{id}/compat/octoprint", "work", "viewer", "The state o
 SCHEMAS.update({
     "AppLoginRequest": obj({"name": s(), "password": s(), "app": s("The application the login is for: one of `GET /auth/apps` (`studio`, `android`, `ios`, `watch`, `hmi`, `pcb`, `cam`...)."),
                             "station_key": s("The key of a registered station: the login is made at it, with the application it was registered as."),
-                            "code": s("The code of the authenticator app or a recovery code, for a person with the second step on (not asked at a station).")},
+                            "code": s("The code of the authenticator app or a recovery code, for a person with the second step on (not asked at a station with `login_without_code`).")},
                            ["name", "password", "app"]),
     "AppLoginResponse": obj({"token": s(), "name": s(), "role": ref("Role"), "app": s(), "session_id": s("Shown in the list of sessions; the token never is."), "expires_s": I,
                              "station": {"type": "boolean", "description": "True when the login was made at a registered station."},
@@ -1285,9 +1285,10 @@ SCHEMAS.update({
     "AuthSession": obj({
         "id": s(), "name": s(), "role": ref("Role"), "app": s("Empty for a login made with `POST /login`."), "created": I, "last_seen": I, "expires": I, "ip": s(), "current": B, "station": nullable(S),
     }, ["id", "name", "role", "app", "created", "expires", "current"]),
-    "Station": obj({"id": s(), "name": s(), "app": s(), "created": I, "key": s("Only in the answer that registers it: shown once, never kept.")}, ["id", "name", "app", "created"]),
+    "Station": obj({"id": s(), "name": s(), "app": s(), "created": I, "login_without_code": B, "key": s("Only in the answer that registers it: shown once, never kept."), "closed": s("Only in the answer of a change: how many logins were closed.", type="integer")}, ["id", "name", "app", "created", "login_without_code"]),
     "StationList": obj({"stations": arr(ref("Station"))}, ["stations"]),
-    "NewStation": obj({"name": s(), "app": s("One of `GET /auth/apps`.")}, ["name", "app"]),
+    "NewStation": obj({"name": s(), "app": s("One of `GET /auth/apps`."), "login_without_code": {"type": "boolean", "default": False, "description": "Let a person with the second step on log in at this station with the password alone. Only a person sets it."}}, ["name", "app"]),
+    "StationChange": obj({"login_without_code": B}, ["login_without_code"]),
     "AuthSessionList": obj({"sessions": arr(ref("AuthSession"))}, ["sessions"]),
     "Refreshed": obj({"expires_s": I}, ["expires_s"]),
     "LoggedOutAll": obj({"closed": I}, ["closed"]),
@@ -1363,6 +1364,8 @@ op("GET", "/auth/stations", "auth", "admin", "List the registered stations", sco
 op("POST", "/auth/stations", "auth", "admin", "Register a station", scope="admin:tokens", body="NewStation", ok=(201, "Station", "application/json"), errors=["bad_app", "bad_name", "station_limit"],
    desc="A station is a computer or a panel of the workshop. The answer has its key, shown this once; a login made with it gets the application given here. With `auth_start_needs_station` on, only a login at a station sets a machine that moves going.",
    example={"name": "bench-1", "app": "studio"})
+op("PUT", "/auth/stations/{id}", "auth", "admin", "Let a station log in without the code, or not", scope="admin:tokens", body="StationChange", ok=(200, "Station", "application/json"), errors=["unknown_station"],
+   desc="Off for every station until an administrator switches it on; only a person switches it on. Switching it off closes the logins made at the station (`closed`).")
 op("DELETE", "/auth/stations/{id}", "auth", "admin", "Remove a station", scope="admin:tokens", ok=(200, "MachineOperation", "application/json"), errors=["unknown_station"],
    desc="Its key no longer logs in and the logins made with it are closed (`closed`).")
 # -- two-step sign-in (docs/AUTH.md)
@@ -1412,6 +1415,8 @@ SCHEMAS.update({
     "PolicyChange": obj({
         "key": s("One of `editable` in `GET /auth/policy`."), "value": {"description": "A boolean or a whole number, as the key takes."},
         "confirm_weak": {"type": "boolean", "default": False, "description": "Needed when the new value is looser than the recommended one."},
+        "account_password": s("The password of the login, typed again: needed to switch `backup_enabled` on.", writeOnly=True),
+        "code": s("With `account_password`, the code of the second step or a recovery code, for a person who has it on."),
     }, ["key", "value"], description="Changes one switch of security while the server runs. The change is kept in `policy.json` of the data folder and wins over `server.cfg` for that key."),
     "AuthKeys": obj({
         "tokens": arr(obj({
@@ -1446,7 +1451,7 @@ op("PUT", "/settings/values", "admin", "admin", "Write a setting of server.cfg",
         "changed with its comments kept, the new file is read as at the start before it replaces the old one all at once, and the change is in the audit. The server takes it when it starts again. "
         "The switch `settings_write` of `server.cfg` (on by default) turns the route off.")
 op("PUT", "/auth/policy", "auth", "admin", "Change a switch of security while the server runs", scope="admin:policy", body="PolicyChange", ok=(200, "AuthPolicy", "application/json"),
-   errors=["bad_policy", "weak_confirm_required", "storage"],
+   errors=["bad_policy", "weak_confirm_required", "storage", "account_password_required", "account_code_required", "wrong_password", "totp_invalid", "totp_used", "throttled"],
    desc="One switch at a time, answering the new policy and, in `changed`, whether the change is in force (`now`) or read when the server starts (`restart`). Only the keys in `editable` can change "
         "(`GET /settings/contract` says which key is written here and which one only in `server.cfg`; a key of the file is refused with `bad_policy` and its name). A value looser than recommended "
         "(`safe: false`) changes nothing unless the body says `confirm_weak: true`. Every change is in the audit with the old and the new value, never a secret.",

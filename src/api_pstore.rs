@@ -327,6 +327,15 @@ async fn read_file(
     let checked = version.clone();
     // the bytes are read and checked against their hash every time
     let bytes = blocking(move || read_verified(&path, &checked)).await?;
+    if !crate::sources::may_download(&who) && crate::sources::holds_sources(&name, &bytes) {
+        crate::api::note(
+            &s,
+            "sources_refused",
+            &who,
+            &[("app", &app), ("project", &id), ("file", &name)],
+        );
+        return Err(crate::sources::refusal());
+    }
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "application/octet-stream")
@@ -587,14 +596,32 @@ async fn export_container(
         (name, book.snapshot(&app, &id, &who)?, book.scratch())
     };
     let spec = q.spec;
+    let every = crate::sources::may_download(&who);
     let bytes = blocking(move || {
         let mut entries = Vec::new();
         for (file, version, path) in files {
             entries.push((file, read_verified(&path, &version)?));
         }
-        write_container(&entries, spec.as_deref(), &scratch)
+        // a project with a file of sources is whole only for an administrator
+        if !every
+            && entries
+                .iter()
+                .any(|(file, bytes)| crate::sources::holds_sources(file, bytes))
+        {
+            return Ok(None);
+        }
+        write_container(&entries, spec.as_deref(), &scratch).map(Some)
     })
     .await?;
+    let Some(bytes) = bytes else {
+        crate::api::note(
+            &s,
+            "sources_refused",
+            &who,
+            &[("app", &app), ("project", &id)],
+        );
+        return Err(crate::sources::refusal());
+    };
     crate::api::note(
         &s,
         "pstore_export",

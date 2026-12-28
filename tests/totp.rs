@@ -173,8 +173,56 @@ async fn a_station_key_and_a_token_of_a_program_keep_working() {
     .await;
     assert_eq!(status, StatusCode::CREATED, "{station}");
     let program = scoped_token(&s, &boss, "operator", &["machines:view"]).await;
-    enable(&s, &boss, "una-clave-larga").await;
+    assert_eq!(station["login_without_code"], false);
+    let (secret, _) = enable(&s, &boss, "una-clave-larga").await;
     let at_station = json!({"name": "juan", "password": "una-clave-larga", "app": "hmi", "station_key": station["key"]});
+    // a station asks for the code like any other place until it is allowed not to
+    let (status, body) = call(
+        &s,
+        Method::POST,
+        "/api/v1/auth/login",
+        None,
+        Some(at_station.clone()),
+    )
+    .await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::UNAUTHORIZED, Some("totp_required"))
+    );
+    let mut with_code = at_station.clone();
+    with_code["code"] = json!(app_code(&secret, 1));
+    let (status, body) = call(
+        &s,
+        Method::POST,
+        "/api/v1/auth/login",
+        None,
+        Some(with_code),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["station"], true);
+    let path = format!("/api/v1/auth/stations/{}", station["id"].as_str().unwrap());
+    // a token of a program never lets a station skip the code
+    let tokens = scoped_token(&s, &boss, "admin", &["admin:tokens"]).await;
+    let (status, _) = call(
+        &s,
+        Method::PUT,
+        &path,
+        Some(&tokens),
+        Some(json!({"login_without_code": true})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, changed) = call(
+        &s,
+        Method::PUT,
+        &path,
+        Some(&boss),
+        Some(json!({"login_without_code": true})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(changed["login_without_code"], true);
     let (status, body) = call(
         &s,
         Method::POST,
@@ -184,6 +232,20 @@ async fn a_station_key_and_a_token_of_a_program_keep_working() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    let at = body["token"].as_str().unwrap().to_string();
+    // switching it off closes the logins of the station
+    let (status, changed) = call(
+        &s,
+        Method::PUT,
+        &path,
+        Some(&boss),
+        Some(json!({"login_without_code": false})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert!(changed["closed"].as_u64().unwrap() >= 1, "{changed}");
+    let (status, _) = call(&s, Method::GET, "/api/v1/session", Some(&at), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
     let wrong = json!({"name": "juan", "password": "una-clave-larga", "app": "hmi", "station_key": "eh3dst_00"});
     let (_, body) = call(&s, Method::POST, "/api/v1/auth/login", None, Some(wrong)).await;
     assert_eq!(body["error"], "bad_credentials");
@@ -342,7 +404,7 @@ async fn no_secret_and_no_code_reaches_the_audit_or_the_support_bundle() {
 async fn the_backup_is_switched_on_by_a_person_who_is_an_administrator() {
     let s = server("totp-backup-switch");
     let boss = admin(&s).await;
-    let ask = json!({"password": "a long password", "confirm": "backup"});
+    let ask = json!({"password": "a long password", "confirm": "backup", "account_password": "una-clave-larga"});
     let (status, body) = call(
         &s,
         Method::POST,
@@ -355,7 +417,7 @@ async fn the_backup_is_switched_on_by_a_person_who_is_an_administrator() {
         (status, body["error"].as_str()),
         (StatusCode::CONFLICT, Some("backup_off"))
     );
-    let on = json!({"key": "backup_enabled", "value": true, "confirm_weak": true});
+    let on = json!({"key": "backup_enabled", "value": true, "confirm_weak": true, "account_password": "una-clave-larga"});
     let ana = user(&s, &boss, "ana", "operator").await;
     let (status, _) = call(
         &s,
@@ -412,4 +474,44 @@ async fn the_backup_is_switched_on_by_a_person_who_is_an_administrator() {
     .await;
     assert_eq!(made.status, StatusCode::OK);
     assert!(made.bytes.starts_with(b"EH3DBKUP"));
+}
+
+#[tokio::test]
+async fn the_backup_asks_a_person_with_the_second_step_for_a_code() {
+    let s = server("totp-backup-code");
+    let boss = admin(&s).await;
+    let (_, codes) = enable(&s, &boss, "una-clave-larga").await;
+    let mut on = json!({"key": "backup_enabled", "value": true, "confirm_weak": true});
+    let policy = "/api/v1/auth/policy";
+    let (status, body) = call(&s, Method::PUT, policy, Some(&boss), Some(on.clone())).await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::FORBIDDEN, Some("account_password_required"))
+    );
+    on["account_password"] = json!("una-clave-larga");
+    let (status, body) = call(&s, Method::PUT, policy, Some(&boss), Some(on.clone())).await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::FORBIDDEN, Some("account_code_required"))
+    );
+    on["code"] = json!(codes[0]);
+    let (status, body) = call(&s, Method::PUT, policy, Some(&boss), Some(on)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let mut ask = json!({"password": "a long password", "confirm": "backup", "account_password": "una-clave-larga", "code": codes[0]});
+    let backup = "/api/v1/system/backup";
+    // a code works once
+    let (status, body) = call(&s, Method::POST, backup, Some(&boss), Some(ask.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    ask["code"] = json!(codes[1]);
+    let made = send(
+        &s,
+        Method::POST,
+        backup,
+        Some(&boss),
+        &[],
+        Some(ask.to_string().into_bytes()),
+        Some("application/json"),
+    )
+    .await;
+    assert_eq!(made.status, StatusCode::OK);
 }

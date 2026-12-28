@@ -1,5 +1,15 @@
 [
   {
+    "code": "account_code_required",
+    "description": "This action asks again for the second step of the person of the login: send code.",
+    "status": 403
+  },
+  {
+    "code": "account_password_required",
+    "description": "This action asks again for the password of the login: send account_password.",
+    "status": 403
+  },
+  {
     "code": "air_assist_off",
     "description": "The air assist input of the laser machine says off and the machine requires it on.",
     "status": 409
@@ -525,6 +535,11 @@
     "status": 403
   },
   {
+    "code": "https_required_for_passwords",
+    "description": "The passwords of the branches of a package are taken only through HTTPS or from the computer of the server.",
+    "status": 403
+  },
+  {
     "code": "idempotency_conflict",
     "description": "The idempotency key was already used by this caller for a request with another body.",
     "status": 409
@@ -938,6 +953,11 @@
     "code": "slice_off",
     "description": "Slicing on the server is off: the switch slice of the security page is not on.",
     "status": 404
+  },
+  {
+    "code": "sources_admin_only",
+    "description": "The file holds source code: only an administrator downloads it.",
+    "status": 403
   },
   {
     "code": "spindle_limit",

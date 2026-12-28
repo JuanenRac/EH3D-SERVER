@@ -54,6 +54,54 @@ fn refused(e: AuthError) -> ApiError {
     }
 }
 
+/// Asks the person of a login for their password again, and for a code when their second step is on, before an action on the whole server (switching the backup on,
+/// making one, restoring one). The login stays whatever the answer.
+pub(crate) async fn confirm_identity(
+    s: &Shared,
+    who: &Identity,
+    ip: Option<std::net::IpAddr>,
+    password: Option<String>,
+    code: Option<String>,
+) -> Result<(), ApiError> {
+    person(who)?;
+    let password = password.filter(|p| !p.is_empty()).ok_or_else(|| {
+        ApiError::new(
+            StatusCode::FORBIDDEN,
+            "account_password_required",
+            "send account_password: the password of this login, typed again",
+        )
+    })?;
+    let state = s.clone();
+    let name = who.name.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        state
+            .auth
+            .locked()
+            .confirm_person(&name, &password, code.as_deref(), now(), ip)
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", ""))?;
+    match result {
+        Ok(recovery) => {
+            if recovery {
+                note(s, "totp_recovery_used", who, &[]);
+            }
+            Ok(())
+        }
+        Err(e) => {
+            note(s, "identity_refused", who, &[("code", e.code())]);
+            Err(match e {
+                AuthError::TotpRequired => ApiError::new(
+                    StatusCode::FORBIDDEN,
+                    "account_code_required",
+                    "send code: a code of the authenticator app or a recovery code",
+                ),
+                other => refused(other),
+            })
+        }
+    }
+}
+
 /// Runs a step that hashes a password or writes a file away from the threads that serve the others, and writes in the audit how it ended.
 async fn step<T: Send + 'static>(
     s: &Shared,
