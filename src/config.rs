@@ -398,6 +398,9 @@ pub struct ServerConfig {
     pub hand_motion_enabled: bool,
     /// Whether an administrator may send a node a new firmware from the server. Off by default.
     pub node_update_enabled: bool,
+    /// Whether the branches of manufacture of the `.eh3d` files of the store may be read and written, a package for a factory made and the results of a lot imported
+    /// (`/api/v1/apps/:app/projects/:id/fabrication`). Off by default.
+    pub fabrication_enabled: bool,
     /// The largest backup that can be uploaded to be restored, in megabytes.
     pub backup_restore_max_mb: u64,
     /// The share of the disk of the data folder in use, in per cent, from which the health of the system warns.
@@ -613,6 +616,7 @@ impl Default for ServerConfig {
             job_schedule_grace_min: 5,
             hand_motion_enabled: false,
             node_update_enabled: false,
+            fabrication_enabled: false,
             backup_restore_max_mb: 4096,
             health_disk_warn_pct: 90,
             health_temp_warn_c: 80,
@@ -1155,6 +1159,7 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
             "job_schedule_enabled" => c.job_schedule_enabled = flag(&key, value).map_err(at)?,
             "hand_motion_enabled" => c.hand_motion_enabled = flag(&key, value).map_err(at)?,
             "node_update_enabled" => c.node_update_enabled = flag(&key, value).map_err(at)?,
+            "fabrication_enabled" => c.fabrication_enabled = flag(&key, value).map_err(at)?,
             "job_schedule_grace_min" => {
                 c.job_schedule_grace_min = number(&key, value, 1, 60).map_err(at)?
             }

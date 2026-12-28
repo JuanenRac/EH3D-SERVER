@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Fabrication (off by default, `fabrication_enabled`; tried only in the tests, with files made by the tests):** the branches of manufacture of EH3D-SPEC 1.1 of an `.eh3d` file kept in the project store can be read and written, a package for a factory made by profile and signed by a key the server never sees (`export/prepare`, then `export/sign`), and the lots of the return of a factory inspected and imported (a lot of another project is always refused). Only an administrator exports sources. Ten new error codes; no client has a screen for it yet (`docs/FABRICATION.md`, `docs/CLIENT_SYNC.md`).
+
 ## [0.4.6] - Node firmware updates, state over MQTT, scheduled jobs and a switch for moving by hand
 
 ### Added

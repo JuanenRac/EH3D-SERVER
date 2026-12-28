@@ -645,6 +645,11 @@ async fn policy(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
             h.is_safe("node_update_enabled"),
         ),
         switch(
+            "fabrication_enabled",
+            json!(h.fabrication_enabled),
+            h.is_safe("fabrication_enabled"),
+        ),
+        switch(
             "mqtt_publish_enabled",
             json!(h.mqtt_publish_enabled),
             h.is_safe("mqtt_publish_enabled"),

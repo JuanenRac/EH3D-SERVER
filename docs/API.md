@@ -437,6 +437,23 @@ A scope the token lacks answers `403 forbidden_scope`; a role that is too low st
 
 **The project files of a folder** are listed, read only, under `/api/v1/folder-projects`: `GET /folder-projects` and `GET /folder-projects/:id/branches` (viewer, scope `projects:read`; every login that reads projects sees the same list). The folder is the setting `project_folder` of `server.cfg` (a full path; empty, the default, means off and both routes answer `409 project_folder_off`; it is a setting of the file only, which the server never writes in). The server lists the `.eh3d` files directly in that folder (no sub-folder, no link), by file name, at most 500 (`truncated` says when there are more), with the contract `eh3d.project-list/1` of `eh3d-project`: for each file its `name`, `id` and `warnings` and its `branches` (`id`, `app`, `format`, `app_version`, `files`, `hash` and `codes`), or `{"file", "error": {"code", "message"}}` with an `EH3D-PKG-0NN` code when the file cannot be read, so that one bad file never fails the list. The notes of a branch travel as codes (`unknown`, `sealed`, `encrypted`, `signed`, `out_of_date`) for each client to say in its own eight languages; a client refuses a `schema` it does not know and shows a code it does not know as the plain code. No path of the disk and no content of any file leaves the server, and a branch that is encrypted is listed without being opened. The files have no owner and no sharing: every reader of projects sees all of them, so the folder holds only what everybody who can sign in may see. The identifier in the path is the one inside the file (up to 200 characters, no control characters: `400 bad_request`), never a file name; none like it is `404 unknown_project`, and two files with the same identifier answer the first by name. Two readings of the folder at the same time at most (`429 queue_full` for a third). These files are not the projects of the store of the applications (`/apps/{app}/projects`) nor those of `/projects`.
 
+## Fabrication
+
+The branches of manufacture of an `.eh3d` file that a project of the store holds, the package for a factory and the results of a lot, off until `fabrication_enabled` is on. The contract is `docs/FABRICATION.md`; every route below takes `?file=<name>.eh3d` but `export/sign`.
+
+| Request | Role | What it does |
+|---|---|---|
+| `GET /apps/:app/projects/:id/fabrication` | viewer | the branches, the findings of the file and the profiles of a package |
+| `POST /apps/:app/projects/:id/fabrication` | operator | `{"name","units"?}` makes an empty `.eh3d` file (`201`) |
+| `GET /apps/:app/projects/:id/fabrication/branches/:branch` | viewer | the record and the files of a branch (`production`: its lots) |
+| `PUT /apps/:app/projects/:id/fabrication/branches/:branch` | operator | `{"record"?,"files"?,"remove"?}` with `If-Match` writes the branch |
+| `GET /apps/:app/projects/:id/fabrication/branches/:branch/content` | viewer | one file of a branch (`?name=`) |
+| `POST /apps/:app/projects/:id/fabrication/export/plan` | viewer | what a package would hold |
+| `POST /apps/:app/projects/:id/fabrication/export/prepare` | operator | makes the package and gives the bytes to sign |
+| `POST /apps/:app/projects/:id/fabrication/export/sign` | operator | `{"export_id","signature"}` gives the signed package |
+| `POST /apps/:app/projects/:id/fabrication/results/inspect` | operator | checks the return of a factory |
+| `POST /apps/:app/projects/:id/fabrication/results` | operator | imports its lots, with `If-Match` |
+
 ## What happens, as it happens
 
 `GET /events?ticket=<ticket>` upgrades to a websocket (a browser cannot set headers on one, so the address carries a ticket from `POST /tickets`; `Authorization: Bearer` works too, and `?token=` only with `url_token = true`). The server asks every 30 seconds whether the session is still good and closes the websocket when it is not. It also sends a ping every `events_ping_s` seconds (30) and closes a connection that has sent nothing at all, a pong included, for `events_idle_s` seconds (90), so a phone that left the Wi-Fi does not hold a place for ever. A client that read more slowly than the events came (the channel holds 256) is told `{"type":"resync","missed":N}`: it asks for the fleet and the jobs again, because it lost some. The first text is `{"type":"hello","jobs":[...]}` with the summaries of the jobs; after it every change arrives as `{"type":"job","job":{...}}`, `{"type":"job_removed","id":"..."}` or `{"type":"machine","id":"..."}`.
@@ -467,6 +484,8 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `bad_days` | 422 | The days a token lasts are not a number from 1 to 3650. |
 | `bad_dcf` | 422 | The text of DRILLPRO.DCF or ROUTEPRO.RCF does not read. |
 | `bad_design_request` | 422 | The request to run the design program does not fit: the kind is not one of check, bom, fabpack or panel, the board file is missing, or the options are not accepted for the kind. |
+| `bad_fabrication_file` | 422 | The name in ?file= of a fabrication route is not an .eh3d file of the project. |
+| `bad_fabrication_signature` | 422 | The signature of a package or of a lot does not verify with the public key. |
 | `bad_feed` | 422 | The feed of a jog is not a number above 0 and up to jog_max_feed of the machine. |
 | `bad_filename` | 422 | The name of a file is not safe: empty, absolute, with .. or a drive, with control characters, a reserved name of Windows, too long, or the same as another in other letter case. |
 | `bad_firmware_image` | 422 | The file is not the application image of a node: no description, no version or not one board it is for. |
@@ -502,6 +521,11 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `bad_sorting` | 422 | The sorting of the holes is not one the program knows. |
 | `bad_update_node` | 422 | The registration of a node to update is not valid (id, name, kind, board, address or machine). |
 | `confirm_required` | 409 | The request needs its confirmation word in confirm. |
+| `fabrication_file_exists` | 409 | The project of the store has that .eh3d file already, so it is not made anew. |
+| `fabrication_lot_conflict` | 409 | The project holds a lot of the return with other content: it is replaced only with replace=true. |
+| `fabrication_off` | 409 | Fabrication is off: the switch fabrication_enabled (the security page or server.cfg). |
+| `fabrication_other_project` | 422 | The return of a factory is of another project and is never imported. |
+| `fabrication_refused` | 422 | The .eh3d file or what was to be written in it was refused by the rules of the format: the detail starts with the EH3D-PKG code. |
 | `firmware_not_newer` | 409 | The image is not newer than the firmware the node runs. |
 | `firmware_unsigned` | 422 | The image has no good signature of the releases. |
 | `firmware_wrong_node` | 422 | The image or the node at the address is of another firmware or board than the node that was registered. |
@@ -608,6 +632,7 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `printer_untrusted` | 502 | The certificate of the printer is not the pinned one, or none is pinned: the connection is refused. |
 | `printers_full` | 409 | The list of the printers is full (printers_max). |
 | `printers_off` | 501 | The list of the printers is switched off on this server (printers_enabled). |
+| `production_by_import` | 422 | The branch production is written only by importing the return of a factory. |
 | `program_over_limit` | 422 | A program for a 3D printer asks for a temperature or a feed over a limit of the machine, so the whole program is refused. |
 | `project_folder_off` | 409 | The server lists no project files: the setting project_folder of server.cfg is empty. |
 | `project_folder_unreadable` | 500 | The folder of the project files (project_folder) cannot be read. |
@@ -652,6 +677,8 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `unit_unknown` | 422 | A Gerber or Excellon file uses coordinates before it says its units. |
 | `unknown_artifact` | 404 | There is no artifact with this id, or it belongs to somebody else. |
 | `unknown_catalog` | 404 | There is no catalog with this name. |
+| `unknown_fabrication_branch` | 404 | The name is not one of the six branches of manufacture. |
+| `unknown_fabrication_export` | 404 | No package waits for its signature with this identifier (it expired, or is of somebody else). |
 | `unknown_file` | 404 | The project has no such file. |
 | `unknown_item` | 404 | The catalog has no item with this name. |
 | `unknown_job` | 404 | There is no job with this id. |

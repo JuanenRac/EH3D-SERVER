@@ -228,3 +228,10 @@ Two keys are new in the contract, in the group `machines`: the switch `job_sched
 ## State on MQTT
 
 Nine keys are new in the contract, in the group `network`: the switch `mqtt_publish_enabled` (off by default, looser when on, changed with `PUT /auth/policy`) and, only in `server.cfg`, `mqtt_host`, `mqtt_port`, `mqtt_tls`, `mqtt_tls_fingerprint`, `mqtt_user`, `mqtt_password_file`, `mqtt_topic_prefix` and `mqtt_interval_s`. No route and no error code is new. The topics are in `docs/MQTT.md`.
+
+## Fabrication
+
+One key is new in the contract, in the group `projects`: the switch `fabrication_enabled` (off by default, looser when on, changed with `PUT /auth/policy`). New routes under `/api/v1/apps/{app}/projects/{id}/fabrication` (`docs/FABRICATION.md`) and ten new error codes: `bad_fabrication_file`, `bad_fabrication_signature`, `fabrication_file_exists`, `fabrication_lot_conflict`, `fabrication_off`, `fabrication_other_project`, `fabrication_refused`, `production_by_import`, `unknown_fabrication_branch` and `unknown_fabrication_export`. Pending in the clients:
+
+* **Studio** has no screen yet. It signs on the computer of the owner: the `to_sign` of `export/prepare` is signed there and only the signature and the public key are sent. It never offers to force a return of another project, asks a person before `replace=true`, and shows `notes` with `note_warning`.
+* **Android and iOS** take the new codes into their copy of `error-codes.json`, their sentences and the lists of their error tests, and the new key into their copy of the settings contract.

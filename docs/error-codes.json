@@ -100,6 +100,16 @@
     "status": 422
   },
   {
+    "code": "bad_fabrication_file",
+    "description": "The name in ?file= of a fabrication route is not an .eh3d file of the project.",
+    "status": 422
+  },
+  {
+    "code": "bad_fabrication_signature",
+    "description": "The signature of a package or of a lot does not verify with the public key.",
+    "status": 422
+  },
+  {
     "code": "bad_feed",
     "description": "The feed of a jog is not a number above 0 and up to jog_max_feed of the machine.",
     "status": 422
@@ -407,6 +417,31 @@
   {
     "code": "engine_missing",
     "description": "The kind of task is known but this build has no engine for it.",
+    "status": 422
+  },
+  {
+    "code": "fabrication_file_exists",
+    "description": "The project of the store has that .eh3d file already, so it is not made anew.",
+    "status": 409
+  },
+  {
+    "code": "fabrication_lot_conflict",
+    "description": "The project holds a lot of the return with other content: it is replaced only with replace=true.",
+    "status": 409
+  },
+  {
+    "code": "fabrication_off",
+    "description": "Fabrication is off: the switch fabrication_enabled (the security page or server.cfg).",
+    "status": 409
+  },
+  {
+    "code": "fabrication_other_project",
+    "description": "The return of a factory is of another project and is never imported.",
+    "status": 422
+  },
+  {
+    "code": "fabrication_refused",
+    "description": "The .eh3d file or what was to be written in it was refused by the rules of the format: the detail starts with the EH3D-PKG code.",
     "status": 422
   },
   {
@@ -805,6 +840,11 @@
     "status": 501
   },
   {
+    "code": "production_by_import",
+    "description": "The branch production is written only by importing the return of a factory.",
+    "status": 422
+  },
+  {
     "code": "program_over_limit",
     "description": "A program for a 3D printer asks for a temperature or a feed over a limit of the machine, so the whole program is refused.",
     "status": 422
@@ -1022,6 +1062,16 @@
   {
     "code": "unknown_catalog",
     "description": "There is no catalog with this name.",
+    "status": 404
+  },
+  {
+    "code": "unknown_fabrication_branch",
+    "description": "The name is not one of the six branches of manufacture.",
+    "status": 404
+  },
+  {
+    "code": "unknown_fabrication_export",
+    "description": "No package waits for its signature with this identifier (it expired, or is of somebody else).",
     "status": 404
   },
   {
