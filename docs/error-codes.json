@@ -916,8 +916,8 @@
   },
   {
     "code": "revision_withdrawn",
-    "status": 409,
-    "description": "The file belongs to a withdrawn revision of a project: nothing new is made from it until the revision is restored."
+    "description": "The file belongs to a withdrawn revision of a project: nothing new is made from it until the revision is restored.",
+    "status": 409
   },
   {
     "code": "schedule_off",
@@ -1161,8 +1161,8 @@
   },
   {
     "code": "unknown_revision",
-    "status": 404,
-    "description": "There is no revision with this number in the project."
+    "description": "There is no revision with this number in the project.",
+    "status": 404
   },
   {
     "code": "unknown_schedule",
