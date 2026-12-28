@@ -174,7 +174,9 @@ async fn the_switches_are_on_the_security_page_and_ask_to_be_confirmed() {
                 Method::PUT,
                 "/api/v1/auth/policy",
                 Some(&boss),
-                Some(json!({"key": key, "value": true, "confirm_weak": confirm, "account_password": "una-clave-larga"})),
+                Some(
+                    json!({"key": key, "value": true, "confirm_weak": confirm, "account_password": "una-clave-larga"}),
+                ),
             )
         };
         error_of(&put(false).await, 409, "weak_confirm_required");

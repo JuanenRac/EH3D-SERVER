@@ -253,7 +253,9 @@ async fn a_closed_or_unknown_login_cannot_release_stop_or_change_anything() {
             (
                 Method::PUT,
                 "/api/v1/auth/policy",
-                Some(json!({"key": "update_allow_unsigned", "value": true, "confirm_weak": true, "account_password": "una-clave-larga"})),
+                Some(
+                    json!({"key": "update_allow_unsigned", "value": true, "confirm_weak": true, "account_password": "una-clave-larga"}),
+                ),
             ),
             (
                 Method::PUT,

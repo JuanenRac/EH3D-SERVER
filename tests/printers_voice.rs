@@ -185,7 +185,9 @@ async fn the_switch_is_turned_on_with_a_confirmation_and_then_an_urgent_notice_i
             Method::PUT,
             "/api/v1/auth/policy",
             Some(&boss),
-            Some(json!({"key": "voice_engine", "value": true, "confirm_weak": confirm, "account_password": "una-clave-larga"})),
+            Some(
+                json!({"key": "voice_engine", "value": true, "confirm_weak": confirm, "account_password": "una-clave-larga"}),
+            ),
         )
     };
     let (status, v) = put(false).await;
