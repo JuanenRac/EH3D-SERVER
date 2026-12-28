@@ -82,7 +82,7 @@ async fn blocking<T: Send + 'static>(
 }
 
 /// The application of the path has to be one the server accepts.
-fn app_of(s: &Shared, app: &str) -> Result<(), ApiError> {
+pub(crate) fn app_of(s: &Shared, app: &str) -> Result<(), ApiError> {
     if crate::apps::allowed(&s.cfg, app) {
         Ok(())
     } else {
@@ -91,7 +91,7 @@ fn app_of(s: &Shared, app: &str) -> Result<(), ApiError> {
 }
 
 /// The bytes of the body, or the refusal in the shape of every other.
-fn bytes_of(body: Result<Bytes, BytesRejection>) -> Result<Bytes, ApiError> {
+pub(crate) fn bytes_of(body: Result<Bytes, BytesRejection>) -> Result<Bytes, ApiError> {
     body.map_err(|r| {
         let status = r.status();
         let code = if status == StatusCode::PAYLOAD_TOO_LARGE {
@@ -103,7 +103,7 @@ fn bytes_of(body: Result<Bytes, BytesRejection>) -> Result<Bytes, ApiError> {
     })
 }
 
-fn if_match(headers: &HeaderMap) -> Option<String> {
+pub(crate) fn if_match(headers: &HeaderMap) -> Option<String> {
     headers
         .get(header::IF_MATCH)
         .and_then(|v| v.to_str().ok())
@@ -553,7 +553,7 @@ struct ExportQuery {
 }
 
 /// A name that is safe in the header of a download.
-fn download_name(name: &str) -> String {
+pub(crate) fn download_name(name: &str) -> String {
     let plain: String = name
         .chars()
         .map(|c| {

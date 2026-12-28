@@ -202,6 +202,19 @@
         },
         {
           "desc": {
+            "en": "fabrication files: branches, factory package, lots",
+            "es": "fabricación: ramas, paquete de fábrica, lotes",
+            "de": "Fertigung: Zweige, Werkspaket, Lose",
+            "fr": "fabrication : branches, paquet d'usine, lots",
+            "it": "fabbricazione: rami, pacchetto di fabbrica, lotti",
+            "ja": "製造：ブランチ、工場パッケージ、ロット",
+            "zh": "制造文件：分支、工厂包、批次",
+            "pt": "fabrico: ramos, pacote de fábrica, lotes"
+          },
+          "name": "api_fabrication.rs"
+        },
+        {
+          "desc": {
             "en": "the shared catalogs: materials, tools, libraries",
             "es": "los catálogos compartidos: materiales, herramientas, bibliotecas",
             "de": "die gemeinsamen Kataloge: Materialien, Werkzeuge, Bibliotheken",

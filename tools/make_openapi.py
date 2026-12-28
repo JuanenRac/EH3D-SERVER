@@ -282,6 +282,7 @@ PATH_PARAMS = {
     "item": "The name of an item of the catalog (the value of its `id`, or of its `name` for footprints and symbols).",
     "app": "The application that owns the projects (`studio`, `android`, `pcb`...; see docs/AUTH.md).",
     "hold": "The id of a hold-to-run button, as `POST /work/machines/{id}/hold` gave it.",
+    "branch": "A branch of manufacture: `code`, `firmware`, `assembly`, `test`, `production` or `product`.",
 }
 TAGS = [
     ("system", "Health, first set-up and the live session."),
@@ -826,6 +827,84 @@ op("POST", STORE + "/{id}/import", "store", "operator", "Import an .eh3dproj con
 op("GET", STORE + "/{id}/export", "store", "viewer", "Export a project as an .eh3dproj container", scope="projects:read", ok=(200, BINARY, "application/zip"),
    errors=STORE_ERR + ["bad_container", "blob_damaged"], query=[q("spec", {"type": "string", "enum": ["1.0", "1.1"]}, "The version of the container (1.0 first, then 1.1, without it).")],
    desc="The current files, each checked against its hash, in a container with its integrity record. The project has to hold the `project.json` of the format.")
+
+# -- fabrication (docs/FABRICATION.md)
+SCHEMAS.update({
+    "FabricationBranchSummary": obj({
+        "id": S, "manufacture": B, "files": I, "bytes": I, "encrypted": B, "sealed": B, "record": B, "inventory": B, "lots": arr(S),
+    }, ["id", "manufacture", "files", "bytes", "encrypted", "sealed", "record", "inventory", "lots"]),
+    "FabricationFinding": obj({"level": {"type": "string", "enum": ["error", "warning"]}, "code": s("`EH3D-PKG-0NN`."), "detail": S, "branch": nullable(S)}, ["level", "code", "detail"]),
+    "FabricationProfile": obj({"profile": S, "branches": arr(S, description="`*`: every branch.")}, ["profile", "branches"]),
+    "FabricationOverview": obj({
+        "file": S, "tag": s("The SHA-256 of the version read; also the `ETag`."), "project_id": S, "name": S, "units": S, "signed": B,
+        "branches": arr(ref("FabricationBranchSummary")), "findings": arr(ref("FabricationFinding")), "profiles": arr(ref("FabricationProfile"), description="The five profiles of the suite."),
+    }, ["file", "tag", "project_id", "name", "branches", "findings", "profiles"]),
+    "FabricationNew": obj({"name": s(maxLength=200), "units": s("`millimetres` when left out.")}, ["name"]),
+    "FabricationBranch": obj({
+        "branch": S, "tag": S, "exists": B, "encrypted": B,
+        "files": arr(obj({"name": S, "size": I, "sha256": S}, ["name", "size", "sha256"])),
+        "record": {"description": "The record of the branch (`<branch>.json`) as the specification defines it; `null` when there is none or the branch is encrypted."},
+        "lots": {"type": "object", "additionalProperties": True, "description": "`production` only: by lot, `record`, `units` and `issues`."},
+        "warnings": arr(S, description="The warnings of the inventory of licences."),
+        "signature_removed": {"type": "boolean", "description": "After a write: the signature of the project was dropped."},
+    }, ["branch", "tag", "exists", "encrypted", "files", "record", "warnings"]),
+    "FabricationBranchWrite": obj({
+        "record": {"type": "object", "additionalProperties": True, "description": "Replaces the record of the branch; left out keeps the one there is."},
+        "files": {"type": "object", "additionalProperties": S, "description": "Files to add or replace, by their name inside the branch, in base64."},
+        "remove": arr(S, description="Files to take out."),
+    }),
+    "FabricationExport": obj({
+        "profile": {"oneOf": [s("`pcb-fab`, `assembly`, `ems`, `developer` or `return`."), ref("FabricationProfile")]},
+        "include": arr(S), "exclude": arr(S), "mark": arr({"type": "string", "enum": ["code", "cad", "origin"]}, description="Sources marked by hand; an administrator only."),
+        "revision": s(maxLength=200), "created": s(maxLength=200),
+    }, ["profile"]),
+    "FabricationPrepare": obj({
+        "profile": {"oneOf": [S, ref("FabricationProfile")]}, "include": arr(S), "exclude": arr(S), "mark": arr(S), "revision": S, "created": S,
+        "public_key": s("The Ed25519 public key of the owner, 64 hexadecimal digits."),
+        "encrypt": {"type": "object", "additionalProperties": S, "description": "Passwords (12 characters or more) of branches of the package to encrypt; not common, firmware or production."},
+    }, ["profile", "public_key"]),
+    "FabricationPlan": obj({"tag": S, "files": arr(obj({"name": S, "size": I}, ["name", "size"])), "left_out": arr(S), "warnings": arr(S)}, ["files", "left_out", "warnings"]),
+    "FabricationPrepared": obj({
+        "export_id": S, "algorithm": S, "key_id": S, "to_sign": s("Base64 of the bytes to sign with Ed25519."), "expires_s": I,
+        "files": arr(obj({"name": S, "size": I}, ["name", "size"])), "left_out": arr(S), "warnings": arr(S),
+    }, ["export_id", "algorithm", "key_id", "to_sign", "expires_s", "files", "left_out", "warnings"]),
+    "FabricationSign": obj({"export_id": S, "signature": s("The signature, 128 hexadecimal digits.")}, ["export_id", "signature"]),
+    "FabricationLot": obj({"lot": S, "units": I, "failed": I, "notes": arr(S), "signature": nullable(S), "present": B, "conflict": B},
+                          ["lot", "units", "failed", "notes", "present", "conflict"]),
+    "FabricationReturn": obj({
+        "tag": S, "lots": arr(ref("FabricationLot")), "note_warning": nullable(S), "imported": I, "signature_removed": B,
+        "verified": {"type": "boolean", "description": "A signature of the results verifies against the given key."},
+    }, ["tag", "lots"]),
+})
+FAB = "/apps/{app}/projects/{id}/fabrication"
+FAB_ERR = STORE_ERR + ["fabrication_off", "bad_fabrication_file", "unknown_file", "fabrication_refused", "blob_damaged", "storage", "queue_full"]
+FAB_WRITE = ["locked", "file_too_big", "project_quota", "precondition_required", "precondition_failed"]
+FAB_Q = q("file", S, "The name of the `.eh3d` file of the project (`product.eh3d`).", True)
+PUBKEY_Q = q("pubkey", S, "The Ed25519 public key that checks the signature of a lot, 64 hexadecimal digits.")
+op("GET", FAB, "store", "viewer", "Read the branches of an .eh3d file of a project", scope="projects:read", ok=(200, "FabricationOverview", "application/json"), errors=FAB_ERR, query=[FAB_Q])
+op("POST", FAB, "store", "operator", "Make an empty .eh3d file in a project", scope="projects:write", body="FabricationNew", ok=(201, "FabricationOverview", "application/json"),
+   errors=FAB_ERR + ["fabrication_file_exists", "bad_name"] + FAB_WRITE, query=[FAB_Q], example={"name": "panel"})
+op("GET", FAB + "/branches/{branch}", "store", "viewer", "Read a branch of manufacture", scope="projects:read", ok=(200, "FabricationBranch", "application/json"),
+   errors=FAB_ERR + ["unknown_fabrication_branch"], query=[FAB_Q])
+op("PUT", FAB + "/branches/{branch}", "store", "operator", "Write a branch of manufacture", scope="projects:write", body="FabricationBranchWrite", ok=(200, "FabricationBranch", "application/json"),
+   errors=FAB_ERR + FAB_WRITE + ["unknown_fabrication_branch", "production_by_import", "bad_filename", "too_big"], query=[FAB_Q],
+   desc="`If-Match` names the version of the file read. `production` is written by importing results only. Private keys are refused.")
+op("GET", FAB + "/branches/{branch}/content", "store", "viewer", "Download one file of a branch", scope="projects:read", ok=(200, BINARY, "application/octet-stream"),
+   errors=FAB_ERR + ["unknown_fabrication_branch"], query=[FAB_Q, q("name", S, "The name of the file inside the branch.", True)])
+op("POST", FAB + "/export/plan", "store", "viewer", "See what a package for a factory would hold", scope="projects:read", body="FabricationExport", ok=(200, "FabricationPlan", "application/json"),
+   errors=FAB_ERR + ["forbidden"], query=[FAB_Q], desc="Writes nothing. The developer profile and the marked sources are for an administrator.", example={"profile": "ems"})
+op("POST", FAB + "/export/prepare", "store", "operator", "Make a package and give the bytes to sign", scope="projects:write", body="FabricationPrepare", ok=(200, "FabricationPrepared", "application/json"),
+   errors=FAB_ERR + ["forbidden"], query=[FAB_Q], desc="The private key is never sent. The package waits for its signature for ten minutes; at most four wait at once.")
+op("POST", FAB + "/export/sign", "store", "operator", "Sign a prepared package and download it", scope="projects:write", body="FabricationSign", ok=(200, BINARY, "application/zip"),
+   errors=STORE_ERR + ["fabrication_off", "unknown_fabrication_export", "bad_fabrication_signature", "fabrication_refused", "storage", "queue_full"],
+   desc="Only for who prepared it. A wrong signature keeps the package waiting.")
+UNSIGNED_Q = q("accept_unsigned", B, "Take results without a signature that verifies. Administrator only; off unless sent; recorded in the audit.")
+op("POST", FAB + "/results/inspect", "store", "operator", "Check the return of a factory without writing", scope="projects:write", body=BINARY, body_media="application/octet-stream",
+   ok=(200, "FabricationReturn", "application/json"), errors=FAB_ERR + ["fabrication_other_project", "bad_fabrication_signature", "fabrication_results_unverified", "forbidden", "too_big"], query=[FAB_Q, PUBKEY_Q, UNSIGNED_Q])
+op("POST", FAB + "/results", "store", "operator", "Import the lots of the return of a factory", scope="projects:write", body=BINARY, body_media="application/octet-stream",
+   ok=(200, "FabricationReturn", "application/json"), errors=FAB_ERR + FAB_WRITE + ["fabrication_other_project", "fabrication_lot_conflict", "bad_fabrication_signature", "fabrication_results_unverified", "forbidden", "too_big"],
+   query=[FAB_Q, PUBKEY_Q, UNSIGNED_Q, q("replace", B, "Replace a lot that is there with other content; a person has agreed.")],
+   desc="`If-Match` names the version of the file. A lot of another project is always refused.")
 
 # -- the shared catalogs (docs/CATALOGS.md)
 SCHEMAS.update({

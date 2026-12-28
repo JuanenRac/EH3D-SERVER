@@ -582,6 +582,7 @@ pub fn router(state: Shared) -> Router {
         .merge(crate::api_projects::routes())
         .merge(crate::api_folder_projects::routes())
         .merge(crate::api_pstore::routes(&state.cfg))
+        .merge(crate::api_fabrication::routes(&state.cfg))
         .merge(crate::api_catalogs::routes(&state.cfg))
         .merge(crate::api_work::routes())
         .merge(crate::api_push::routes())

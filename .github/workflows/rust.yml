@@ -48,7 +48,7 @@ jobs:
         with:
           persist-credentials: false
           repository: JuanenRac/EH3D-COMMON
-          ref: bf470fdaa21d6fc96023fee813843042e048e7ef
+          ref: fa0bcfa15605bcd6555a2aae96dc89aa7295e83c
           path: EH3D-COMMON
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -116,7 +116,7 @@ jobs:
         with:
           persist-credentials: false
           repository: JuanenRac/EH3D-COMMON
-          ref: bf470fdaa21d6fc96023fee813843042e048e7ef
+          ref: fa0bcfa15605bcd6555a2aae96dc89aa7295e83c
           path: EH3D-COMMON
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

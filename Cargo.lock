@@ -475,7 +475,7 @@ version = "0.0.1"
 
 [[package]]
 name = "eh3d-common"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "chrono",
  "eh3d-container",
@@ -607,11 +607,13 @@ dependencies = [
  "eh3d-diagnostic",
  "eh3d-filekind",
  "getrandom 0.4.3",
+ "libc",
  "rpassword",
  "serde",
  "serde_json",
  "sha2",
  "thiserror 2.0.21",
+ "unicode-normalization",
  "zeroize",
 ]
 

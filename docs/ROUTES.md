@@ -13,6 +13,16 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/apps/:app/projects/:id` | PUT | operator + `projects:write` | Rename a project |
 | `/api/v1/apps/:app/projects/:id` | DELETE | operator + `projects:write` | Hide a project |
 | `/api/v1/apps/:app/projects/:id/export` | GET | viewer + `projects:read` | Export a project as an .eh3dproj container |
+| `/api/v1/apps/:app/projects/:id/fabrication` | GET | viewer + `projects:read` | Read the branches of an .eh3d file of a project |
+| `/api/v1/apps/:app/projects/:id/fabrication` | POST | operator + `projects:write` | Make an empty .eh3d file in a project |
+| `/api/v1/apps/:app/projects/:id/fabrication/branches/:branch` | GET | viewer + `projects:read` | Read a branch of manufacture |
+| `/api/v1/apps/:app/projects/:id/fabrication/branches/:branch` | PUT | operator + `projects:write` | Write a branch of manufacture |
+| `/api/v1/apps/:app/projects/:id/fabrication/branches/:branch/content` | GET | viewer + `projects:read` | Download one file of a branch |
+| `/api/v1/apps/:app/projects/:id/fabrication/export/plan` | POST | viewer + `projects:read` | See what a package for a factory would hold |
+| `/api/v1/apps/:app/projects/:id/fabrication/export/prepare` | POST | operator + `projects:write` | Make a package and give the bytes to sign |
+| `/api/v1/apps/:app/projects/:id/fabrication/export/sign` | POST | operator + `projects:write` | Sign a prepared package and download it |
+| `/api/v1/apps/:app/projects/:id/fabrication/results` | POST | operator + `projects:write` | Import the lots of the return of a factory |
+| `/api/v1/apps/:app/projects/:id/fabrication/results/inspect` | POST | operator + `projects:write` | Check the return of a factory without writing |
 | `/api/v1/apps/:app/projects/:id/files` | GET | viewer + `projects:read` | List the files of a project |
 | `/api/v1/apps/:app/projects/:id/files/content` | GET | viewer + `projects:read` | Read a file |
 | `/api/v1/apps/:app/projects/:id/files/content` | PUT | operator + `projects:write` | Write a file as a new version |
