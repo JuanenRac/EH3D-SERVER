@@ -166,7 +166,7 @@ async fn policy_put(s: &Server, boss: &str, value: bool, confirm: bool) -> (Stat
         Method::PUT,
         "/api/v1/auth/policy",
         Some(boss),
-        Some(json!({"key": "bambu_read_enabled", "value": value, "confirm_weak": confirm})),
+        Some(json!({"key": "bambu_read_enabled", "value": value, "confirm_weak": confirm, "account_password": "una-clave-larga"})),
     )
     .await
 }

@@ -99,7 +99,7 @@ async fn switch(s: &Server, token: &str, on: bool, confirm: bool) -> (StatusCode
         Method::PUT,
         POLICY,
         Some(token),
-        Some(json!({"key": "hand_motion_enabled", "value": on, "confirm_weak": confirm})),
+        Some(json!({"key": "hand_motion_enabled", "value": on, "confirm_weak": confirm, "account_password": "una-clave-larga"})),
     )
     .await
 }

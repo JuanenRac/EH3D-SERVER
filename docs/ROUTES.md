@@ -117,6 +117,8 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/node-updates` | GET | admin + `machines:manage` | List the nodes that may be updated |
 | `/api/v1/node-updates` | POST | admin + `machines:manage` | Register a node and make its key |
 | `/api/v1/node-updates/:id` | DELETE | admin + `machines:manage` | Revoke the key of a node and forget it |
+| `/api/v1/node-updates/:id/certificate` | GET | admin + `machines:manage` | The certificate a node shows over HTTPS |
+| `/api/v1/node-updates/:id/certificate` | POST | admin + `machines:manage` | Confirm the certificate of a node |
 | `/api/v1/node-updates/:id/image` | POST | admin + `machines:manage` | Check a signed image for a node |
 | `/api/v1/node-updates/:id/info` | GET | admin + `machines:manage` | Ask a node what it runs |
 | `/api/v1/node-updates/:id/send` | POST | admin + `machines:manage` | Confirm and send the checked image to the node |

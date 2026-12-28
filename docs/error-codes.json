@@ -675,6 +675,16 @@
     "status": 422
   },
   {
+    "code": "node_certificate_changed",
+    "description": "The node shows another certificate than the confirmed one: nothing was sent to it.",
+    "status": 409
+  },
+  {
+    "code": "node_certificate_unconfirmed",
+    "description": "The certificate of the node has not been confirmed by a person.",
+    "status": 409
+  },
+  {
     "code": "node_unreachable",
     "description": "The node did not answer or the connection was cut while the image was sent; the node keeps the firmware it runs.",
     "status": 502

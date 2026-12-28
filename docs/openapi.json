@@ -7887,6 +7887,8 @@
         "x-error-codes": [
           "forbidden",
           "forbidden_scope",
+          "node_certificate_changed",
+          "node_certificate_unconfirmed",
           "node_unreachable",
           "node_update_disabled",
           "node_update_off",
@@ -7958,14 +7960,315 @@
             }
           },
           "409": {
-            "description": "Refused with `node_update_disabled`, `node_update_off`.",
+            "description": "Refused with `node_certificate_changed`, `node_certificate_unconfirmed`, `node_update_disabled`, `node_update_off`.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 },
                 "example": {
-                  "error": "node_update_disabled",
+                  "error": "node_certificate_changed",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Refused with `node_unreachable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "node_unreachable",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/node-updates/{id}/certificate": {
+      "get": {
+        "operationId": "get_node_updates_id_certificate",
+        "tags": [
+          "node-update"
+        ],
+        "summary": "The certificate a node shows over HTTPS",
+        "description": "Only the TLS handshake is made; nothing is sent to the node. Role admin. Scope `machines:manage` if the token is limited by scopes.",
+        "x-role": "admin",
+        "x-scope": "machines:manage",
+        "x-error-codes": [
+          "bad_update_node",
+          "forbidden",
+          "forbidden_scope",
+          "node_unreachable",
+          "node_update_off",
+          "unauthorized",
+          "unknown_update_node"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeCertificate"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused with `unknown_update_node`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unknown_update_node",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `node_update_off`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "node_update_off",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused with `bad_update_node`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_update_node",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Refused with `node_unreachable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "node_unreachable",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_node_updates_id_certificate",
+        "tags": [
+          "node-update"
+        ],
+        "summary": "Confirm the certificate of a node",
+        "description": "Only a person, with `account_password` (and `code` with the second step on). The fingerprint has to be the one the node shows now. A confirmed certificate is never replaced: revoke the node and register it again. Role admin. Scope `machines:manage` if the token is limited by scopes.",
+        "x-role": "admin",
+        "x-scope": "machines:manage",
+        "x-error-codes": [
+          "account_code_required",
+          "account_password_required",
+          "bad_request",
+          "bad_update_node",
+          "confirm_required",
+          "forbidden",
+          "forbidden_scope",
+          "node_certificate_changed",
+          "node_unreachable",
+          "node_update_off",
+          "throttled",
+          "totp_invalid",
+          "totp_used",
+          "unauthorized",
+          "unknown_update_node",
+          "wrong_password"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NodeCertificateConfirm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeCertificateConfirmed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused with `bad_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `totp_invalid`, `totp_used`, `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "totp_invalid",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `account_code_required`, `account_password_required`, `forbidden`, `forbidden_scope`, `wrong_password`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "account_code_required",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused with `unknown_update_node`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unknown_update_node",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `confirm_required`, `node_certificate_changed`, `node_update_off`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "confirm_required",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused with `bad_update_node`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_update_node",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Refused with `throttled`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "throttled",
                   "detail": ""
                 }
               }
@@ -8008,6 +8311,8 @@
           "forbidden",
           "forbidden_scope",
           "machine_busy",
+          "node_certificate_changed",
+          "node_certificate_unconfirmed",
           "node_unreachable",
           "node_update_disabled",
           "node_update_off",
@@ -8104,7 +8409,7 @@
             }
           },
           "409": {
-            "description": "Refused with `firmware_not_newer`, `machine_busy`, `node_update_disabled`, `node_update_off`.",
+            "description": "Refused with `firmware_not_newer`, `machine_busy`, `node_certificate_changed`, `node_certificate_unconfirmed`, `node_update_disabled`, `node_update_off`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8155,10 +8460,12 @@
           "node-update"
         ],
         "summary": "Confirm and send the checked image to the node",
-        "description": "Only the person who sent the image, once, with `confirm: true`. The machine is checked again and no job starts on it while the image is sent. On any failure the node keeps the firmware it runs. Role admin. Scope `machines:manage` if the token is limited by scopes.",
+        "description": "Only the person who sent the image, once, with `confirm: true`, `account_password` and, with the second step on, `code`. The machine is checked again and no job starts on it while the image is sent. On any failure the node keeps the firmware it runs. Role admin. Scope `machines:manage` if the token is limited by scopes.",
         "x-role": "admin",
         "x-scope": "machines:manage",
         "x-error-codes": [
+          "account_code_required",
+          "account_password_required",
           "bad_request",
           "bad_update_node",
           "confirm_required",
@@ -8167,13 +8474,19 @@
           "forbidden",
           "forbidden_scope",
           "machine_busy",
+          "node_certificate_changed",
+          "node_certificate_unconfirmed",
           "node_unreachable",
           "node_update_disabled",
           "node_update_off",
           "node_update_refused",
           "nothing_staged",
+          "throttled",
+          "totp_invalid",
+          "totp_used",
           "unauthorized",
-          "unknown_update_node"
+          "unknown_update_node",
+          "wrong_password"
         ],
         "parameters": [
           {
@@ -8222,28 +8535,28 @@
             }
           },
           "401": {
-            "description": "Refused with `unauthorized`.",
+            "description": "Refused with `totp_invalid`, `totp_used`, `unauthorized`.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 },
                 "example": {
-                  "error": "unauthorized",
+                  "error": "totp_invalid",
                   "detail": ""
                 }
               }
             }
           },
           "403": {
-            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "description": "Refused with `account_code_required`, `account_password_required`, `forbidden`, `forbidden_scope`, `wrong_password`.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 },
                 "example": {
-                  "error": "forbidden",
+                  "error": "account_code_required",
                   "detail": ""
                 }
               }
@@ -8264,7 +8577,7 @@
             }
           },
           "409": {
-            "description": "Refused with `confirm_required`, `firmware_not_newer`, `machine_busy`, `node_update_disabled`, `node_update_off`, `nothing_staged`.",
+            "description": "Refused with `confirm_required`, `firmware_not_newer`, `machine_busy`, `node_certificate_changed`, `node_certificate_unconfirmed`, `node_update_disabled`, `node_update_off`, `nothing_staged`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8286,6 +8599,20 @@
                 },
                 "example": {
                   "error": "bad_update_node",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Refused with `throttled`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "throttled",
                   "detail": ""
                 }
               }
@@ -25453,7 +25780,7 @@
           "auth"
         ],
         "summary": "Change a switch of security while the server runs",
-        "description": "One switch at a time, answering the new policy and, in `changed`, whether the change is in force (`now`) or read when the server starts (`restart`). Only the keys in `editable` can change (`GET /settings/contract` says which key is written here and which one only in `server.cfg`; a key of the file is refused with `bad_policy` and its name). A value looser than recommended (`safe: false`) changes nothing unless the body says `confirm_weak: true`. Every change is in the audit with the old and the new value, never a secret. Role admin. Scope `admin:policy` if the token is limited by scopes.",
+        "description": "One switch at a time, answering the new policy and, in `changed`, whether the change is in force (`now`) or read when the server starts (`restart`). Only the keys in `editable` can change (`GET /settings/contract` says which key is written here and which one only in `server.cfg`; a key of the file is refused with `bad_policy` and its name). A value looser than recommended (`safe: false`) changes nothing unless the body says `confirm_weak: true`. A change that lowers the security (also within the recommended values) is for a person, who sends `account_password` and, with the second step on, `code`; a token of a program is `403 forbidden` there. Hardening asks nothing. Every change is in the audit with the old and the new value, never a secret. Role admin. Scope `admin:policy` if the token is limited by scopes.",
         "x-role": "admin",
         "x-scope": "admin:policy",
         "x-error-codes": [
@@ -30660,6 +30987,38 @@
           },
           "added_at": {
             "type": "integer"
+          },
+          "scheme": {
+            "type": "string",
+            "enum": [
+              "http",
+              "https"
+            ]
+          },
+          "certificate_sha256": {
+            "oneOf": [
+              {
+                "type": "string",
+                "description": "The confirmed fingerprint of the certificate."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "certificate_confirmed": {
+            "type": "boolean"
+          },
+          "certificate_changed": {
+            "oneOf": [
+              {
+                "type": "string",
+                "description": "Another certificate that was shown since the confirmation: warn the person."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -30670,7 +31029,11 @@
           "address",
           "machine",
           "added_by",
-          "added_at"
+          "added_at",
+          "scheme",
+          "certificate_sha256",
+          "certificate_confirmed",
+          "certificate_changed"
         ],
         "additionalProperties": false
       },
@@ -30748,6 +31111,14 @@
           "machine": {
             "type": "string",
             "description": "The machine of the node."
+          },
+          "scheme": {
+            "type": "string",
+            "enum": [
+              "http",
+              "https"
+            ],
+            "default": "http"
           }
         },
         "required": [
@@ -30768,11 +31139,105 @@
           "key": {
             "type": "string",
             "description": "The key of the node, 64 hex digits. It is in this answer and in no other: paste it at the panel of the node."
+          },
+          "certificate_shown": {
+            "oneOf": [
+              {
+                "type": "string",
+                "description": "Over HTTPS, the fingerprint the node showed; null for HTTP or a node that did not answer."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "node",
-          "key"
+          "key",
+          "certificate_shown"
+        ],
+        "additionalProperties": false
+      },
+      "NodeCertificate": {
+        "type": "object",
+        "properties": {
+          "node": {
+            "type": "string"
+          },
+          "shown_sha256": {
+            "type": "string",
+            "description": "The fingerprint the node shows now."
+          },
+          "certificate_sha256": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "certificate_confirmed": {
+            "type": "boolean"
+          },
+          "matches": {
+            "oneOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "node",
+          "shown_sha256",
+          "certificate_sha256",
+          "certificate_confirmed",
+          "matches"
+        ],
+        "additionalProperties": false
+      },
+      "NodeCertificateConfirm": {
+        "type": "object",
+        "properties": {
+          "sha256": {
+            "type": "string",
+            "description": "The fingerprint the person looked at."
+          },
+          "confirm": {
+            "type": "boolean"
+          },
+          "account_password": {
+            "type": "string",
+            "writeOnly": true,
+            "description": "The password of the login, typed again (a person)."
+          },
+          "code": {
+            "type": "string",
+            "description": "The code of the second step or a recovery code, for a person who has it on."
+          }
+        },
+        "required": [
+          "sha256",
+          "confirm",
+          "account_password"
+        ],
+        "additionalProperties": false
+      },
+      "NodeCertificateConfirmed": {
+        "type": "object",
+        "properties": {
+          "node": {
+            "$ref": "#/components/schemas/UpdateNode"
+          }
+        },
+        "required": [
+          "node"
         ],
         "additionalProperties": false
       },
@@ -30867,11 +31332,21 @@
           },
           "confirm": {
             "type": "boolean"
+          },
+          "account_password": {
+            "type": "string",
+            "writeOnly": true,
+            "description": "The password of the login, typed again (a person)."
+          },
+          "code": {
+            "type": "string",
+            "description": "The code of the second step or a recovery code, for a person who has it on."
           }
         },
         "required": [
           "sha256",
-          "confirm"
+          "confirm",
+          "account_password"
         ],
         "additionalProperties": false
       },
@@ -35106,7 +35581,7 @@
           },
           "account_password": {
             "type": "string",
-            "description": "The password of the login, typed again: needed to switch `backup_enabled` or `tokens_manage_accounts` on.",
+            "description": "The password of the login, typed again: needed by a change that lowers the security, and to switch `backup_enabled` on.",
             "writeOnly": true
           },
           "code": {

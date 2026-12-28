@@ -554,23 +554,32 @@ op("POST", "/pnp/nodes/{id}/poll", "pnp", "operator", "Ask a node now", scope="j
 # -- the update of the firmware of the nodes (docs/NODE_UPDATE.md)
 SCHEMAS.update({
     "UpdateNode": obj({"id": s(), "name": s(), "kind": {"type": "string", "enum": ["bungard", "aux"]}, "board": {"type": "string", "enum": ["s3-eth", "s3-wifi", "p4-eth"]},
-                       "address": s("`host:port` of the panel of the node."), "machine": s(), "added_by": s(), "added_at": I},
-                      ["id", "name", "kind", "board", "address", "machine", "added_by", "added_at"]),
+                       "address": s("`host:port` of the panel of the node."), "machine": s(), "added_by": s(), "added_at": I,
+                       "scheme": {"type": "string", "enum": ["http", "https"]}, "certificate_sha256": nullable(s("The confirmed fingerprint of the certificate.")),
+                       "certificate_confirmed": B, "certificate_changed": nullable(s("Another certificate that was shown since the confirmation: warn the person."))},
+                      ["id", "name", "kind", "board", "address", "machine", "added_by", "added_at", "scheme", "certificate_sha256", "certificate_confirmed", "certificate_changed"]),
     "UpdateNodeList": obj({"enabled": B, "nodes": arr(ref("UpdateNode")), "kinds": arr(S), "boards": arr(S), "max_image_bytes": I, "evidence": s("Always `simulator`: nothing has run on a real node.")},
                           ["enabled", "nodes", "kinds", "boards", "max_image_bytes", "evidence"]),
     "NewUpdateNode": obj({"id": s("Lowercase letters, digits and hyphens (up to 32); empty: the server gives `<kind>-<n>`."), "name": s(), "kind": {"type": "string", "enum": ["bungard", "aux"]},
-                          "board": {"type": "string", "enum": ["s3-eth", "s3-wifi", "p4-eth"]}, "address": s("`host:port` of the panel of the node."), "machine": s("The machine of the node.")},
+                          "board": {"type": "string", "enum": ["s3-eth", "s3-wifi", "p4-eth"]}, "address": s("`host:port` of the panel of the node."), "machine": s("The machine of the node."),
+                          "scheme": {"type": "string", "enum": ["http", "https"], "default": "http"}},
                          ["name", "kind", "board", "address", "machine"]),
-    "UpdateNodeCreated": obj({"node": ref("UpdateNode"), "key": s("The key of the node, 64 hex digits. It is in this answer and in no other: paste it at the panel of the node.")}, ["node", "key"]),
+    "UpdateNodeCreated": obj({"node": ref("UpdateNode"), "key": s("The key of the node, 64 hex digits. It is in this answer and in no other: paste it at the panel of the node."),
+                              "certificate_shown": nullable(s("Over HTTPS, the fingerprint the node showed; null for HTTP or a node that did not answer."))}, ["node", "key", "certificate_shown"]),
+    "NodeCertificate": obj({"node": s(), "shown_sha256": s("The fingerprint the node shows now."), "certificate_sha256": nullable(s()), "certificate_confirmed": B, "matches": nullable(B)},
+                           ["node", "shown_sha256", "certificate_sha256", "certificate_confirmed", "matches"]),
+    "NodeCertificateConfirm": obj({"sha256": s("The fingerprint the person looked at."), "confirm": B, **PROOF}, ["sha256", "confirm", "account_password"]),
+    "NodeCertificateConfirmed": obj({"node": ref("UpdateNode")}, ["node"]),
     "UpdateNodeInfo": obj({"node": ref("UpdateNode"), "version": s(), "board": s(), "product": s(), "enabled": B}, ["node", "version", "board", "product", "enabled"]),
     "NewNodeImage": obj({"image": s("The application image (`-app.bin`) in base64."), "signature": s("The text of its `.sig` file.")}, ["image", "signature"]),
     "NodeImageChecked": obj({"node": s(), "sha256": s(), "version": s(), "from_version": s(), "board": s(), "bytes": I, "expires_in_s": I},
                             ["node", "sha256", "version", "from_version", "board", "bytes", "expires_in_s"]),
-    "NodeUpdateConfirm": obj({"sha256": s("The hash of the checked image."), "confirm": B}, ["sha256", "confirm"]),
+    "NodeUpdateConfirm": obj({"sha256": s("The hash of the checked image."), "confirm": B, **PROOF}, ["sha256", "confirm", "account_password"]),
     "NodeUpdateSent": obj({"ok": B, "node": s(), "from_version": s(), "version": s(), "state": {"type": "string", "enum": ["restarting"]}}, ["ok", "node", "from_version", "version", "state"]),
 })
 NU_OFF = ["node_update_off"]
-NU_NODE = NU_OFF + ["unknown_update_node", "node_unreachable", "node_update_disabled"]
+NU_NODE = NU_OFF + ["unknown_update_node", "node_unreachable", "node_update_disabled", "node_certificate_unconfirmed", "node_certificate_changed"]
+NU_CERT = NU_OFF + ["unknown_update_node", "node_unreachable", "bad_update_node"]
 NU_FIT = NU_NODE + ["firmware_wrong_node", "firmware_not_newer", "machine_busy", "bad_update_node", "forbidden"]
 op("GET", "/node-updates", "node-update", "admin", "List the nodes that may be updated", scope="machines:manage", ok=(200, "UpdateNodeList", "application/json"),
    desc="Never shows a key. `enabled` is the switch node_update_enabled.")
@@ -579,12 +588,17 @@ op("POST", "/node-updates", "node-update", "admin", "Register a node and make it
    example={"name": "Drill node", "kind": "bungard", "board": "s3-eth", "address": "192.168.0.70:80", "machine": "bungard-1"})
 op("DELETE", "/node-updates/{id}", "node-update", "admin", "Revoke the key of a node and forget it", scope="machines:manage", errors=["unknown_update_node"])
 op("GET", "/node-updates/{id}/info", "node-update", "admin", "Ask a node what it runs", scope="machines:manage", ok=(200, "UpdateNodeInfo", "application/json"), errors=NU_NODE)
+op("GET", "/node-updates/{id}/certificate", "node-update", "admin", "The certificate a node shows over HTTPS", scope="machines:manage", ok=(200, "NodeCertificate", "application/json"), errors=NU_CERT,
+   desc="Only the TLS handshake is made; nothing is sent to the node.")
+op("POST", "/node-updates/{id}/certificate", "node-update", "admin", "Confirm the certificate of a node", scope="machines:manage", body="NodeCertificateConfirm", ok=(200, "NodeCertificateConfirmed", "application/json"),
+   errors=NU_CERT + ["confirm_required", "node_certificate_changed"] + list(PROOF_ERRORS),
+   desc="Only a person, with `account_password` (and `code` with the second step on). The fingerprint has to be the one the node shows now. A confirmed certificate is never replaced: revoke the node and register it again.")
 op("POST", "/node-updates/{id}/image", "node-update", "admin", "Check a signed image for a node", scope="machines:manage", body="NewNodeImage", ok=(200, "NodeImageChecked", "application/json"),
    errors=NU_FIT + ["bad_firmware_image", "firmware_unsigned", "too_big"],
    desc="Only a person. Checks the signature of the releases, the project and board of the image, that the node is the registered one and runs an older version, and that its machine is still. Nothing is written on the node; the image waits ten minutes for the confirmation.")
 op("POST", "/node-updates/{id}/send", "node-update", "admin", "Confirm and send the checked image to the node", scope="machines:manage", body="NodeUpdateConfirm", ok=(200, "NodeUpdateSent", "application/json"),
-   errors=NU_FIT + ["confirm_required", "nothing_staged", "node_update_refused"],
-   desc="Only the person who sent the image, once, with `confirm: true`. The machine is checked again and no job starts on it while the image is sent. On any failure the node keeps the firmware it runs.")
+   errors=NU_FIT + ["confirm_required", "nothing_staged", "node_update_refused"] + [e for e in PROOF_ERRORS if e != "forbidden"],
+   desc="Only the person who sent the image, once, with `confirm: true`, `account_password` and, with the second step on, `code`. The machine is checked again and no job starts on it while the image is sent. On any failure the node keeps the firmware it runs.")
 
 SCHEMAS.update({
     "PrinterStatus": obj({
@@ -1426,7 +1440,7 @@ SCHEMAS.update({
     "PolicyChange": obj({
         "key": s("One of `editable` in `GET /auth/policy`."), "value": {"description": "A boolean or a whole number, as the key takes."},
         "confirm_weak": {"type": "boolean", "default": False, "description": "Needed when the new value is looser than the recommended one."},
-        "account_password": s("The password of the login, typed again: needed to switch `backup_enabled` or `tokens_manage_accounts` on.", writeOnly=True),
+        "account_password": s("The password of the login, typed again: needed by a change that lowers the security, and to switch `backup_enabled` on.", writeOnly=True),
         "code": s("With `account_password`, the code of the second step or a recovery code, for a person who has it on."),
     }, ["key", "value"], description="Changes one switch of security while the server runs. The change is kept in `policy.json` of the data folder and wins over `server.cfg` for that key."),
     "AuthKeys": obj({
@@ -1462,10 +1476,10 @@ op("PUT", "/settings/values", "admin", "admin", "Write a setting of server.cfg",
         "changed with its comments kept, the new file is read as at the start before it replaces the old one all at once, and the change is in the audit. The server takes it when it starts again. "
         "The switch `settings_write` of `server.cfg` (on by default) turns the route off.")
 op("PUT", "/auth/policy", "auth", "admin", "Change a switch of security while the server runs", scope="admin:policy", body="PolicyChange", ok=(200, "AuthPolicy", "application/json"),
-   errors=["bad_policy", "weak_confirm_required", "storage", "account_password_required", "account_code_required", "wrong_password", "totp_invalid", "totp_used", "throttled"],
+   errors=["bad_policy", "weak_confirm_required", "forbidden", "storage", "account_password_required", "account_code_required", "wrong_password", "totp_invalid", "totp_used", "throttled"],
    desc="One switch at a time, answering the new policy and, in `changed`, whether the change is in force (`now`) or read when the server starts (`restart`). Only the keys in `editable` can change "
         "(`GET /settings/contract` says which key is written here and which one only in `server.cfg`; a key of the file is refused with `bad_policy` and its name). A value looser than recommended "
-        "(`safe: false`) changes nothing unless the body says `confirm_weak: true`. Every change is in the audit with the old and the new value, never a secret.",
+        "(`safe: false`) changes nothing unless the body says `confirm_weak: true`. A change that lowers the security (also within the recommended values) is for a person, who sends `account_password` and, with the second step on, `code`; a token of a program is `403 forbidden` there. Hardening asks nothing. Every change is in the audit with the old and the new value, never a secret.",
    example={"key": "password_min_len", "value": 12})
 op("GET", "/auth/keys", "auth", "admin", "The identifiers of the keys and the fingerprint of the certificate", scope="admin:tokens", ok=(200, "AuthKeys", "application/json"),
    desc="The tokens of programs by id, name, role and age, and the SHA-256 fingerprint of the certificate named by `tls_cert_file`. No secret is ever in it.")

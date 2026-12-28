@@ -38,6 +38,16 @@ A client that edits machines offers the member `tool_head` (`laser`, `spindle` o
 
 One new switch, `node_update_enabled` (group `machines`, `write.via = "policy"`, off by default), and the routes under `/api/v1/node-updates` (`docs/NODE_UPDATE.md`). The new error codes, each needs its sentence in the eight languages: `node_update_off`, `unknown_update_node`, `bad_update_node`, `update_node_exists`, `bad_firmware_image`, `firmware_unsigned`, `firmware_wrong_node`, `firmware_not_newer`, `node_unreachable`, `node_update_disabled`, `node_update_refused` and `nothing_staged`. A client shows the screen only while `GET /api/v1/node-updates` answers `enabled: true` and only to a person who is an administrator; shows the key once, when the node is registered; sends the image, shows `from_version` and `version`, asks for the confirmation and only then sends `confirm: true`; says that the node restarts and asks `info` again to show the version. It never sends the confirmation by itself. For the other nodes the update is still made at their panel.
 
+### HTTPS to the node, and the password again: what Studio and the phone apps send and show
+
+**Change of behaviour.** `send` without `account_password` is now refused with `403 account_password_required`.
+
+* **Sending the image** (`POST /node-updates/{id}/send`): `{"sha256", "confirm": true, "account_password": <the password of the login, typed again>, "code": <code of the second step or a recovery code>}`. `code` only when `GET /auth/totp` says the person has the second step on. Ask for both each time, keep neither, never send them with `image`. A code works once, so confirming a certificate and then sending need two. Show the words of `account_password_required`, `account_code_required`, `wrong_password`, `totp_invalid`, `totp_used` and `throttled`; the checked image stays for its ten minutes, so ask again and resend.
+* **Registering**: offer the scheme `http` or `https` (send `scheme`; `http` when it is not sent). Say that over HTTP the panel and the upload travel in clear. After registering an `https` node, show the key and then the certificate step (`certificate_shown`, or `GET .../certificate` when it is `null`).
+* **The certificate step**: show `shown_sha256` whole, ask the person to compare it with the one the panel of the node shows, and send `POST /node-updates/{id}/certificate` `{"sha256", "confirm": true, "account_password", "code"}` only after they say it is the same. Never confirm by itself. A node with `scheme: "https"` and `certificate_confirmed: false` shows this step instead of the update.
+* **The warning**: a node with `certificate_changed` (not null), or a `409 node_certificate_changed`, is shown as a warning with the confirmed fingerprint, the one shown, that nothing was sent, and that the way out, if the change is theirs, is to revoke and register the node again. No button that accepts the new certificate, and no automatic retry.
+* The list and `info` add `scheme`, `certificate_sha256`, `certificate_confirmed` and `certificate_changed` to each node. Two new codes need their sentence in the eight languages: `node_certificate_unconfirmed` and `node_certificate_changed`; copy `docs/error-codes.json` and regenerate the client of `docs/openapi.json` (new route `/node-updates/{id}/certificate`).
+
 ## Moving by hand is off by default
 
 A change of behaviour: `jog`, `laser/test-fire` and `hold` answer `409 hand_motion_off` until an administrator switches `hand_motion_enabled` on. `GET /api/v1/auth/motion-unlock` adds `enabled`. Studio shows that it is off and asks for a confirmation each time the panel is unlocked. The phone applications still have to do the same: read `enabled`, say that moving by hand is off on this server (or show the text of `hand_motion_off` in the eight languages) and ask for the confirmation each time the control is armed.
@@ -52,7 +62,7 @@ version of the server in `server_version`, is the answer of `GET /api/v1/setting
 
 How a key is written is in its `write`:
 
-* `write.via = "policy"`: `PUT /api/v1/auth/policy` with `{"key": ..., "value": ..., "confirm_weak": ...}`, administrator with `admin:policy`. A value looser than recommended needs
+* `write.via = "policy"`: `PUT /api/v1/auth/policy` with `{"key": ..., "value": ..., "confirm_weak": ...}` (and `account_password`, `code` when the change lowers the security, see below), administrator with `admin:policy`. A value looser than recommended needs
   `confirm_weak: true` (`409 weak_confirm_required`). A key or a value that does not fit is `422 bad_policy` and its `detail` names the key. The answer is the new policy and, in
   `changed`, the key, the old and the new value, `apply` and `restart_required`. The change is in the audit (`policy_change`: who, the key, the old and the new value; a secret
   key is written as `***`).
@@ -244,6 +254,15 @@ One key is new in the contract, in the group `projects`: the switch `fabrication
 * **Every client that changes the own password** (Studio, Android, iOS, the panels): `PUT /account` also takes `code` for a person with the second step on (`403 account_code_required`).
 * **Android and iOS**, if they manage users or tokens: the same bodies as Studio.
 * **Programs with a token** can no longer make users or tokens, rotate a token, set a password, enable a user or raise a role (`403 forbidden`), unless an administrator switches `tokens_manage_accounts` on. Studio draws that switch from the contract of the settings, off by default, with its warning and the password asked again when it is turned on. Copy `docs/settings-contract.json` and regenerate the client of `docs/openapi.json`.
+
+## Lowering a switch of security asks again: the clients have to follow
+
+**Change of behaviour.** `PUT /api/v1/auth/policy` now answers `403 account_password_required` to every change that lowers the security, not only to switching the backup or `tokens_manage_accounts` on: the password policy, the lock after wrong attempts, `update_allow_unsigned`, `update_allow_upload`, `network_open`, `node_update_enabled`, `hand_motion_enabled` and every other key of the security page (`docs/AUTH.md`, "Asked again on the switches of security"). Hardening stays free.
+
+* Send `{"key", "value", "confirm_weak", "account_password": <the password of the login, typed again>, "code": <only with the second step on>}`. Ask each time, keep neither; a code works once.
+* A client may decide before sending (the direction of the list in `docs/AUTH.md`), or send without them, and on `403 account_password_required` (or `account_code_required`) ask the person and send the same change again. Keep the `confirm_weak` question first: without it the answer is still `409 weak_confirm_required`.
+* A switch that was not changed goes back to the value in force. A login made with a token of a program gets `403 forbidden` when it lowers: say that a person has to do it.
+* Studio (security page) and every phone or panel screen that changes a switch. `tokens_manage_accounts` stays off by default.
 
 ## Access rules: the clients have to follow them
 

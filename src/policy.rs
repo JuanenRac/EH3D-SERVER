@@ -10,7 +10,9 @@
 //! is kept in `policy.json` in the data folder and wins over `server.cfg` for that key the next time the server starts (`server.cfg` is never rewritten), and a change takes effect at once, except the keys of `RESTART_KEYS`, which are read when the server starts.
 //! The other switches of `GET /auth/policy` are read from `server.cfg` once and need a restart.
 //!
-//! A change to a value that is looser than the recommended one is refused (`409 weak_confirm_required`) unless the request says `confirm_weak: true`.
+//! A change to a value that is looser than the recommended one is refused (`409 weak_confirm_required`) unless the request says `confirm_weak: true`. A change that
+//! lowers the security, whether or not the new value is still within the recommended ones, is also made only for a person who proved again who they are
+//! ([`Hot::loosens`]); a change that hardens it, or leaves it as it is, asks nothing.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -149,6 +151,8 @@ pub enum PolicyError {
     Bad(String),
     /// The value is looser than the recommended one and the request did not confirm it.
     WeakNeedsConfirm,
+    /// The change lowers the security and the person did not prove again who they are.
+    NeedsProof,
     /// The change could not be kept in the data folder.
     Storage,
 }
@@ -317,6 +321,29 @@ impl Hot {
         }
     }
 
+    /// Whether going from `before` to these values lowers the security for this key.
+    pub fn loosens(&self, before: &Hot, key: &str) -> bool {
+        match key {
+            // no limit at all is the loosest; among limits, a higher one lets more through
+            "login_ip_limit" => match (before.login_ip_limit, self.login_ip_limit) {
+                (0, _) => false,
+                (_, 0) => true,
+                (old, new) => new > old,
+            },
+            "auth_max_failures" => self.auth_max_failures > before.auth_max_failures,
+            "auth_lockout_s" => self.auth_lockout_s < before.auth_lockout_s,
+            "auth_refresh_max_hours" => self.auth_refresh_max_hours > before.auth_refresh_max_hours,
+            "password_min_len" => self.password_min_len < before.password_min_len,
+            "password_classes" => self.password_classes < before.password_classes,
+            "printer_idle_heat_off_min" => {
+                self.printer_idle_heat_off_min > before.printer_idle_heat_off_min
+            }
+            "job_schedule_grace_min" => self.job_schedule_grace_min > before.job_schedule_grace_min,
+            // a switch: it moved to the side that is not the recommended one
+            _ => self.value(key) != before.value(key) && !self.is_safe(key),
+        }
+    }
+
     /// Sets a key from a JSON value, with the same ranges `server.cfg` has.
     pub fn set(&mut self, key: &str, value: &Value) -> Result<(), PolicyError> {
         match key {
@@ -414,12 +441,27 @@ impl Policy {
         value: &Value,
         confirm_weak: bool,
     ) -> Result<(Hot, Hot), PolicyError> {
+        self.change_as(key, value, confirm_weak, true)
+    }
+
+    /// [`Policy::change`] for a request: with `proved` false a change that lowers the security is refused. It is looked at against the values in force at
+    /// that moment, so another change made in between cannot turn it into a looser one unnoticed.
+    pub fn change_as(
+        &self,
+        key: &str,
+        value: &Value,
+        confirm_weak: bool,
+        proved: bool,
+    ) -> Result<(Hot, Hot), PolicyError> {
         let mut guard = self.hot.locked();
         let before = guard.clone();
         let mut after = before.clone();
         after.set(key, value)?;
         if !after.is_safe(key) && !confirm_weak {
             return Err(PolicyError::WeakNeedsConfirm);
+        }
+        if !proved && after.loosens(&before, key) {
+            return Err(PolicyError::NeedsProof);
         }
         // only the keys that were changed here are kept, so a key nobody changed here still follows the file of the settings
         let mut kept: serde_json::Map<String, Value> = store::read_json(&self.path)
@@ -458,6 +500,47 @@ mod tests {
         }
         assert!(!hot.is_safe("password_classes"));
         assert!(hot.value("session_hours").is_none());
+    }
+
+    #[test]
+    fn only_a_change_that_lowers_the_security_asks_for_the_proof() {
+        let base = Hot::from_config(&ServerConfig::default());
+        let moved = |from: &Hot, key: &str, value: Value| {
+            let mut to = from.clone();
+            to.set(key, &value).unwrap();
+            to.loosens(from, key)
+        };
+        // the key, a value that is stricter than the one in the middle, the middle one and a looser one
+        for (key, stricter, middle, looser) in [
+            ("login_ip_limit", json!(5), json!(10), json!(20)),
+            ("login_ip_limit", json!(5), json!(10), json!(0)),
+            ("auth_max_failures", json!(3), json!(5), json!(6)),
+            ("auth_lockout_s", json!(600), json!(300), json!(200)),
+            ("auth_refresh_max_hours", json!(10), json!(20), json!(30)),
+            ("password_min_len", json!(16), json!(14), json!(12)),
+            ("password_classes", json!(4), json!(3), json!(2)),
+            ("printer_idle_heat_off_min", json!(10), json!(20), json!(30)),
+            ("job_schedule_grace_min", json!(1), json!(3), json!(5)),
+        ] {
+            let mut from = base.clone();
+            from.set(key, &middle).unwrap();
+            assert!(moved(&from, key, looser), "{key}");
+            assert!(!moved(&from, key, stricter), "{key}");
+            assert!(!moved(&from, key, middle), "{key}");
+        }
+        // every switch: one side asks, the other and staying do not
+        for key in KEYS {
+            let Some(Value::Bool(now)) = base.value(key) else {
+                continue;
+            };
+            let mut other = base.clone();
+            other.set(key, &json!(!now)).unwrap();
+            let looser = if other.is_safe(key) { &base } else { &other };
+            let stricter = if other.is_safe(key) { &other } else { &base };
+            assert!(looser.loosens(stricter, key), "{key}");
+            assert!(!stricter.loosens(looser, key), "{key}");
+            assert!(!looser.loosens(looser, key), "{key}");
+        }
     }
 
     #[test]

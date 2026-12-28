@@ -4,14 +4,16 @@
 // GPL-3.0-or-later - see LICENSE
 // =============================================================================
 //! The interface of the update of the firmware of the nodes, under `/api/v1/node-updates`: an administrator registers a node (its key is in that answer and in no other),
-//! sends it a signed image, sees what it would change and confirms it, and revokes the key. A token of a program neither registers nor updates. Every step is in the audit,
+//! sends it a signed image, sees what it would change and confirms it, and revokes the key. A token of a program neither registers nor updates. Sending an image, and
+//! confirming the certificate of a node reached over HTTPS, ask again for the password of the login (and the code of the second step). Every step is in the audit,
 //! never with a key.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Instant;
 
-use axum::extract::{DefaultBodyLimit, Path, State};
-use axum::http::StatusCode;
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, State};
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{delete, get, post};
 use axum::Router;
 use base64::Engine;
@@ -32,6 +34,10 @@ pub fn routes() -> Router<Shared> {
         .route("/api/v1/node-updates", get(list).post(add))
         .route("/api/v1/node-updates/:id", delete(remove))
         .route("/api/v1/node-updates/:id/info", get(info))
+        .route(
+            "/api/v1/node-updates/:id/certificate",
+            get(certificate).post(confirm_certificate),
+        )
         .route(
             "/api/v1/node-updates/:id/image",
             post(image).layer(DefaultBodyLimit::max(BODY_LIMIT)),
@@ -77,6 +83,8 @@ fn view(t: &Target) -> Value {
     json!({
         "id": t.id, "name": t.name, "kind": t.kind, "board": t.board, "address": t.address,
         "machine": t.machine, "added_by": t.added_by, "added_at": t.added_at,
+        "scheme": t.scheme, "certificate_sha256": t.certificate, "certificate_confirmed": t.certificate.is_some(),
+        "certificate_changed": t.certificate_changed,
     })
 }
 
@@ -102,6 +110,9 @@ struct NewTarget {
     board: String,
     address: String,
     machine: String,
+    /// `http` (when it is not sent) or `https`.
+    #[serde(default)]
+    scheme: Option<String>,
 }
 
 fn machine_exists(s: &Shared, machine: &str) -> bool {
@@ -127,6 +138,9 @@ async fn add(
         kind: b.kind,
         board: b.board,
         address: b.address,
+        scheme: b.scheme.unwrap_or_else(|| "http".into()),
+        certificate: None,
+        certificate_changed: None,
         machine: b.machine,
         key: String::new(),
         added_by: who.name.clone(),
@@ -138,10 +152,16 @@ async fn add(
         &who,
         &[("node", &t.id), ("kind", &t.kind), ("machine", &t.machine)],
     );
+    // over HTTPS the certificate is read now, for the person to confirm; a node that does not answer yet is read later
+    let shown = if t.scheme == "https" {
+        nu::shown_certificate(&t).await.ok()
+    } else {
+        None
+    };
     // the only answer that carries the key: it is pasted at the panel of the node
     Ok((
         StatusCode::CREATED,
-        axum::Json(json!({ "node": view(&t), "key": t.key })),
+        axum::Json(json!({ "node": view(&t), "key": t.key, "certificate_shown": shown })),
     ))
 }
 
@@ -160,6 +180,121 @@ fn target(s: &Shared, id: &str) -> Result<Target, UpdateError> {
     s.node_updates.get(id).ok_or(UpdateError::Unknown)
 }
 
+/// Writes the warning of another certificate in the list of nodes and in the audit, once for each certificate.
+fn certificate_changed(s: &Shared, who: &Identity, t: &Target, shown: &str) {
+    if s.node_updates.certificate_shown(&t.id, Some(shown)) {
+        crate::api::note(
+            s,
+            "node_update_certificate_changed",
+            who,
+            &[("node", &t.id), ("sha256", shown)],
+        );
+    }
+}
+
+/// Asks a node what it runs; over HTTPS, keeps or lifts the warning about its certificate.
+async fn ask(s: &Shared, who: &Identity, t: &Target) -> Result<Info, UpdateError> {
+    let answer = nu::ask(t).await;
+    match &answer {
+        Ok(_) => {
+            s.node_updates.certificate_shown(&t.id, None);
+        }
+        Err(UpdateError::CertificateChanged(shown)) => certificate_changed(s, who, t, shown),
+        Err(_) => {}
+    }
+    answer
+}
+
+/// The certificate a node reached over HTTPS shows now, next to the confirmed one.
+fn https_target(s: &Shared, id: &str) -> Result<Target, UpdateError> {
+    let t = target(s, id)?;
+    if t.scheme != "https" {
+        return Err(UpdateError::Bad(
+            "this node is reached over plain HTTP: it has no certificate to confirm".into(),
+        ));
+    }
+    Ok(t)
+}
+
+async fn certificate(
+    State(s): State<Shared>,
+    Authed(who, _): Authed,
+    Path(id): Path<String>,
+) -> ApiResult {
+    admin(&who)?;
+    on(&s)?;
+    let t = https_target(&s, &id)?;
+    let shown = nu::shown_certificate(&t).await?;
+    match &t.certificate {
+        Some(pinned) if *pinned != shown => certificate_changed(&s, &who, &t, &shown),
+        _ => {
+            s.node_updates.certificate_shown(&t.id, None);
+        }
+    }
+    Ok(axum::Json(json!({
+        "node": t.id, "shown_sha256": shown, "certificate_sha256": t.certificate,
+        "certificate_confirmed": t.certificate.is_some(),
+        "matches": t.certificate.as_ref().map(|pinned| *pinned == shown),
+    })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConfirmCertificate {
+    /// The fingerprint the person looked at.
+    sha256: String,
+    #[serde(default)]
+    confirm: bool,
+    #[serde(default)]
+    account_password: Option<String>,
+    #[serde(default)]
+    code: Option<String>,
+}
+
+/// Pins the certificate of a node, once: the person compared its fingerprint with the one of the panel of the node.
+async fn confirm_certificate(
+    State(s): State<Shared>,
+    peer: Option<ConnectInfo<SocketAddr>>,
+    headers: HeaderMap,
+    Authed(who, _): Authed,
+    Path(id): Path<String>,
+    ApiJson(b): ApiJson<ConfirmCertificate>,
+) -> ApiResult {
+    person(&who)?;
+    on(&s)?;
+    https_target(&s, &id)?;
+    if !b.confirm {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "confirm_required",
+            "send confirm: true to trust this certificate",
+        ));
+    }
+    let ip = crate::api::client_ip(&s, peer, &headers);
+    crate::api_totp::confirm_identity(&s, &who, ip, b.account_password, b.code).await?;
+    let t = https_target(&s, &id)?;
+    let shown = nu::shown_certificate(&t).await?;
+    if let Some(pinned) = t.certificate.as_deref().filter(|p| *p != shown) {
+        certificate_changed(&s, &who, &t, &shown);
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "node_certificate_changed",
+            format!("the node shows another certificate ({shown}) than the confirmed one ({pinned}): revoke the node and register it again if the change is yours"),
+        ));
+    }
+    if crate::bambu::normalize_fingerprint(&b.sha256).as_deref() != Some(shown.as_str()) {
+        return Err(UpdateError::CertificateChanged(shown).into());
+    }
+    s.node_updates.confirm_certificate(&t.id, &shown)?;
+    crate::api::note(
+        &s,
+        "node_update_certificate_confirmed",
+        &who,
+        &[("node", &t.id), ("sha256", &shown)],
+    );
+    Ok(axum::Json(json!({ "node": view(&target(&s, &id)?) })))
+}
+
 async fn info(
     State(s): State<Shared>,
     Authed(who, _): Authed,
@@ -168,9 +303,9 @@ async fn info(
     admin(&who)?;
     on(&s)?;
     let t = target(&s, &id)?;
-    let i = nu::ask(&t.address).await?;
+    let i = ask(&s, &who, &t).await?;
     Ok(axum::Json(json!({
-        "node": view(&t), "version": i.version, "board": i.board, "product": i.product, "enabled": i.enabled,
+        "node": view(&target(&s, &id)?), "version": i.version, "board": i.board, "product": i.product, "enabled": i.enabled,
     })))
 }
 
@@ -256,7 +391,7 @@ async fn image(
         return Err(UpdateError::Unsigned.into());
     }
     idle(&s, &t.machine)?;
-    let i = nu::ask(&t.address).await?;
+    let i = ask(&s, &who, &t).await?;
     if let Err(e) = fits(&t, &i, &facts) {
         crate::api::note(
             &s,
@@ -300,11 +435,17 @@ struct Confirm {
     sha256: String,
     #[serde(default)]
     confirm: bool,
+    #[serde(default)]
+    account_password: Option<String>,
+    #[serde(default)]
+    code: Option<String>,
 }
 
 /// Sends the checked image to the node, after the person confirmed this very one.
 async fn send(
     State(s): State<Shared>,
+    peer: Option<ConnectInfo<SocketAddr>>,
+    headers: HeaderMap,
     Authed(who, _): Authed,
     Path(id): Path<String>,
     ApiJson(b): ApiJson<Confirm>,
@@ -318,6 +459,9 @@ async fn send(
             "send confirm: true to update the node: it restarts",
         ));
     }
+    // as an action on an account: the person proves again who they are
+    let ip = crate::api::client_ip(&s, peer, &headers);
+    crate::api_totp::confirm_identity(&s, &who, ip, b.account_password, b.code).await?;
     // a task of its own: a client that goes away neither cuts the upload nor leaves it out of the audit
     let task = tokio::spawn(async move {
         let t = target(&s, &id)?;
@@ -325,7 +469,7 @@ async fn send(
         let _held = s.node_updates.hold(&t.machine)?;
         // looked at with the machine held: nothing starts from here to the end
         idle(&s, &t.machine)?;
-        let i = nu::ask(&t.address).await?;
+        let i = ask(&s, &who, &t).await?;
         fits(&t, &i, &staged.facts)?;
         on(&s).map_err(|_| UpdateError::Off)?;
         s.node_updates.unstage();
@@ -340,6 +484,9 @@ async fn send(
             ],
         );
         let outcome = nu::upload(&t, &i, &staged).await;
+        if let Err(UpdateError::CertificateChanged(shown)) = &outcome {
+            certificate_changed(&s, &who, &t, shown);
+        }
         let why = outcome.as_ref().err().map_or("ok", UpdateError::code);
         crate::api::note(
             &s,

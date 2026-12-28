@@ -162,7 +162,7 @@ job_schedule_grace_min = 5
 # takes effect at once.
 hand_motion_enabled = false
 # ---- updating the firmware of the drilling nodes from the server (docs/NODE_UPDATE.md). Off by default. On, an administrator who logged in registers each node (the server
-# makes a key that is pasted once at the panel of the node), sends it a signed image and confirms it; the machine of the node has to be still. A switch of the security
+# makes a key that is pasted once at the panel of the node), sends it a signed image and confirms it with the password again; the machine of the node has to be still. A node may be reached over HTTPS, trusting only the certificate whose fingerprint a person confirmed. A switch of the security
 # page of Studio that takes effect at once.
 node_update_enabled = false
 # ---- Fabrication (docs/FABRICATION.md): the branches of manufacture of the .eh3d files of the project store, the package for a factory and the results of a lot.

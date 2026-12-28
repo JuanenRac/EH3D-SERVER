@@ -1,22 +1,34 @@
 # Updating the firmware of a node from the server
 
-The server can send a signed firmware image to the drilling nodes (EH3D-NODE-BUNGARD and EH3D-NODE-BUNGARD-AUX). The screens and the pick-and-place nodes are not part of it. It is **off by default** (`node_update_enabled`) and it has only run against a node in memory: **nothing has run on a real node**, and the nodes do not have their part yet. This document is the contract they follow.
+The server can send a signed firmware image to the drilling nodes (EH3D-NODE-BUNGARD and EH3D-NODE-BUNGARD-AUX). The screens and the pick-and-place nodes are not part of it. It is **off by default** (`node_update_enabled`) and it has only run against a node in memory: **nothing has run on a real node**. This document is the contract the nodes follow.
 
 ## What an administrator does
 
 1. Switches `node_update_enabled` on (the security page or `server.cfg`; a token of a program can switch it off, not on).
-2. Registers the node: `POST /api/v1/node-updates` `{"name", "kind": "bungard"|"aux", "board": "s3-eth"|"s3-wifi"|"p4-eth", "address": "host:port", "machine"}`. The server makes a key of 32 random bytes and answers it as 64 hex digits **this one time**.
+2. Registers the node: `POST /api/v1/node-updates` `{"name", "kind": "bungard"|"aux", "board": "s3-eth"|"s3-wifi"|"p4-eth", "address": "host:port", "machine", "scheme": "http"|"https"}` (`http` when it is not sent; with no port, 80 or 443). The server makes a key of 32 random bytes and answers it as 64 hex digits **this one time**. For `https` the answer also has `certificate_shown`, the fingerprint the node showed (`null` when it did not answer): confirm it as below.
 3. Pastes the key at the panel of the node (behind the password of the node) and switches the server updates on there.
 4. Sends the image and the `.sig` of the release: `POST /api/v1/node-updates/{id}/image` `{"image": <base64>, "signature": <text>}`. Nothing is written on the node: the server checks the signature of the releases, the project, board and version of the image, the node itself and that the machine is still, and says what would change.
-5. Confirms that very image: `POST /api/v1/node-updates/{id}/send` `{"sha256", "confirm": true}`, the same person, within ten minutes, once.
+5. Confirms that very image: `POST /api/v1/node-updates/{id}/send` `{"sha256", "confirm": true, "account_password", "code"}`, the same person, within ten minutes, once. The password of the login is typed again and, with the second step on, a code (`403 account_password_required`, `account_code_required`, `wrong_password`, `totp_invalid`, `totp_used`, `429 throttled`; `docs/AUTH.md`).
 
 `DELETE /api/v1/node-updates/{id}` revokes: the server forgets the key. Switch the updates off at the node or give it a new key too.
 
-A token of a program neither registers a node nor updates one. While an image is being sent no job starts on the machine of the node. Every step is written in the audit (`node_update_add`, `node_update_checked`, `node_update_refused`, `node_update_send`, `node_update_result`, `node_update_revoke`), never with a key. The key is kept in `node-update.json` of the data folder (readable only by the account of the server, inside the encrypted backup) and no answer or log shows it after the registration.
+A token of a program neither registers a node nor updates one. While an image is being sent no job starts on the machine of the node. Every step is written in the audit (`node_update_add`, `node_update_checked`, `node_update_refused`, `node_update_send`, `node_update_result`, `node_update_revoke`, `node_update_certificate_confirmed`, `node_update_certificate_changed`), never with a key. The key is kept in `node-update.json` of the data folder (readable only by the account of the server, inside the encrypted backup) and no answer or log shows it after the registration.
+
+## HTTP or HTTPS
+
+The panel of a node answers on plain HTTP, on HTTPS or on both, with a certificate it made for itself: no authority signs it and it has no name that could be checked. So an `https` node is trusted **by the SHA-256 fingerprint of its certificate**, which a person confirms once:
+
+1. `GET /api/v1/node-updates/{id}/certificate` (administrator) makes only the TLS handshake and answers `shown_sha256`, the confirmed `certificate_sha256` and `matches`.
+2. The person compares `shown_sha256` with the fingerprint of the panel of the node (`cert_sha256` in its settings).
+3. `POST /api/v1/node-updates/{id}/certificate` `{"sha256", "confirm": true, "account_password", "code"}` (a person who is an administrator) keeps it. The fingerprint has to be the one the node shows at that moment.
+
+With no confirmed fingerprint nothing is asked of the node nor sent to it (`409 node_certificate_unconfirmed`). When the node shows another certificate the TLS handshake is refused before any byte of a request is written: the answer is `409 node_certificate_changed`, the node in the list carries `certificate_changed` with the fingerprint that was shown, and the audit has `node_update_certificate_changed`. **A confirmed fingerprint is never replaced**: after a change that is yours (a factory reset makes a new certificate) revoke the node and register it again, which makes a new key too. The chain of authorities, the name and the dates of the certificate are not checked.
+
+A node registered as `http` is reached over plain HTTP as before (a node in its HTTPS-only mode still answers these two routes over HTTP while its server updates are on). The scheme of a registered node cannot be edited: revoke it and register it again.
 
 ## The contract of the node: `eh3d-node-update/1`
 
-The node speaks HTTP on its panel address. Its setting for server updates is off by default; the key is write-only there.
+The node speaks HTTP, or HTTPS, on its panel address. Its setting for server updates is off by default; the key is write-only there.
 
 ### `GET /api/v1/server-update` (no login)
 

@@ -147,6 +147,8 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("no_inspection", 404, "No quality check has been made on this machine since the server started."),
     ("no_project", 422, "The artifact a task works on does not exist or cannot be seen."),
     ("no_work", 422, "The job has no holes, no paths and no lines to run."),
+    ("node_certificate_changed", 409, "The node shows another certificate than the confirmed one: nothing was sent to it."),
+    ("node_certificate_unconfirmed", 409, "The certificate of the node has not been confirmed by a person."),
     ("node_unreachable", 502, "The node did not answer or the connection was cut while the image was sent; the node keeps the firmware it runs."),
     ("node_update_disabled", 409, "The node does not take updates from the server: its panel has it off, or its firmware has no such thing."),
     ("node_update_off", 409, "Updating the firmware of the nodes is off: the switch node_update_enabled (the security page or server.cfg)."),

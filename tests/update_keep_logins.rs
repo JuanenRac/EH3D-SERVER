@@ -69,7 +69,7 @@ async fn turn_on(s: &Server, token: &str) {
         Method::PUT,
         POLICY,
         Some(token),
-        Some(json!({"key": "update_keep_logins", "value": true, "confirm_weak": true})),
+        Some(json!({"key": "update_keep_logins", "value": true, "confirm_weak": true, "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");

@@ -47,7 +47,7 @@ A phone asks for its own unlock before it moves a machine; a browser has none. S
 
 `fabrication_enabled` (off by default, takes effect at once) opens the fabrication routes (`docs/FABRICATION.md`); turning it on needs the confirmation of a looser value.
 
-`node_update_enabled` (off by default, takes effect at once) lets an administrator send a drilling node a signed firmware image from the server (`docs/NODE_UPDATE.md`). Turning it on needs a person who is an administrator and the confirmation of a looser value; a token of a program can switch it off, not on, and neither registers a node nor updates one.
+`node_update_enabled` (off by default, takes effect at once) lets an administrator send a drilling node a signed firmware image from the server (`docs/NODE_UPDATE.md`). Turning it on needs a person who is an administrator and the confirmation of a looser value; a token of a program can switch it off, not on, and neither registers a node nor updates one. Sending an image to a node (`POST /node-updates/{id}/send`) and confirming the certificate of a node reached over HTTPS (`POST /node-updates/{id}/certificate`) ask for the password of the login again (`account_password`, and `code` with the second step on), with the answers of "Asked again" below.
 
 ## Who a user is
 
@@ -104,9 +104,11 @@ Off until a person turns it on for their own account, in Studio. It asks, beside
 | `POST /tokens`, `POST /tokens/{id}/rotate` | always (rotate takes `{"account_password", "code"?}`) |
 | `DELETE /users/{name}/totp` | always (it takes the same body) |
 | `POST /auth/stations`, `PUT /auth/stations/{id}` | with `login_without_code: true` |
-| `PUT /auth/policy` | switching `tokens_manage_accounts` on |
+| `PUT /auth/policy` | every change that lowers the security, and switching `backup_enabled` on (below) |
 
 Nobody needs to have the second step on for this: without it the password is enough. Deleting a user or a token, closing logins and every change that only takes away ask nothing. A token of a program has no password to type: it is refused (`403 forbidden`) on all of these unless an administrator switches `tokens_manage_accounts` on (off by default), and then only for users and tokens, within the limits of `docs/API.md`; the second step and the stations stay for a person.
+
+**Asked again on the switches of security.** `PUT /auth/policy` asks for `account_password` (and `code` with the second step on) when the change **lowers the security**, whether or not the new value is still a recommended one: a switch moved away from its recommended side, `login_ip_limit` raised or set to 0, `auth_max_failures`, `auth_refresh_max_hours`, `printer_idle_heat_off_min` or `job_schedule_grace_min` raised, `auth_lockout_s`, `password_min_len` or `password_classes` lowered. A looser value that needs `confirm_weak` and does not have it is still `409 weak_confirm_required`, with nothing asked. A change that hardens, or leaves the value as it is, asks nothing (switching `backup_enabled` or `tokens_manage_accounts` on asks also when it is on already). A token of a program only hardens: a change that lowers is `403 forbidden`, with `tokens_manage_accounts` on too.
 
 **What is not asked.** A token of a program has no code. The unlock to move a machine by hand keeps asking for the password only.
 

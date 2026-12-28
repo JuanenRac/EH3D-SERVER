@@ -267,7 +267,7 @@ async fn a_file_a_program_uploads_is_held_on_a_queue_that_starts_by_itself() {
             Method::PUT,
             "/api/v1/auth/policy",
             Some(&boss),
-            Some(json!({"key": key, "value": true, "confirm_weak": true})),
+            Some(json!({"key": key, "value": true, "confirm_weak": true, "account_password": "una-clave-larga"})),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");

@@ -385,7 +385,7 @@ async fn the_switch_of_the_run_changes_while_the_server_runs() {
         Method::PUT,
         "/api/v1/auth/policy",
         Some(&boss),
-        Some(json!({"key": "design_run", "value": true, "confirm_weak": true})),
+        Some(json!({"key": "design_run", "value": true, "confirm_weak": true, "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{policy}");
@@ -508,7 +508,7 @@ async fn the_policy_changes_what_can_change_and_refuses_the_rest() {
         Method::PUT,
         url,
         Some(&boss),
-        Some(json!({"key": "url_token", "value": true, "confirm_weak": true})),
+        Some(json!({"key": "url_token", "value": true, "confirm_weak": true, "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
