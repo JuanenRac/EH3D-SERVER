@@ -16,7 +16,6 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path as DiskPath, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -56,7 +55,9 @@ const PENDING_FOR: Duration = Duration::from_secs(600);
 /// The longest text of a revision, a time or a profile name.
 const MAX_TEXT: usize = 200;
 
-static BUSY: AtomicUsize = AtomicUsize::new(0);
+/// Requests at work now, by the temporary folder of their server: one process may hold more than one.
+static BUSY: LazyLock<Mutex<HashMap<PathBuf, usize>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 static PENDING: LazyLock<Mutex<HashMap<String, Pending>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -94,21 +95,29 @@ struct Pending {
 }
 
 /// One of the places to work on a file; given back when it is dropped.
-struct Slot;
+struct Slot(PathBuf);
 
 impl Slot {
-    fn take() -> Result<Slot, ApiError> {
-        if BUSY.fetch_add(1, Ordering::SeqCst) >= MAX_AT_ONCE {
-            BUSY.fetch_sub(1, Ordering::SeqCst);
+    fn take(place: PathBuf) -> Result<Slot, ApiError> {
+        let mut at_work = BUSY.locked();
+        let count = at_work.entry(place.clone()).or_insert(0);
+        if *count >= MAX_AT_ONCE {
             return Err(busy());
         }
-        Ok(Slot)
+        *count += 1;
+        Ok(Slot(place))
     }
 }
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        BUSY.fetch_sub(1, Ordering::SeqCst);
+        let mut at_work = BUSY.locked();
+        if let Some(count) = at_work.get_mut(&self.0) {
+            *count -= 1;
+            if *count == 0 {
+                at_work.remove(&self.0);
+            }
+        }
     }
 }
 
@@ -290,10 +299,15 @@ fn commit(
     Ok(outcome.version)
 }
 
+fn place_of(s: &Shared) -> PathBuf {
+    s.pstore.book.locked().scratch()
+}
+
 async fn work<T: Send + 'static>(
+    place: PathBuf,
     f: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
 ) -> Result<T, ApiError> {
-    let slot = Slot::take()?;
+    let slot = Slot::take(place)?;
     tokio::task::spawn_blocking(move || {
         let _slot = slot;
         f()
@@ -383,7 +397,7 @@ async fn overview(
 ) -> Result<Response, ApiError> {
     allowed(&s, &who, &app, false)?;
     let file = file_name(q.file)?;
-    let (sha, view) = work(move || {
+    let (sha, view) = work(place_of(&s), move || {
         let w = load(&s, &who, &app, &id, &file)?;
         let view = view_of(&mut open(&w.path)?, &file, &w.sha);
         Ok((w.sha, view))
@@ -416,7 +430,7 @@ async fn create_file(
             "a project needs a name of at most 200 characters",
         ));
     }
-    let (sha, view) = work(move || {
+    let (sha, view) = work(place_of(&s), move || {
         let base = {
             let book = s.pstore.book.locked();
             match book.locate(&app, &id, &who, &file, None) {
@@ -550,7 +564,7 @@ async fn read_branch(
     allowed(&s, &who, &app, false)?;
     known_branch(&branch)?;
     let file = file_name(q.file)?;
-    let (sha, view) = work(move || {
+    let (sha, view) = work(place_of(&s), move || {
         let w = load(&s, &who, &app, &id, &file)?;
         let view = branch_view(&mut open(&w.path)?, &branch, &w.sha)?;
         Ok((w.sha, view))
@@ -569,7 +583,7 @@ async fn read_content(
     known_branch(&branch)?;
     let file = file_name(q.file)?;
     let name = q.name.unwrap_or_default();
-    let bytes = work(move || {
+    let bytes = work(place_of(&s), move || {
         let w = load(&s, &who, &app, &id, &file)?;
         let mut project = open(&w.path)?;
         let found = project
@@ -623,7 +637,7 @@ async fn write_branch(
     }
     let file = file_name(q.file)?;
     let tag = if_match(&headers);
-    let (sha, view) = work(move || {
+    let (sha, view) = work(place_of(&s), move || {
         let mut added = BTreeMap::new();
         for (name, text) in b.files {
             if name == "branch.json" || name == format!("{branch}.json") {
@@ -785,7 +799,7 @@ async fn export_plan(
     allowed(&s, &who, &app, false)?;
     let file = file_name(q.file)?;
     let options = options_of(b, &who)?;
-    let view = work(move || {
+    let view = work(place_of(&s), move || {
         let w = load(&s, &who, &app, &id, &file)?;
         let mut project = open(&w.path)?;
         let package = export::plan(&mut project, &options).map_err(refused)?;
@@ -890,7 +904,7 @@ async fn export_prepare(
     let public_key = key_of(&b.public_key)?;
     let options = options_of(b.export, &who)?;
     let passwords = b.encrypt;
-    let view = work(move || {
+    let view = work(place_of(&s), move || {
         let w = load(&s, &who, &app, &id, &file)?;
         let mut project = open(&w.path)?;
         let plan = export::plan(&mut project, &options).map_err(refused)?;
@@ -995,7 +1009,7 @@ async fn export_sign(
         .ok()
         .filter(|x| x.len() == 64)
         .ok_or_else(bad_signature)?;
-    let (bytes, download) = work(move || {
+    let (bytes, download) = work(place_of(&s), move || {
         let owner = who.owner();
         let item = {
             let mut pending = PENDING.locked();
@@ -1146,7 +1160,7 @@ async fn inspect_results(
     allowed(&s, &who, &app, true)?;
     let file = file_name(q.file)?;
     let body = bytes_of(body)?;
-    let view = work(move || {
+    let view = work(place_of(&s), move || {
         let w = load(&s, &who, &app, &id, &file)?;
         let found = incoming(&w, &body, q.pubkey.as_deref())?;
         Ok(incoming_view(&found, &w.sha))
@@ -1168,7 +1182,7 @@ async fn import_results(
     let body = bytes_of(body)?;
     let tag = if_match(&headers);
     let replace = q.replace.unwrap_or(false);
-    let (sha, view) = work(move || {
+    let (sha, view) = work(place_of(&s), move || {
         let mut w = load(&s, &who, &app, &id, &file)?;
         precondition(&s, tag.as_deref(), &w.sha)?;
         let found = incoming(&w, &body, q.pubkey.as_deref())?;
