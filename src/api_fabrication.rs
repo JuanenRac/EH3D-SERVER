@@ -326,6 +326,7 @@ struct FileQuery {
     name: Option<String>,
     pubkey: Option<String>,
     replace: Option<bool>,
+    accept_unsigned: Option<bool>,
 }
 
 // ----- the file and its branches ---------------------------------------------------------------
@@ -1093,8 +1094,27 @@ fn sign_copy(item: &Pending, signature: Vec<u8>) -> Result<Vec<u8>, ApiError> {
 
 // ----- the return of a factory -----------------------------------------------------------------
 
-/// The file of the factory checked against the file of the project. A lot of another project is always refused.
-fn incoming(w: &Work, body: &[u8], pubkey: Option<&str>) -> Result<results::Incoming, ApiError> {
+/// Results that no given key stands behind are taken only when an administrator asks for it.
+fn unsigned_wanted(asked: Option<bool>, who: &Identity) -> Result<bool, ApiError> {
+    let asked = asked.unwrap_or(false);
+    if asked && who.role < Role::Admin {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "only an administrator takes results without a signature that verifies",
+        ));
+    }
+    Ok(asked)
+}
+
+/// The file of the factory checked against the file of the project. A lot of another project is always refused,
+/// and so are results without a signature that verifies, unless `accept_unsigned` was asked for.
+fn incoming(
+    w: &Work,
+    body: &[u8],
+    pubkey: Option<&str>,
+    accept_unsigned: bool,
+) -> Result<results::Incoming, ApiError> {
     let path = w.scratch.file("return.eh3d");
     std::fs::write(&path, body).map_err(|_| PError::Storage)?;
     let mut returned = open(&path)?;
@@ -1117,8 +1137,16 @@ fn incoming(w: &Work, body: &[u8], pubkey: Option<&str>) -> Result<results::Inco
         .signatures
         .values()
         .any(|status| *status == SignatureStatus::Invalid)
+        || returned.project_signature(verifier) == SignatureStatus::Invalid
     {
         return Err(bad_signature());
+    }
+    if !found.verified && !accept_unsigned {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "fabrication_results_unverified",
+            "no signature of the results verifies against a given key: send the key of the factory in pubkey",
+        ));
     }
     Ok(found)
 }
@@ -1147,7 +1175,16 @@ fn incoming_view(found: &results::Incoming, sha: &str) -> Value {
         })
         .collect();
     let warning = (!found.notes.is_empty()).then_some(manufacture::NOTE_WARNING);
-    json!({ "tag": sha, "lots": lots, "note_warning": warning })
+    json!({ "tag": sha, "lots": lots, "verified": found.verified, "note_warning": warning })
+}
+
+fn note_unsigned(s: &Shared, who: &Identity, app: &str, id: &str, file: &str) {
+    note(
+        s,
+        "fabrication_unsigned_accepted",
+        who,
+        &[("app", app), ("project", id), ("file", file)],
+    );
 }
 
 async fn inspect_results(
@@ -1160,9 +1197,13 @@ async fn inspect_results(
     allowed(&s, &who, &app, true)?;
     let file = file_name(q.file)?;
     let body = bytes_of(body)?;
+    let unsigned_ok = unsigned_wanted(q.accept_unsigned, &who)?;
     let view = work(place_of(&s), move || {
         let w = load(&s, &who, &app, &id, &file)?;
-        let found = incoming(&w, &body, q.pubkey.as_deref())?;
+        let found = incoming(&w, &body, q.pubkey.as_deref(), unsigned_ok)?;
+        if !found.verified {
+            note_unsigned(&s, &who, &app, &id, &file);
+        }
         Ok(incoming_view(&found, &w.sha))
     })
     .await?;
@@ -1182,10 +1223,14 @@ async fn import_results(
     let body = bytes_of(body)?;
     let tag = if_match(&headers);
     let replace = q.replace.unwrap_or(false);
+    let unsigned_ok = unsigned_wanted(q.accept_unsigned, &who)?;
     let (sha, view) = work(place_of(&s), move || {
         let mut w = load(&s, &who, &app, &id, &file)?;
         precondition(&s, tag.as_deref(), &w.sha)?;
-        let found = incoming(&w, &body, q.pubkey.as_deref())?;
+        let found = incoming(&w, &body, q.pubkey.as_deref(), unsigned_ok)?;
+        if !found.verified {
+            note_unsigned(&s, &who, &app, &id, &file);
+        }
         if !found.conflicts.is_empty() && !replace {
             return Err(ApiError::new(
                 StatusCode::CONFLICT,

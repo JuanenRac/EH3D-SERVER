@@ -16208,6 +16208,7 @@
           "fabrication_off",
           "fabrication_other_project",
           "fabrication_refused",
+          "fabrication_results_unverified",
           "forbidden",
           "forbidden_scope",
           "queue_full",
@@ -16252,6 +16253,15 @@
             "description": "The Ed25519 public key that checks the signature of a lot, 64 hexadecimal digits.",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "accept_unsigned",
+            "in": "query",
+            "required": false,
+            "description": "Take results without a signature that verifies. Administrator only; off unless sent; recorded in the audit.",
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -16334,7 +16344,7 @@
             }
           },
           "422": {
-            "description": "Refused with `bad_app`, `bad_fabrication_file`, `bad_fabrication_signature`, `fabrication_other_project`, `fabrication_refused`, `too_big`.",
+            "description": "Refused with `bad_app`, `bad_fabrication_file`, `bad_fabrication_signature`, `fabrication_other_project`, `fabrication_refused`, `fabrication_results_unverified`, `too_big`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16397,6 +16407,7 @@
           "fabrication_off",
           "fabrication_other_project",
           "fabrication_refused",
+          "fabrication_results_unverified",
           "file_too_big",
           "forbidden",
           "forbidden_scope",
@@ -16446,6 +16457,15 @@
             "description": "The Ed25519 public key that checks the signature of a lot, 64 hexadecimal digits.",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "accept_unsigned",
+            "in": "query",
+            "required": false,
+            "description": "Take results without a signature that verifies. Administrator only; off unless sent; recorded in the audit.",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -16565,7 +16585,7 @@
             }
           },
           "422": {
-            "description": "Refused with `bad_app`, `bad_fabrication_file`, `bad_fabrication_signature`, `fabrication_other_project`, `fabrication_refused`, `too_big`.",
+            "description": "Refused with `bad_app`, `bad_fabrication_file`, `bad_fabrication_signature`, `fabrication_other_project`, `fabrication_refused`, `fabrication_results_unverified`, `too_big`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -32219,6 +32239,10 @@
           },
           "signature_removed": {
             "type": "boolean"
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "A signature of the results verifies against the given key."
           }
         },
         "required": [

@@ -10810,6 +10810,7 @@ paths:
         - fabrication_off
         - fabrication_other_project
         - fabrication_refused
+        - fabrication_results_unverified
         - forbidden
         - forbidden_scope
         - queue_full
@@ -10843,6 +10844,12 @@ paths:
           description: "The Ed25519 public key that checks the signature of a lot, 64 hexadecimal digits."
           schema:
             type: string
+        - name: accept_unsigned
+          in: query
+          required: false
+          description: "Take results without a signature that verifies. Administrator only; off unless sent; recorded in the audit."
+          schema:
+            type: boolean
       requestBody:
         required: true
         content:
@@ -10894,7 +10901,7 @@ paths:
                 error: fabrication_off
                 detail: ""
         "422":
-          description: "Refused with `bad_app`, `bad_fabrication_file`, `bad_fabrication_signature`, `fabrication_other_project`, `fabrication_refused`, `too_big`."
+          description: "Refused with `bad_app`, `bad_fabrication_file`, `bad_fabrication_signature`, `fabrication_other_project`, `fabrication_refused`, `fabrication_results_unverified`, `too_big`."
           content:
             application/json:
               schema:
@@ -10938,6 +10945,7 @@ paths:
         - fabrication_off
         - fabrication_other_project
         - fabrication_refused
+        - fabrication_results_unverified
         - file_too_big
         - forbidden
         - forbidden_scope
@@ -10976,6 +10984,12 @@ paths:
           description: "The Ed25519 public key that checks the signature of a lot, 64 hexadecimal digits."
           schema:
             type: string
+        - name: accept_unsigned
+          in: query
+          required: false
+          description: "Take results without a signature that verifies. Administrator only; off unless sent; recorded in the audit."
+          schema:
+            type: boolean
         - name: replace
           in: query
           required: false
@@ -11051,7 +11065,7 @@ paths:
                 error: file_too_big
                 detail: ""
         "422":
-          description: "Refused with `bad_app`, `bad_fabrication_file`, `bad_fabrication_signature`, `fabrication_other_project`, `fabrication_refused`, `too_big`."
+          description: "Refused with `bad_app`, `bad_fabrication_file`, `bad_fabrication_signature`, `fabrication_other_project`, `fabrication_refused`, `fabrication_results_unverified`, `too_big`."
           content:
             application/json:
               schema:
@@ -21583,6 +21597,9 @@ components:
           type: integer
         signature_removed:
           type: boolean
+        verified:
+          type: boolean
+          description: A signature of the results verifies against the given key.
       required:
         - tag
         - lots

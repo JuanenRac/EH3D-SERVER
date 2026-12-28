@@ -101,6 +101,7 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("fabrication_off", 409, "Fabrication is off: the switch fabrication_enabled (the security page or server.cfg)."),
     ("fabrication_other_project", 422, "The return of a factory is of another project and is never imported."),
     ("fabrication_refused", 422, "The .eh3d file or what was to be written in it was refused by the rules of the format: the detail starts with the EH3D-PKG code."),
+    ("fabrication_results_unverified", 422, "No signature of the return of a factory verifies against a given key: send the key of the factory in pubkey; only an administrator may take it without one (accept_unsigned=true)."),
     ("farm_no_free_printer", 409, "No printer of the list is free, unlatched and able to take the job."),
     ("file_too_big", 413, "The file is bigger than project_max_file_mb."),
     ("firmware_not_newer", 409, "The image is not newer than the firmware the node runs."),

@@ -517,8 +517,9 @@ async fn a_lot_comes_back_and_never_from_another_project() {
     let made = create_file(&s, &boss, &base).await;
     let id = made["project_id"].as_str().unwrap();
     let mut tag = made["tag"].as_str().unwrap().to_string();
-    let import = format!("{base}/results?file={FILE}");
-    let inspect = format!("{base}/results/inspect?file={FILE}");
+    let factory = hex::encode(key().public_key());
+    let import = format!("{base}/results?file={FILE}&pubkey={factory}");
+    let inspect = format!("{base}/results/inspect?file={FILE}&pubkey={factory}");
 
     let foreign = factory_return(
         &folder,
@@ -570,4 +571,50 @@ async fn a_lot_comes_back_and_never_from_another_project() {
 
     let not_a_file = post_return(&s, &boss, &inspect, None, b"not a project").await;
     assert_eq!(not_a_file.error(), "fabrication_refused");
+}
+
+#[tokio::test]
+async fn a_return_nobody_stands_behind_is_refused() {
+    let folder = Folder::new("unsigned");
+    let s = server_with("fab-unsigned", |c| c.fabrication_enabled = true);
+    let boss = admin(&s).await;
+    let operator = user(&s, &boss, "luis", "operator").await;
+    let base = store_project(&s, &boss).await;
+    let made = create_file(&s, &boss, &base).await;
+    let id = made["project_id"].as_str().unwrap();
+    let tag = made["tag"].as_str().unwrap().to_string();
+    let import = format!("{base}/results?file={FILE}");
+    let inspect = format!("{base}/results/inspect?file={FILE}");
+    let bytes = factory_return(&folder, "unsigned", id, "pass");
+
+    // without the key of the factory, and with another key, nothing is taken
+    let other = hex::encode(Ed25519Signer::from_seed(&[9; 32]).public_key());
+    for path in [
+        inspect.clone(),
+        import.clone(),
+        format!("{inspect}&pubkey={other}"),
+        format!("{import}&pubkey={other}"),
+        format!("{import}&accept_unsigned=false"),
+    ] {
+        let reply = post_return(&s, &boss, &path, Some(&tag), &bytes).await;
+        assert_eq!(reply.error(), "fabrication_results_unverified", "{path}");
+    }
+
+    let asked = format!("{import}&accept_unsigned=true");
+    let refused = post_return(&s, &operator, &asked, Some(&tag), &bytes).await;
+    assert_eq!(refused.error(), "forbidden");
+
+    let done = post_return(&s, &boss, &asked, Some(&tag), &bytes).await;
+    assert_eq!(done.status, StatusCode::OK, "{}", done.json());
+    assert_eq!(done.json()["verified"], false);
+    assert_eq!(done.json()["imported"], 1);
+    let (_, audit) = call(
+        &s,
+        Method::GET,
+        "/api/v1/audit?event=fabrication_unsigned_accepted",
+        Some(&boss),
+        None,
+    )
+    .await;
+    assert_eq!(audit["lines"][0]["who"], "juan", "{audit}");
 }

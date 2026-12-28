@@ -445,6 +445,11 @@
     "status": 422
   },
   {
+    "code": "fabrication_results_unverified",
+    "description": "No signature of the return of a factory verifies against a given key: send the key of the factory in pubkey; only an administrator may take it without one (accept_unsigned=true).",
+    "status": 422
+  },
+  {
     "code": "farm_no_free_printer",
     "description": "No printer of the list is free, unlatched and able to take the job.",
     "status": 409

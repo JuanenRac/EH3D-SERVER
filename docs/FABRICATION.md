@@ -49,13 +49,15 @@ Nothing unsigned leaves the server. Branches that lose their own signature on th
 
 ## The return of a factory
 
-`POST .../results/inspect?file=&pubkey=` with the bytes of the factory's `.eh3d` gives `{tag, lots:[{lot, units, failed, notes, signature, present, conflict}], note_warning}` and writes nothing. `POST .../results?file=&pubkey=&replace=` with the same bytes and `If-Match` imports the lots and adds `imported` and `signature_removed`.
+`POST .../results/inspect?file=&pubkey=` with the bytes of the factory's `.eh3d` gives `{tag, lots:[{lot, units, failed, notes, signature, present, conflict}], verified, note_warning}` and writes nothing. `POST .../results?file=&pubkey=&replace=` with the same bytes and `If-Match` imports the lots and adds `imported` and `signature_removed`.
+
+**The results have to be signed.** `pubkey` is the key of the factory: the signature of the file, or else the signature of every lot, has to verify against it. Otherwise both routes answer `422 fabrication_results_unverified`. An administrator, and only an administrator (`403 forbidden` for anyone else), may add `accept_unsigned=true`, after asking the person; the answer then says `verified: false` and the audit records `fabrication_unsigned_accepted`. It is off unless it is in the request.
 
 * A return of **another project** is always refused (`422 fabrication_other_project`); there is no way to force it.
 * A lot that is there with other content is `409 fabrication_lot_conflict`: ask the person, then send `replace=true`. A lot that is there byte for byte is left.
-* A signature of a lot that does not verify with `pubkey` is `422 bad_fabrication_signature`; without `pubkey` it is reported as `signed, not checked`.
+* A signature that is wrong for `pubkey` is `422 bad_fabrication_signature`, with `accept_unsigned` too.
 * Personal data in `production` is refused. Show `notes` and `note_warning` to the person.
 
 ## Errors
 
-`fabrication_off`, `bad_fabrication_file`, `fabrication_file_exists`, `unknown_fabrication_branch`, `fabrication_refused`, `production_by_import`, `fabrication_other_project`, `fabrication_lot_conflict`, `bad_fabrication_signature`, `unknown_fabrication_export`, and those of the store (`unknown_project`, `unknown_file`, `precondition_required`, `precondition_failed`, `locked`, `file_too_big`, `project_quota`) and `queue_full` (three requests work on files at once; four packages wait at most). `docs/error-codes.json` has their statuses.
+`fabrication_off`, `bad_fabrication_file`, `fabrication_file_exists`, `unknown_fabrication_branch`, `fabrication_refused`, `production_by_import`, `fabrication_other_project`, `fabrication_results_unverified`, `fabrication_lot_conflict`, `bad_fabrication_signature`, `unknown_fabrication_export`, and those of the store (`unknown_project`, `unknown_file`, `precondition_required`, `precondition_failed`, `locked`, `file_too_big`, `project_quota`) and `queue_full` (three requests work on files at once; four packages wait at most). `docs/error-codes.json` has their statuses.

@@ -873,6 +873,7 @@ SCHEMAS.update({
                           ["lot", "units", "failed", "notes", "present", "conflict"]),
     "FabricationReturn": obj({
         "tag": S, "lots": arr(ref("FabricationLot")), "note_warning": nullable(S), "imported": I, "signature_removed": B,
+        "verified": {"type": "boolean", "description": "A signature of the results verifies against the given key."},
     }, ["tag", "lots"]),
 })
 FAB = "/apps/{app}/projects/{id}/fabrication"
@@ -897,11 +898,12 @@ op("POST", FAB + "/export/prepare", "store", "operator", "Make a package and giv
 op("POST", FAB + "/export/sign", "store", "operator", "Sign a prepared package and download it", scope="projects:write", body="FabricationSign", ok=(200, BINARY, "application/zip"),
    errors=STORE_ERR + ["fabrication_off", "unknown_fabrication_export", "bad_fabrication_signature", "fabrication_refused", "storage", "queue_full"],
    desc="Only for who prepared it. A wrong signature keeps the package waiting.")
+UNSIGNED_Q = q("accept_unsigned", B, "Take results without a signature that verifies. Administrator only; off unless sent; recorded in the audit.")
 op("POST", FAB + "/results/inspect", "store", "operator", "Check the return of a factory without writing", scope="projects:write", body=BINARY, body_media="application/octet-stream",
-   ok=(200, "FabricationReturn", "application/json"), errors=FAB_ERR + ["fabrication_other_project", "bad_fabrication_signature", "too_big"], query=[FAB_Q, PUBKEY_Q])
+   ok=(200, "FabricationReturn", "application/json"), errors=FAB_ERR + ["fabrication_other_project", "bad_fabrication_signature", "fabrication_results_unverified", "forbidden", "too_big"], query=[FAB_Q, PUBKEY_Q, UNSIGNED_Q])
 op("POST", FAB + "/results", "store", "operator", "Import the lots of the return of a factory", scope="projects:write", body=BINARY, body_media="application/octet-stream",
-   ok=(200, "FabricationReturn", "application/json"), errors=FAB_ERR + FAB_WRITE + ["fabrication_other_project", "fabrication_lot_conflict", "bad_fabrication_signature", "too_big"],
-   query=[FAB_Q, PUBKEY_Q, q("replace", B, "Replace a lot that is there with other content; a person has agreed.")],
+   ok=(200, "FabricationReturn", "application/json"), errors=FAB_ERR + FAB_WRITE + ["fabrication_other_project", "fabrication_lot_conflict", "bad_fabrication_signature", "fabrication_results_unverified", "forbidden", "too_big"],
+   query=[FAB_Q, PUBKEY_Q, UNSIGNED_Q, q("replace", B, "Replace a lot that is there with other content; a person has agreed.")],
    desc="`If-Match` names the version of the file. A lot of another project is always refused.")
 
 # -- the shared catalogs (docs/CATALOGS.md)

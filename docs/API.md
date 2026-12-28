@@ -526,6 +526,7 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `fabrication_off` | 409 | Fabrication is off: the switch fabrication_enabled (the security page or server.cfg). |
 | `fabrication_other_project` | 422 | The return of a factory is of another project and is never imported. |
 | `fabrication_refused` | 422 | The .eh3d file or what was to be written in it was refused by the rules of the format: the detail starts with the EH3D-PKG code. |
+| `fabrication_results_unverified` | 422 | No signature of the return of a factory verifies against a given key: send the key of the factory in pubkey; only an administrator may take it without one (accept_unsigned=true). |
 | `firmware_not_newer` | 409 | The image is not newer than the firmware the node runs. |
 | `firmware_unsigned` | 422 | The image has no good signature of the releases. |
 | `firmware_wrong_node` | 422 | The image or the node at the address is of another firmware or board than the node that was registered. |
