@@ -468,7 +468,7 @@ fn factory_return(folder: &Folder, name: &str, project_id: &str, result: &str) -
     let lot = Lot {
         record: LotRecord {
             schema: 1,
-            lot: "L1".into(),
+            lot: "l1".into(),
             project_id: project_id.to_string(),
             quantity: 1,
             ..LotRecord::default()
@@ -480,7 +480,7 @@ fn factory_return(folder: &Folder, name: &str, project_id: &str, result: &str) -
         }],
         issues: Vec::new(),
     };
-    let lots = BTreeMap::from([("L1".to_string(), lot.to_files().unwrap())]);
+    let lots = BTreeMap::from([("l1".to_string(), lot.to_files().unwrap())]);
     let mut project =
         manufacture::write_lots(project, lots, false, None, "1.0.0", &SaveOptions::default())
             .unwrap();
@@ -566,7 +566,7 @@ async fn a_lot_comes_back_and_never_from_another_project() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(production["lots"]["L1"]["units"][0]["result"], "fail");
+    assert_eq!(production["lots"]["l1"]["units"][0]["result"], "fail");
 
     let not_a_file = post_return(&s, &boss, &inspect, None, b"not a project").await;
     assert_eq!(not_a_file.error(), "fabrication_refused");

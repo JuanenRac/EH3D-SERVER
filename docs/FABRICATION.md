@@ -1,6 +1,6 @@
 # Fabrication
 
-The server side of the branches of manufacture of EH3D-SPEC 1.1 (`code`, `firmware`, `assembly`, `test`, `production`, `product`), of the package for a factory (chapter 10) and of the return of a lot. The formats and their rules are those of the crate `eh3d-project` of EH3D-COMMON; the server does not check them a second way. The server builds, runs, programs and moves nothing. The schemas are the `fabrication` tag of `docs/openapi.yaml`.
+The server side of the branches of manufacture of EH3D-SPEC 1.1 (`code`, `firmware`, `assembly`, `test`, `production`, `product`), of the package for a factory (chapter 10) and of the return of a lot. The formats and their rules are those of the crate `eh3d-project` of EH3D-COMMON; the server does not check them a second way. The server builds, runs, programs and moves nothing. The routes are under the `store` tag of `docs/openapi.yaml`, with the schemas named `Fabrication...`.
 
 Tried in the tests only, with files made by the tests: no factory, chip or instrument has taken part.
 

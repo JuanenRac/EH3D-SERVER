@@ -299,7 +299,6 @@ TAGS = [
     ("projects", "Projects with revisions and explicit sharing."),
     ("folder-projects", "The .eh3d project files of one folder of the server and their branches, read only (off until the setting project_folder is set)."),
     ("store", "The project store of every application: projects, files with versions, editing locks and the .eh3dproj container."),
-    ("fabrication", "The branches of manufacture of an .eh3d file of the store, the package for a factory and the results of a lot (off until the switch fabrication_enabled is on; docs/FABRICATION.md)."),
     ("catalogs", "Shared catalogs the applications read: materials, tools, machine profiles, footprints, symbols and components."),
     ("slice", "Slicing a mesh into G-code inside the limits of a printer profile (off until the switch slice_enabled is on)."),    ("maintenance", "The health of the computer, the support bundle and the encrypted backup of the data folder (administrators)."),
     ("work", "Plugins and their machines, the generic queue of jobs with its history, the stream of events and the notifications."),
@@ -881,26 +880,26 @@ FAB_ERR = STORE_ERR + ["fabrication_off", "bad_fabrication_file", "unknown_file"
 FAB_WRITE = ["locked", "file_too_big", "project_quota", "precondition_required", "precondition_failed"]
 FAB_Q = q("file", S, "The name of the `.eh3d` file of the project (`product.eh3d`).", True)
 PUBKEY_Q = q("pubkey", S, "The Ed25519 public key that checks the signature of a lot, 64 hexadecimal digits.")
-op("GET", FAB, "fabrication", "viewer", "Read the branches of an .eh3d file of a project", scope="projects:read", ok=(200, "FabricationOverview", "application/json"), errors=FAB_ERR, query=[FAB_Q])
-op("POST", FAB, "fabrication", "operator", "Make an empty .eh3d file in a project", scope="projects:write", body="FabricationNew", ok=(201, "FabricationOverview", "application/json"),
+op("GET", FAB, "store", "viewer", "Read the branches of an .eh3d file of a project", scope="projects:read", ok=(200, "FabricationOverview", "application/json"), errors=FAB_ERR, query=[FAB_Q])
+op("POST", FAB, "store", "operator", "Make an empty .eh3d file in a project", scope="projects:write", body="FabricationNew", ok=(201, "FabricationOverview", "application/json"),
    errors=FAB_ERR + ["fabrication_file_exists", "bad_name"] + FAB_WRITE, query=[FAB_Q], example={"name": "panel"})
-op("GET", FAB + "/branches/{branch}", "fabrication", "viewer", "Read a branch of manufacture", scope="projects:read", ok=(200, "FabricationBranch", "application/json"),
+op("GET", FAB + "/branches/{branch}", "store", "viewer", "Read a branch of manufacture", scope="projects:read", ok=(200, "FabricationBranch", "application/json"),
    errors=FAB_ERR + ["unknown_fabrication_branch"], query=[FAB_Q])
-op("PUT", FAB + "/branches/{branch}", "fabrication", "operator", "Write a branch of manufacture", scope="projects:write", body="FabricationBranchWrite", ok=(200, "FabricationBranch", "application/json"),
+op("PUT", FAB + "/branches/{branch}", "store", "operator", "Write a branch of manufacture", scope="projects:write", body="FabricationBranchWrite", ok=(200, "FabricationBranch", "application/json"),
    errors=FAB_ERR + FAB_WRITE + ["unknown_fabrication_branch", "production_by_import", "bad_filename", "too_big"], query=[FAB_Q],
    desc="`If-Match` names the version of the file read. `production` is written by importing results only. Private keys are refused.")
-op("GET", FAB + "/branches/{branch}/content", "fabrication", "viewer", "Download one file of a branch", scope="projects:read", ok=(200, BINARY, "application/octet-stream"),
+op("GET", FAB + "/branches/{branch}/content", "store", "viewer", "Download one file of a branch", scope="projects:read", ok=(200, BINARY, "application/octet-stream"),
    errors=FAB_ERR + ["unknown_fabrication_branch"], query=[FAB_Q, q("name", S, "The name of the file inside the branch.", True)])
-op("POST", FAB + "/export/plan", "fabrication", "viewer", "See what a package for a factory would hold", scope="projects:read", body="FabricationExport", ok=(200, "FabricationPlan", "application/json"),
+op("POST", FAB + "/export/plan", "store", "viewer", "See what a package for a factory would hold", scope="projects:read", body="FabricationExport", ok=(200, "FabricationPlan", "application/json"),
    errors=FAB_ERR + ["forbidden"], query=[FAB_Q], desc="Writes nothing. The developer profile and the marked sources are for an administrator.", example={"profile": "ems"})
-op("POST", FAB + "/export/prepare", "fabrication", "operator", "Make a package and give the bytes to sign", scope="projects:write", body="FabricationPrepare", ok=(200, "FabricationPrepared", "application/json"),
+op("POST", FAB + "/export/prepare", "store", "operator", "Make a package and give the bytes to sign", scope="projects:write", body="FabricationPrepare", ok=(200, "FabricationPrepared", "application/json"),
    errors=FAB_ERR + ["forbidden"], query=[FAB_Q], desc="The private key is never sent. The package waits for its signature for ten minutes; at most four wait at once.")
-op("POST", FAB + "/export/sign", "fabrication", "operator", "Sign a prepared package and download it", scope="projects:write", body="FabricationSign", ok=(200, BINARY, "application/zip"),
+op("POST", FAB + "/export/sign", "store", "operator", "Sign a prepared package and download it", scope="projects:write", body="FabricationSign", ok=(200, BINARY, "application/zip"),
    errors=STORE_ERR + ["fabrication_off", "unknown_fabrication_export", "bad_fabrication_signature", "fabrication_refused", "storage", "queue_full"],
    desc="Only for who prepared it. A wrong signature keeps the package waiting.")
-op("POST", FAB + "/results/inspect", "fabrication", "operator", "Check the return of a factory without writing", scope="projects:write", body=BINARY, body_media="application/octet-stream",
+op("POST", FAB + "/results/inspect", "store", "operator", "Check the return of a factory without writing", scope="projects:write", body=BINARY, body_media="application/octet-stream",
    ok=(200, "FabricationReturn", "application/json"), errors=FAB_ERR + ["fabrication_other_project", "bad_fabrication_signature", "too_big"], query=[FAB_Q, PUBKEY_Q])
-op("POST", FAB + "/results", "fabrication", "operator", "Import the lots of the return of a factory", scope="projects:write", body=BINARY, body_media="application/octet-stream",
+op("POST", FAB + "/results", "store", "operator", "Import the lots of the return of a factory", scope="projects:write", body=BINARY, body_media="application/octet-stream",
    ok=(200, "FabricationReturn", "application/json"), errors=FAB_ERR + FAB_WRITE + ["fabrication_other_project", "fabrication_lot_conflict", "bad_fabrication_signature", "too_big"],
    query=[FAB_Q, PUBKEY_Q, q("replace", B, "Replace a lot that is there with other content; a person has agreed.")],
    desc="`If-Match` names the version of the file. A lot of another project is always refused.")
