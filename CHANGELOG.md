@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.4.7] - HTTPS to the nodes and fresh proof before sensitive actions
+
 ### Changed
 
 - **Change of behaviour: every change of a switch of security that lowers it now asks for the password of the login again** (`account_password`, and `code` with the second step on) in `PUT /api/v1/auth/policy`: the password policy, the lock after wrong attempts, updates without a signature or by upload, opening to the network and the rest of the security page. Hardening asks nothing. A token of a program can no longer lower any of them (`403 forbidden`). Studio and the apps have to follow (`docs/CLIENT_SYNC.md`). Tried only in the tests.
