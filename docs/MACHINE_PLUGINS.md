@@ -47,6 +47,8 @@ A machine with no hardware, for the tests of the applications and of the server.
 
 Laser machines for the laser programs. It is a **simulator**: the jobs are checked and run against a model of the machine, and nothing has been tried on a real laser. With `laser_grbl_jobs` on in `server.cfg` (off by default) the jobs of a machine with `grbl_link = tcp` go to its real GRBL controller instead (see "Jobs on the real controller" below); that path has been tried against a simulated controller only. Its machines are made with `POST /work/machines` (`"plugin": "laser"`). The settings are checked, and a key that is not one of these is refused:
 
+The air words of a job, `M7` (mist), `M8` (flood) and `M9` (off), are all taken and sent as written; a GRBL 1.1 controller built without `M7` answers that line with an error.
+
 | Setting | Meaning |
 |---|---|
 | `bed_x_mm` | width of the bed, 10 to 5000 (400 by default) |

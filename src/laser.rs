@@ -888,7 +888,8 @@ fn analyze_with(
                 3 => rd.beam = Beam::Constant,
                 4 => rd.beam = Beam::Dynamic,
                 5 => rd.beam = Beam::Off,
-                8 | 9 => {}
+                // the air of the machine: mist (M7), flood (M8) and off (M9) are taken alike
+                7..=9 => {}
                 2 | 30 => ended = Some(n),
                 _ => {
                     return fail(
@@ -2652,6 +2653,23 @@ mod tests {
         }
         // the program of a test fire is the one way a still beam is made
         assert!(analyze_test_fire("G21\nG90\nM3 S10\nG4 P0.5\nM5\n", &l, (0.0, 0.0)).is_ok());
+    }
+
+    #[test]
+    fn the_air_of_m7_is_taken_like_the_air_of_m8() {
+        let l = lim();
+        let job = |air: &str| {
+            let text = format!("G21\nG90\n{air}\nM4 S100\nG1 X10 F600\nM5\nM9\n");
+            analyze(&text, &l, (0.0, 0.0), 100.0).unwrap()
+        };
+        let (mist, flood) = (job("M7"), job("M8"));
+        assert!((mist.cut_mm - flood.cut_mm).abs() < 1e-9);
+        assert!((mist.total_s - flood.total_s).abs() < 1e-9);
+        // the codes beside them are still refused
+        for other in ["M6", "M10"] {
+            let e = analyze(other, &l, (0.0, 0.0), 100.0).unwrap_err();
+            assert_eq!(e.code, "bad_gcode", "{other}");
+        }
     }
 
     #[test]
