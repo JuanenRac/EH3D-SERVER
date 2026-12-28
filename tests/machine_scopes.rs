@@ -149,7 +149,7 @@ async fn a_token_with_scopes_needs_the_scope_of_each_request_about_the_machines(
             Method::POST,
             "/api/v1/tokens",
             Some(&boss),
-            Some(json!({"name": "legacy", "role": "admin"})),
+            Some(json!({"name": "legacy", "role": "admin", "account_password": "una-clave-larga"})),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");

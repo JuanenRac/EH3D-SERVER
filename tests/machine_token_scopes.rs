@@ -18,7 +18,7 @@ async fn token_without_scopes(s: &Server, boss: &str) -> String {
         Method::POST,
         "/api/v1/tokens",
         Some(boss),
-        Some(json!({"name": "wide", "role": "operator"})),
+        Some(json!({"name": "wide", "role": "operator", "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");

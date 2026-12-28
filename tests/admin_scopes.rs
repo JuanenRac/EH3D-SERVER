@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 /// Every request of administration with a body that passes the checks of the shape, and the scope it needs.
 fn table() -> Vec<(Method, &'static str, Option<Value>, &'static str)> {
-    let user = json!({"name": "zed", "role": "viewer", "password": PASSWORD});
+    let user = json!({"name": "zed", "role": "viewer", "password": PASSWORD, "account_password": "una-clave-larga"});
     vec![
         (Method::GET, "/api/v1/users", None, "admin:users"),
         (Method::POST, "/api/v1/users", Some(user), "admin:users"),
@@ -35,7 +35,9 @@ fn table() -> Vec<(Method, &'static str, Option<Value>, &'static str)> {
         (
             Method::POST,
             "/api/v1/tokens",
-            Some(json!({"name": "other", "role": "viewer", "scopes": ["admin:tokens"]})),
+            Some(
+                json!({"name": "other", "role": "viewer", "scopes": ["admin:tokens"], "account_password": "una-clave-larga"}),
+            ),
             "admin:tokens",
         ),
         (
@@ -112,7 +114,10 @@ fn refused_for_scope(status: StatusCode, body: &Value) -> bool {
 
 #[tokio::test]
 async fn a_token_with_scopes_needs_the_scope_of_each_request_of_administration() {
-    let s = server_with("admin-scopes-table", |c| c.token_default_days = 0);
+    let s = server_with("admin-scopes-table", |c| {
+        c.token_default_days = 0;
+        c.tokens_manage_accounts = true;
+    });
     let boss = admin(&s).await;
     // the token of a design program that was an administrator's: it can write catalogs, and nothing of the administration
     let program = scoped_token(&s, &boss, "admin", &["catalog:write", "projects:write"]).await;
@@ -122,7 +127,7 @@ async fn a_token_with_scopes_needs_the_scope_of_each_request_of_administration()
             Method::POST,
             "/api/v1/tokens",
             Some(&boss),
-            Some(json!({"name": "legacy", "role": "admin"})),
+            Some(json!({"name": "legacy", "role": "admin", "account_password": "una-clave-larga"})),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -180,7 +185,7 @@ async fn a_token_with_scopes_needs_the_scope_of_each_request_of_administration()
 
 #[tokio::test]
 async fn the_scope_does_not_lift_the_role() {
-    let s = server("admin-scopes-role");
+    let s = server_with("admin-scopes-role", |c| c.tokens_manage_accounts = true);
     let boss = admin(&s).await;
     let operator = scoped_token(&s, &boss, "operator", &["admin:users", "admin:tokens"]).await;
     for path in ["/api/v1/users", "/api/v1/tokens"] {
@@ -192,7 +197,7 @@ async fn the_scope_does_not_lift_the_role() {
 
 #[tokio::test]
 async fn a_program_token_made_without_scopes_cannot_administer_and_cannot_be_given_the_scopes() {
-    let s = server("admin-scopes-programs");
+    let s = server_with("admin-scopes-programs", |c| c.tokens_manage_accounts = true);
     let boss = admin(&s).await;
     for template in ["phoenix", "cam"] {
         let (status, body) = call(
@@ -200,7 +205,7 @@ async fn a_program_token_made_without_scopes_cannot_administer_and_cannot_be_giv
             Method::POST,
             "/api/v1/tokens",
             Some(&boss),
-            Some(json!({"name": "design", "role": "admin", "template": template})),
+            Some(json!({"name": "design", "role": "admin", "template": template, "account_password": "una-clave-larga"})),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -219,7 +224,7 @@ async fn a_program_token_made_without_scopes_cannot_administer_and_cannot_be_giv
                 "/api/v1/tokens",
                 Some(&boss),
                 Some(
-                    json!({"name": "d2", "role": "admin", "template": template, "scopes": [scope]}),
+                    json!({"name": "d2", "role": "admin", "template": template, "scopes": [scope], "account_password": "una-clave-larga"}),
                 ),
             )
             .await;
@@ -233,11 +238,12 @@ async fn a_program_token_made_without_scopes_cannot_administer_and_cannot_be_giv
 
 #[tokio::test]
 async fn a_limited_token_cannot_make_a_token_that_gets_out_of_its_limits() {
-    let s = server("admin-scopes-jail");
+    let s = server_with("admin-scopes-jail", |c| c.tokens_manage_accounts = true);
     let boss = admin(&s).await;
     let limited = scoped_token(&s, &boss, "admin", &["admin:tokens", "catalog:read"]).await;
     let make = |scopes: Option<Value>| {
-        let mut body = json!({"name": "child", "role": "admin"});
+        let mut body =
+            json!({"name": "child", "role": "admin", "account_password": "una-clave-larga"});
         if let Some(list) = scopes {
             body["scopes"] = list;
         }

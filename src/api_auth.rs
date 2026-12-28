@@ -302,12 +302,19 @@ struct NewStation {
     app: String,
     #[serde(default)]
     login_without_code: bool,
+    /// Asked with `login_without_code`: the password of the login and, with the second step on, a code.
+    #[serde(default)]
+    account_password: Option<String>,
+    #[serde(default)]
+    code: Option<String>,
 }
 
 /// Registers a station (Studio on a computer of the workshop, a panel next to a machine): the answer has its key, shown this once. A login made with the key is made
 /// at the station, with the application given here.
 async fn add_station(
     State(s): State<Shared>,
+    peer: Option<ConnectInfo<std::net::SocketAddr>>,
+    headers: HeaderMap,
     Authed(who, _): Authed,
     ApiJson(b): ApiJson<NewStation>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
@@ -320,8 +327,13 @@ async fn add_station(
             "",
         ));
     }
-    if b.login_without_code && who.is_token {
-        return Err(person_only_skip());
+    if b.login_without_code {
+        if who.is_token {
+            return Err(person_only_skip());
+        }
+        // it takes the second step off whoever logs in there
+        let ip = crate::api::client_ip(&s, peer, &headers);
+        crate::api_totp::confirm_identity(&s, &who, ip, b.account_password, b.code).await?;
     }
     let (station, key) =
         s.auth
@@ -354,19 +366,29 @@ fn yes_no(on: bool) -> &'static str {
 #[serde(deny_unknown_fields)]
 struct StationChange {
     login_without_code: bool,
+    #[serde(default)]
+    account_password: Option<String>,
+    #[serde(default)]
+    code: Option<String>,
 }
 
 /// Switches on or off, for one station, the login without the code of the second step. Switching it off closes the logins made at the station.
 async fn change_station(
     State(s): State<Shared>,
+    peer: Option<ConnectInfo<std::net::SocketAddr>>,
+    headers: HeaderMap,
     Authed(who, _): Authed,
     Path(id): Path<String>,
     ApiJson(b): ApiJson<StationChange>,
 ) -> ApiResult {
     crate::api::need(&who, Role::Admin)?;
     crate::api::need_scope(&who, "admin:tokens")?;
-    if b.login_without_code && who.is_token {
-        return Err(person_only_skip());
+    if b.login_without_code {
+        if who.is_token {
+            return Err(person_only_skip());
+        }
+        let ip = crate::api::client_ip(&s, peer, &headers);
+        crate::api_totp::confirm_identity(&s, &who, ip, b.account_password, b.code).await?;
     }
     let (station, closed) = s
         .auth
@@ -690,6 +712,11 @@ async fn policy(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
             h.is_safe("backup_enabled"),
         ),
         switch(
+            "tokens_manage_accounts",
+            json!(h.tokens_manage_accounts),
+            h.is_safe("tokens_manage_accounts"),
+        ),
+        switch(
             "printer_idle_heat_off",
             json!(h.printer_idle_heat_off),
             h.is_safe("printer_idle_heat_off"),
@@ -963,7 +990,7 @@ struct PolicyChange {
     /// A value looser than the recommended one is applied only when this is true.
     #[serde(default)]
     confirm_weak: bool,
-    /// The password of the login, asked again to switch the backup on.
+    /// The password of the login, asked again to switch the backup or `tokens_manage_accounts` on.
     #[serde(default)]
     account_password: Option<String>,
     /// The code of the second step (or a recovery code), asked with `account_password` from a person who has it on.
@@ -984,6 +1011,14 @@ async fn change_policy(
     // the backup carries every account and key of the server: a person switches it, never a token of a program
     if b.key == "backup_enabled" && who.is_token {
         return Err(person_only_switch());
+    }
+    // nor does a token of a program give itself the accounts; switching it off stays open to it
+    if b.key == "tokens_manage_accounts" && who.is_token && b.value != Value::Bool(false) {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "only a person who is an administrator lets programs manage the accounts: log in",
+        ));
     }
     // nor does a token of a program open the moving of the machines by hand; switching it off stays open to it
     if b.key == "hand_motion_enabled" && who.is_token && b.value != Value::Bool(false) {
@@ -1014,7 +1049,8 @@ async fn change_policy(
     }
     // switching the backup on opens the way to a copy of the whole server: the person proves again who they are (without
     // confirm_weak nothing is switched on, so nothing is asked and the answer says what is missing)
-    if b.key == "backup_enabled" && b.value == Value::Bool(true) && b.confirm_weak {
+    let asks = ["backup_enabled", "tokens_manage_accounts"].contains(&b.key.as_str());
+    if asks && b.value == Value::Bool(true) && b.confirm_weak {
         let ip = crate::api::client_ip(&s, peer, &headers);
         crate::api_totp::confirm_identity(&s, &who, ip, b.account_password, b.code).await?;
     }

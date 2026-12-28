@@ -414,7 +414,7 @@ async fn the_passwords_follow_the_policy_of_the_settings() {
             Method::POST,
             "/api/v1/users",
             Some(&boss),
-            Some(json!({"name": name, "role": "viewer", "password": password})),
+            Some(json!({"name": name, "role": "viewer", "password": password, "account_password": "una-clave-larga"})),
         )
         .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{password}");
@@ -425,7 +425,7 @@ async fn the_passwords_follow_the_policy_of_the_settings() {
         Method::POST,
         "/api/v1/users",
         Some(&boss),
-        Some(json!({"name": "ana1", "role": "viewer", "password": "Clave-larga-77"})),
+        Some(json!({"name": "ana1", "role": "viewer", "password": "Clave-larga-77", "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK);

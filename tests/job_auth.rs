@@ -303,7 +303,7 @@ async fn the_scope_and_the_role_of_the_authorization_and_the_audit_of_it() {
         Method::POST,
         "/api/v1/tokens",
         Some(&boss),
-        Some(json!({"name": "cam program", "role": "operator", "template": "cam", "scopes": ["jobs:authorize"]})),
+        Some(json!({"name": "cam program", "role": "operator", "template": "cam", "scopes": ["jobs:authorize"], "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(

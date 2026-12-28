@@ -1309,6 +1309,58 @@
       }
     },
     {
+      "key": "tokens_manage_accounts",
+      "group": "login",
+      "type": "boolean",
+      "default": false,
+      "apply": "now",
+      "write": {
+        "via": "policy",
+        "method": "PUT",
+        "path": "/api/v1/auth/policy",
+        "body": {
+          "key": "tokens_manage_accounts",
+          "value": "<value>",
+          "confirm_weak": "<true when the new value is looser than recommended>"
+        }
+      },
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": true,
+      "secret": false,
+      "risk": "security",
+      "label": {
+        "en": "Programs may manage accounts",
+        "es": "Los programas pueden gestionar cuentas",
+        "de": "Programme dürfen Konten verwalten",
+        "fr": "Les programmes peuvent gérer les comptes",
+        "it": "I programmi possono gestire gli account",
+        "ja": "プログラムによるアカウント管理",
+        "zh": "允许程序管理账户",
+        "pt": "Os programas podem gerir contas"
+      },
+      "help": {
+        "en": "Let a program token with administrator scopes make users and tokens, set passwords and raise roles. A person types their password and second-step code for each.",
+        "es": "Permite que un token de programa con permisos de administrador cree usuarios y tokens, ponga contraseñas y suba roles. Una persona escribe su contraseña y código de dos pasos cada vez.",
+        "de": "Lässt ein Programmtoken mit Administratorrechten Benutzer und Token anlegen, Passwörter setzen und Rollen anheben. Eine Person gibt dafür jedes Mal Passwort und Zwei-Schritte-Code ein.",
+        "fr": "Autorise un jeton de programme aux droits d'administrateur à créer utilisateurs et jetons, définir des mots de passe et élever des rôles. Une personne saisit à chaque fois son mot de passe et son code en deux étapes.",
+        "it": "Consente a un token di programma con permessi di amministratore di creare utenti e token, impostare password e alzare ruoli. Una persona digita ogni volta password e codice in due passaggi.",
+        "ja": "管理者権限を持つプログラムトークンに、ユーザーやトークンの作成、パスワード設定、ロール引き上げを許可します。人の場合は毎回パスワードと2段階認証コードを入力します。",
+        "zh": "允许具有管理员权限的程序令牌创建用户和令牌、设置密码和提升角色。人员每次都要输入密码和两步验证码。",
+        "pt": "Permite que um token de programa com permissões de administrador crie utilizadores e tokens, defina palavras-passe e suba funções. Uma pessoa escreve a palavra-passe e o código de dois passos de cada vez."
+      },
+      "warning": {
+        "en": "Takes effect at once. A looser value weakens the protection of the server.",
+        "es": "Se aplica al instante. Un valor más laxo debilita la protección del servidor.",
+        "de": "Wirkt sofort. Ein lockererer Wert schwächt den Schutz des Servers.",
+        "fr": "Prend effet immédiatement. Une valeur plus souple affaiblit la protection du serveur.",
+        "it": "Ha effetto subito. Un valore meno rigido indebolisce la protezione del server.",
+        "ja": "すぐに反映されます。緩い値にするとサーバーの保護が弱まります。",
+        "zh": "立即生效。较宽松的值会削弱服务器的保护。",
+        "pt": "Aplica-se de imediato. Um valor mais permissivo enfraquece a proteção do servidor."
+      }
+    },
+    {
       "key": "auth_start_needs_station",
       "group": "login",
       "type": "boolean",

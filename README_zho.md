@@ -24,7 +24,7 @@ GPL-3.0-or-later - see LICENSE
 
 ---
 
-**诚实性核对 - 今天真正能运行的内容：** 一个带有 REST 和 websocket 接口的 Rust 服务器（axum），保存用户、机床和作业，使用 EH3D-DRILLPRO 和 EH3D-ROUTEPRO 的库规划钻孔或铣削作业（孔和路径，或带刀具表的 Excellon 或 HP-GL 文件），显示预览，并通过 EH3D-NODE-BUNGARD 或模拟器在机床上执行，带有操作员对话框、停止功能，并实时通告每个变化。1705 个测试在计算机上运行，作业针对模拟器运行。**还没有通过它在真实机床上运行过任何东西**，它不终止 TLS，除程序之外的客户端中，EH3D-STUDIO 已存在（从未对真实机床试过），Android 应用和机床旁的面板还不存在。 它也是 EH3D 每个应用的服务器，带有四个公共服务（项目存储、共享目录、带作业队列和事件流的机床插件、统一登录）；它们只在测试中运行，目前没有任何应用使用它们。
+**诚实性核对 - 今天真正能运行的内容：** 一个带有 REST 和 websocket 接口的 Rust 服务器（axum），保存用户、机床和作业，使用 EH3D-DRILLPRO 和 EH3D-ROUTEPRO 的库规划钻孔或铣削作业（孔和路径，或带刀具表的 Excellon 或 HP-GL 文件），显示预览，并通过 EH3D-NODE-BUNGARD 或模拟器在机床上执行，带有操作员对话框、停止功能，并实时通告每个变化。1712 个测试在计算机上运行，作业针对模拟器运行。**还没有通过它在真实机床上运行过任何东西**，它不终止 TLS，除程序之外的客户端中，EH3D-STUDIO 已存在（从未对真实机床试过），Android 应用和机床旁的面板还不存在。 它也是 EH3D 每个应用的服务器，带有四个公共服务（项目存储、共享目录、带作业队列和事件流的机床插件、统一登录）；它们只在测试中运行，目前没有任何应用使用它们。
 
 ---
 
@@ -36,7 +36,7 @@ GPL-3.0-or-later - see LICENSE
 |---|---|
 | 版本 | `0.4.6` |
 | 成熟度 | 可用 |
-| 测试 | 1705 |
+| 测试 | 1712 |
 | 技术栈 | Rust (axum, tokio) |
 | 真实硬件 | 否：已针对模拟器测试；尚未通过服务器在真实机床上运行过任何东西 |
 
@@ -51,7 +51,7 @@ GPL-3.0-or-later - see LICENSE
 | 领域 | 状态 | 在这里的含义 |
 |---|---|---|
 | 软件 | 🟡 | Rust 服务器（axum）保存用户、机床和作业，使用 EH3D-DRILLPRO 和 EH3D-ROUTEPRO 的库规划钻孔和铣削作业，显示预览，并带有操作员对话框和停止功能地运行作业。 |
-| 测试 | 🟡 | 1705 个测试通过（`cargo test`）：模块内 838 个，接口端到端 867 个，作业在模拟器上运行（`tests/api.rs` 54 个，使用真实程序的 `tests/programs.rs` 7 个）。 |
+| 测试 | 🟡 | 1712 个测试通过（`cargo test`）：模块内 838 个，接口端到端 874 个，作业在模拟器上运行（`tests/api.rs` 54 个，使用真实程序的 `tests/programs.rs` 7 个）。 |
 | 面向客户端的接口（API） | 🟡 | REST 请求和 websocket 事件已写在 `docs/API.md` 和路由的 OpenAPI 契约 `docs/openapi.yaml` 中并被测试覆盖；目前只有程序自带的服务器连接在使用。 |
 | 公共服务 | 🟠 | 项目存储、共享目录、带队列和事件的机床插件以及统一登录，都在计算机上的测试中运行；目前没有任何应用使用它们，没有任何东西通过队列在真实机床上运行过，目录也没有载入各程序的真实数据。 |
 | 客户端 | 🔴 | EH3D-STUDIO 在使用它（从未对真实机床试过）；Android 应用和机床旁的触摸面板尚不存在。 |
@@ -105,7 +105,7 @@ EH3D-SERVER 是 EH3D 家族的中心：程序把作业发给它，它通过节�
 * **来自 GitHub 的更新：** 设置 `updates_dir` 后，服务器向管理员提供检查自身和 EH3D-STUDIO 最新版本并更新的功能（`/api/v1/updates`）；由 systemd 启动的小型辅助程序（`deploy/eh3d-update.py`）负责下载、校验每个文件的 SHA-256、拒绝名称超出其文件夹的压缩包、替换已安装的文件夹（旧的保留为 `.previous`）并重启服务。 它要求签名：机器需要文件 `/etc/eh3d-update.signers`，发布版本必须为每个文件发布可通过验证的 OpenSSH 签名（`.sig`）；没有该文件或没有有效的 `.sig`，就不会安装任何内容。晚于最后一个未附带它的版本的发布版本，还必须提供发布清单 `eh3d-release.json`（仓库、版本，以及每个文件的名称、架构和 SHA-256），并以同样方式签名：缺少清单、由其他密钥签名或与下载内容不符时，不安装任何内容。仅凭哈希校验的安装必须有意允许（Studio 安全页面的开关 `update_allow_unsigned`、助手设置中的 `require_signature` 或其选项 `--allow-unsigned`），即便如此，已发布的签名也必须通过验证。它会用发布版本中附带的副本替换自身。已用替身替代 GitHub 和 systemd 测试过，从未在真实安装上运行。管理员还可以恢复上一次更新留下的版本，并清空更新历史。
 * **运行：** SIGTERM（`systemctl stop`）会先停止正在运行的机器，再按顺序停止服务器；systemd 单元已加固（`UMask=0077`、`dialout` 组、无主目录、无新权限）；`GET /api/v1/health` 给出版本、接口修订号以及 `ok` 或 `degraded`（磁盘已满或只读，或某次 panic 毒化了锁，服务器现在可以继续运行），已登录的用户会得到更多信息；夜间定时器备份数据文件夹（`deploy/eh3d-backup.py`）；`deploy/Caddyfile.example` 和 `docs/DEPLOY.md` 给出用 Caddy 实现 HTTPS 的方法。这些文件只作为文件测试过，从未在 CM5 上测试。
 * **健康状态、支持与备份：** 管理员可查看计算机的处理器、内存、磁盘和温度，下载不含姓名、地址和机密的支持包；开启 `backup_enabled` 后，可为数据文件夹制作加密备份并在下次启动时恢复（`/api/v1/system`）。仅在测试中验证过。
-* **哪些操作需要进一步验证：** 从已登记的工位登录同样要求两步验证码，除非该工位被允许免验证码（默认关闭）；备份会再次要求密码和验证码；含源代码的 `.eh3d` 文件只有管理员可以下载；工厂软件包的密码只能通过 HTTPS 或在服务器本机提交。Studio 和手机应用需要遵循这些规则（[docs/CLIENT_SYNC.md](docs/CLIENT_SYNC.md)）。仅在测试中验证过。
+* **哪些操作需要进一步验证：** 从已登记的工位登录同样要求两步验证码，除非该工位被允许免验证码（默认关闭）；备份会再次要求密码和验证码；含源代码的 `.eh3d` 文件只有管理员可以下载；工厂软件包的密码只能通过 HTTPS 或在服务器本机提交。创建用户、设置密码、提升角色、创建或更换令牌以及解除他人的两步验证，同样会要求输入当前账户密码（启用两步验证时还需验证码；不强制启用两步验证）；除非开启 `tokens_manage_accounts`（默认关闭），程序令牌无法执行这些操作。Studio 和手机应用需要遵循这些规则（[docs/CLIENT_SYNC.md](docs/CLIENT_SYNC.md)）。仅在测试中验证过。
 * **经服务器访问钻头节点：** 当机床配置写明节点（`head_address`、`head_token`）时，服务器转发它的状态（`GET /api/v1/machines/:id/head/status`）、它的 MJPEG 摄像头（`.../head/stream`，浏览器可把令牌放在地址里）和一次工作台测量（`POST .../head/measure`，操作员），这样另一个网络里的程序用同一个登录就能访问。已用替身节点测试，从未对真实节点测试。
 * **节点版本（只读）：** 启用 `node_versions_enabled` 后，`GET /api/v1/nodes/versions` 为每个供料器节点、贴装头节点和钻孔头节点并列显示其上报的版本与 `server.cfg` 期望的版本，并标记旧版本和未上报版本的节点。此路由只读。默认关闭；仅用内存中的节点试验过。
 * **钻孔节点固件更新（默认关闭）：** 启用 `node_update_enabled` 后，管理员可在机器停止时、每次确认后，从服务器向钻孔节点发送已签名的固件映像；每个节点的密钥由服务器生成并只显示一次（`docs/NODE_UPDATE.md`）。仅用内存中的节点试验过：节点端尚未实现。
@@ -169,6 +169,7 @@ EH3D-SERVER 是 EH3D 家族的中心：程序把作业发给它，它通过节�
 | `keep_jobs` | 200 | 10 到 100,000 | 列表保留多少已完成的作业 |
 | `exit_on_panic` | `true` | true 或 false | 线程发生 panic 时：停止机床并退出，由服务重启（false：只记录 panic） |
 | `backup_enabled` | `false` | true 或 false | 管理员是否可以制作和恢复数据文件夹的加密备份 |
+| `tokens_manage_accounts` | `false` | true 或 false | 具有管理员权限的程序令牌是否可以创建用户和令牌、设置密码和提升角色 |
 | `trust_forwarded_for` | `false` | true 或 false | 仅在来自 127.0.0.1（本地代理）的连接上，从 `X-Forwarded-For` 取客户端地址 |
 | `persist_sessions` | `false` | true 或 false | 把登录保存在磁盘上（只存每个令牌的哈希），重启后无人被登出 |
 | `token_default_days` | 0 | 0 到 3650 | 未指定时程序令牌的有效天数（0：不过期） |
@@ -198,7 +199,7 @@ python -I tools/ci_validate.py
 
 ## 🧪 测试
 
-测试共 1705 个（`cargo test`，CI 中在 Windows 和 Linux 上运行，COMMON, DRILLPRO 和 ROUTEPRO 检出在服务器旁）：模块内 838 个（设置及其范围、用户、角色、令牌、对错误密码的减速、文件和作业簿、规划），通过真实路由器的接口端到端 54 个（`tests/api.rs`），维护客户端所读响应示例的 2 个（`tests/examples.rs`），以及真实程序通过真实端口把作业发给真实服务器、机床使用模拟器的 7 个（`tests/programs.rs`）。`tests/` 中的其他文件另有 804 个（四个公共服务及其文档、产物、计算任务、共享、事件、错误目录、API 文档中的路由、信号停止与一次 panic）。CI 还运行 `cargo fmt --all --check`、将警告视为错误的 `cargo clippy` 和 `python -I tools/ci_validate.py`。这里没有任何东西针对真实节点或机床测试过。 负责更新的辅助程序另有 41 项自己的测试（`python -I tests/test_update_helper.py`，用替身替代 GitHub 和 systemd）。另有两个测试文件检查：使锁中毒的 panic 不会使服务器停止（`tests/poison.rs`），以及真实的二进制文件在收到 SIGTERM 时停止（`tests/sigterm.rs`，在 Linux 上）；备份和部署文件各有 7 个和 13 个自己的测试（`tests/test_backup.py`、`tests/test_deploy_files.py`）。 另有两个测试文件分别在真实套接字上检查事件 websocket（`tests/events.rs`，3 个测试），并对照服务器源码检查错误代码目录（`tests/errors.rs`，3 个测试）。 路由契约通过 `tests/openapi.rs`（6 个测试）和 `python -I tools/check_openapi.py` 对照路由器检查，后者也在 CI 中运行。
+测试共 1712 个（`cargo test`，CI 中在 Windows 和 Linux 上运行，COMMON, DRILLPRO 和 ROUTEPRO 检出在服务器旁）：模块内 838 个（设置及其范围、用户、角色、令牌、对错误密码的减速、文件和作业簿、规划），通过真实路由器的接口端到端 54 个（`tests/api.rs`），维护客户端所读响应示例的 2 个（`tests/examples.rs`），以及真实程序通过真实端口把作业发给真实服务器、机床使用模拟器的 7 个（`tests/programs.rs`）。`tests/` 中的其他文件另有 811 个（四个公共服务及其文档、产物、计算任务、共享、事件、错误目录、API 文档中的路由、信号停止与一次 panic）。CI 还运行 `cargo fmt --all --check`、将警告视为错误的 `cargo clippy` 和 `python -I tools/ci_validate.py`。这里没有任何东西针对真实节点或机床测试过。 负责更新的辅助程序另有 41 项自己的测试（`python -I tests/test_update_helper.py`，用替身替代 GitHub 和 systemd）。另有两个测试文件检查：使锁中毒的 panic 不会使服务器停止（`tests/poison.rs`），以及真实的二进制文件在收到 SIGTERM 时停止（`tests/sigterm.rs`，在 Linux 上）；备份和部署文件各有 7 个和 13 个自己的测试（`tests/test_backup.py`、`tests/test_deploy_files.py`）。 另有两个测试文件分别在真实套接字上检查事件 websocket（`tests/events.rs`，3 个测试），并对照服务器源码检查错误代码目录（`tests/errors.rs`，3 个测试）。 路由契约通过 `tests/openapi.rs`（6 个测试）和 `python -I tools/check_openapi.py` 对照路由器检查，后者也在 CI 中运行。
 
 ## 🏗️ 构建与发布
 

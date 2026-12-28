@@ -236,6 +236,15 @@ One key is new in the contract, in the group `projects`: the switch `fabrication
 * **Studio** has no screen yet. It signs on the computer of the owner: the `to_sign` of `export/prepare` is signed there and only the signature and the public key are sent. It sends the key of the factory with the results, offers `accept_unsigned=true` only to an administrator, off by default and after a warning, never offers to force a return of another project, asks a person before `replace=true`, and shows `notes` with `note_warning`.
 * **Android and iOS** take the new codes into their copy of `error-codes.json`, their sentences and the lists of their error tests, and the new key into their copy of the settings contract.
 
+## Account actions ask again: the clients have to follow
+
+**Change of behaviour.** Until a client follows it, these actions fail with `403 account_password_required` (no new error code). Send `account_password` (the password of the login, typed again) and, when `GET /auth/totp` says the person has the second step on, `code`; keep neither, and remember that a code works once (two actions in a row need two codes). Two-step sign-in is not required.
+
+* **Studio** (users, tokens, stations, security page): `POST /users`; `PUT /users/{name}` when it sets a password, enables a disabled user or raises a role (do not ask when it only lowers or disables); `POST /tokens`; `POST /tokens/{id}/rotate` (now takes a body); `DELETE /users/{name}/totp` (now takes a body); `POST /auth/stations` and `PUT /auth/stations/{id}` with `login_without_code: true`.
+* **Every client that changes the own password** (Studio, Android, iOS, the panels): `PUT /account` also takes `code` for a person with the second step on (`403 account_code_required`).
+* **Android and iOS**, if they manage users or tokens: the same bodies as Studio.
+* **Programs with a token** can no longer make users or tokens, rotate a token, set a password, enable a user or raise a role (`403 forbidden`), unless an administrator switches `tokens_manage_accounts` on. Studio draws that switch from the contract of the settings, off by default, with its warning and the password asked again when it is turned on. Copy `docs/settings-contract.json` and regenerate the client of `docs/openapi.json`.
+
 ## Access rules: the clients have to follow them
 
 These change what an existing client gets; until it follows them, the action fails with the code named here. Four new error codes need their sentence in the eight languages (`account_password_required`, `account_code_required`, `https_required_for_passwords`, `sources_admin_only`): copy `docs/error-codes.json` again (`tools/sync_api_examples.py`) and regenerate the client of `docs/openapi.json`; copy `docs/settings-contract.json` for the new words of `backup_enabled`.

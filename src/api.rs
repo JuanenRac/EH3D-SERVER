@@ -21,6 +21,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::api_totp::{confirm_account_action, Proof};
 use crate::auth::{AuthError, Identity, Role};
 use crate::gcode;
 use crate::head::{self, HeadError};
@@ -894,25 +895,43 @@ async fn session(Authed(who, _): Authed) -> ApiResult {
 struct PasswordBody {
     old: String,
     new: String,
+    /// The code of the second step (or a recovery code), asked from a person who has it on.
+    #[serde(default)]
+    code: Option<String>,
 }
 
 async fn change_password(
     State(s): State<Shared>,
+    peer: Option<axum::extract::ConnectInfo<std::net::SocketAddr>>,
+    headers: axum::http::HeaderMap,
     Authed(who, _): Authed,
     ApiJson(b): ApiJson<PasswordBody>,
 ) -> ApiResult {
     if who.is_token {
         return Err(forbidden());
     }
+    let ip = client_ip(&s, peer, &headers);
     let audit = s.clone();
     let name = who.clone();
     let result = tokio::task::spawn_blocking(move || {
-        s.auth.locked().change_password(&who.name, &b.old, &b.new)
+        s.auth.locked().change_password_with_code(
+            &who.name,
+            &b.old,
+            &b.new,
+            b.code.as_deref(),
+            now(),
+            ip,
+        )
     })
     .await
     .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", ""))?;
     match &result {
-        Ok(()) => note(&audit, "password_changed", &name, &[]),
+        Ok(recovery) => {
+            if *recovery {
+                note(&audit, "totp_recovery_used", &name, &[]);
+            }
+            note(&audit, "password_changed", &name, &[]);
+        }
         Err(e) => note(
             &audit,
             "password_change_failed",
@@ -920,7 +939,17 @@ async fn change_password(
             &[("code", e.code())],
         ),
     }
-    result?;
+    // the login is good: a missing or wrong code is not a login that ended
+    result.map_err(|e| match e {
+        AuthError::TotpRequired => ApiError::new(
+            StatusCode::FORBIDDEN,
+            "account_code_required",
+            "send code: a code of the authenticator app or a recovery code",
+        ),
+        AuthError::TotpInvalid => ApiError::new(StatusCode::FORBIDDEN, "totp_invalid", ""),
+        AuthError::TotpUsed => ApiError::new(StatusCode::FORBIDDEN, "totp_used", ""),
+        other => other.into(),
+    })?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -1257,10 +1286,14 @@ struct NewUser {
     name: String,
     role: Role,
     password: String,
+    #[serde(flatten)]
+    proof: Proof,
 }
 
 async fn add_user(
     State(s): State<Shared>,
+    peer: Option<axum::extract::ConnectInfo<std::net::SocketAddr>>,
+    headers: axum::http::HeaderMap,
     Authed(who, _): Authed,
     ApiJson(b): ApiJson<NewUser>,
 ) -> ApiResult {
@@ -1276,6 +1309,8 @@ async fn add_user(
             "a token limited to some scopes cannot make an administrator, nor a user whose role can use more than the token",
         ));
     }
+    let ip = client_ip(&s, peer, &headers);
+    confirm_account_action(&s, &who, ip, b.proof).await?;
     let audit = s.clone();
     let (name, role) = (b.name.clone(), b.role);
     tokio::task::spawn_blocking(move || s.auth.locked().add_user(&b.name, b.role, &b.password))
@@ -1295,10 +1330,14 @@ struct UserChange {
     role: Option<Role>,
     password: Option<String>,
     disabled: Option<bool>,
+    #[serde(flatten)]
+    proof: Proof,
 }
 
 async fn update_user(
     State(s): State<Shared>,
+    peer: Option<axum::extract::ConnectInfo<std::net::SocketAddr>>,
+    headers: axum::http::HeaderMap,
     Authed(who, _): Authed,
     Path(name): Path<String>,
     ApiJson(b): ApiJson<UserChange>,
@@ -1318,10 +1357,24 @@ async fn update_user(
         if b.disabled.is_some() { "disabled" } else { "" }
     );
     let actor = who.clone();
+    let opens = {
+        let auth = s.auth.locked();
+        auth.check_user_change(&who, &name, b.role, b.password.is_some(), b.disabled)?;
+        auth.change_opens(&name, b.role, b.password.is_some(), b.disabled)
+    };
+    // lowering a role or disabling gives nobody a way in: nothing is asked
+    if opens {
+        let ip = client_ip(&s, peer, &headers);
+        confirm_account_action(&s, &who, ip, b.proof).await?;
+    }
     tokio::task::spawn_blocking(move || {
         // checked and changed under the same lock
         let mut auth = s.auth.locked();
         auth.check_user_change(&actor, &name, b.role, b.password.is_some(), b.disabled)?;
+        // the account may have changed while nothing was asked
+        if !opens && auth.change_opens(&name, b.role, b.password.is_some(), b.disabled) {
+            return Err(AuthError::ForbiddenScope);
+        }
         auth.update_user(&name, b.role, b.password.as_deref(), b.disabled)
     })
     .await
@@ -1382,10 +1435,14 @@ struct NewToken {
     /// What the token is limited to (see `docs/API.md`); left out, the whole of its role (for `phoenix` and `cam`, the whole of what they may hold).
     #[serde(default)]
     scopes: Option<Vec<String>>,
+    #[serde(flatten)]
+    proof: Proof,
 }
 
 async fn add_token(
     State(s): State<Shared>,
+    peer: Option<axum::extract::ConnectInfo<std::net::SocketAddr>>,
+    headers: axum::http::HeaderMap,
     Authed(who, _): Authed,
     ApiJson(b): ApiJson<NewToken>,
 ) -> ApiResult {
@@ -1405,6 +1462,8 @@ async fn add_token(
             ));
         }
     }
+    let ip = client_ip(&s, peer, &headers);
+    confirm_account_action(&s, &who, ip, b.proof).await?;
     let days = b.days.or(Some(s.cfg.token_default_days).filter(|d| *d > 0));
     // a token made by a token that expires does not outlive it
     let (id, secret) = s.auth.locked().create_token_within(
@@ -1439,11 +1498,17 @@ async fn add_token(
 /// Gives a token a new secret; the old one stops working at once.
 async fn rotate_token(
     State(s): State<Shared>,
+    peer: Option<axum::extract::ConnectInfo<std::net::SocketAddr>>,
+    headers: axum::http::HeaderMap,
     Authed(who, _): Authed,
     Path(id): Path<String>,
+    body: axum::body::Bytes,
 ) -> ApiResult {
     need(&who, Role::Admin)?;
     need_scope(&who, "admin:tokens")?;
+    let proof: Proof = optional_object(&body)?;
+    let ip = client_ip(&s, peer, &headers);
+    confirm_account_action(&s, &who, ip, proof).await?;
     let secret = {
         let mut auth = s.auth.locked();
         // whoever rotates a token gets its secret: a token limited to some scopes may only rotate one limited to some of the same ones

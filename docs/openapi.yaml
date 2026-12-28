@@ -304,13 +304,16 @@ paths:
       tags:
         - auth
       summary: Change the own password
-      description: "A token of a program has no password and is refused with `403 forbidden`. Wrong old passwords count like wrong passwords of a login. A person logged in (not a token)."
+      description: "A token of a program has no password and is refused with `403 forbidden`. Wrong old passwords count like wrong passwords of a login. A person with the second step on sends `code` too. A person logged in (not a token)."
       x-role: person
       x-error-codes:
+        - account_code_required
         - bad_credentials
         - bad_request
         - forbidden
         - throttled
+        - totp_invalid
+        - totp_used
         - unauthorized
         - weak_password
       requestBody:
@@ -338,7 +341,7 @@ paths:
                 error: bad_request
                 detail: ""
         "401":
-          description: "Refused with `bad_credentials`, `unauthorized`."
+          description: "Refused with `bad_credentials`, `totp_invalid`, `totp_used`, `unauthorized`."
           content:
             application/json:
               schema:
@@ -347,13 +350,13 @@ paths:
                 error: bad_credentials
                 detail: ""
         "403":
-          description: "Refused with `forbidden`."
+          description: "Refused with `account_code_required`, `forbidden`."
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
-                error: forbidden
+                error: account_code_required
                 detail: ""
         "422":
           description: "Refused with `weak_password`."
@@ -966,17 +969,23 @@ paths:
       tags:
         - admin
       summary: Create a user
-      description: "Role admin. Scope `admin:users` if the token is limited by scopes."
+      description: "A person types the password of the login again (`account_password`, and `code` with the second step on). A token of a program is refused (`403 forbidden`) unless the switch `tokens_manage_accounts` is on. Role admin. Scope `admin:users` if the token is limited by scopes."
       x-role: admin
       x-scope: "admin:users"
       x-error-codes:
+        - account_code_required
+        - account_password_required
         - bad_name
         - bad_request
         - forbidden
         - forbidden_scope
+        - throttled
+        - totp_invalid
+        - totp_used
         - unauthorized
         - user_exists
         - weak_password
+        - wrong_password
       requestBody:
         required: true
         content:
@@ -987,6 +996,7 @@ paths:
               name: ana
               role: operator
               password: a long password
+              account_password: the password of the login
       responses:
         "200":
           description: Done.
@@ -1006,22 +1016,22 @@ paths:
                 error: bad_request
                 detail: ""
         "401":
-          description: "Refused with `unauthorized`."
+          description: "Refused with `totp_invalid`, `totp_used`, `unauthorized`."
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
-                error: unauthorized
+                error: totp_invalid
                 detail: ""
         "403":
-          description: "Refused with `forbidden`, `forbidden_scope`."
+          description: "Refused with `account_code_required`, `account_password_required`, `forbidden`, `forbidden_scope`, `wrong_password`."
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
-                error: forbidden
+                error: account_code_required
                 detail: ""
         "409":
           description: "Refused with `user_exists`."
@@ -1041,23 +1051,38 @@ paths:
               example:
                 error: bad_name
                 detail: ""
+        "429":
+          description: "Refused with `throttled`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: throttled
+                detail: ""
   "/users/{name}":
     put:
       operationId: put_users_name
       tags:
         - admin
       summary: Change a user
-      description: "The last administrator cannot be disabled or demoted. Role admin. Scope `admin:users` if the token is limited by scopes."
+      description: "The last administrator cannot be disabled or demoted. A change that sets a password, enables a disabled user or raises a role asks who does it to prove it again: A person types the password of the login again (`account_password`, and `code` with the second step on). A token of a program is refused (`403 forbidden`) unless the switch `tokens_manage_accounts` is on. Lowering a role or disabling asks nothing. Role admin. Scope `admin:users` if the token is limited by scopes."
       x-role: admin
       x-scope: "admin:users"
       x-error-codes:
+        - account_code_required
+        - account_password_required
         - bad_request
         - forbidden
         - forbidden_scope
         - last_admin
+        - throttled
+        - totp_invalid
+        - totp_used
         - unauthorized
         - unknown_user
         - weak_password
+        - wrong_password
       parameters:
         - name: name
           in: path
@@ -1090,22 +1115,22 @@ paths:
                 error: bad_request
                 detail: ""
         "401":
-          description: "Refused with `unauthorized`."
+          description: "Refused with `totp_invalid`, `totp_used`, `unauthorized`."
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
-                error: unauthorized
+                error: totp_invalid
                 detail: ""
         "403":
-          description: "Refused with `forbidden`, `forbidden_scope`."
+          description: "Refused with `account_code_required`, `account_password_required`, `forbidden`, `forbidden_scope`, `wrong_password`."
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
-                error: forbidden
+                error: account_code_required
                 detail: ""
         "404":
           description: "Refused with `unknown_user`."
@@ -1133,6 +1158,15 @@ paths:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
                 error: weak_password
+                detail: ""
+        "429":
+          description: "Refused with `throttled`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: throttled
                 detail: ""
     delete:
       operationId: delete_users_name
@@ -1245,10 +1279,12 @@ paths:
       tags:
         - admin
       summary: Make a token for a program
-      description: "The token is shown this once. Without `days` the token lasts `token_default_days` of `server.cfg` (0: it does not expire). With scopes its power is the intersection of the role and the scopes. Role admin. Scope `admin:tokens` if the token is limited by scopes."
+      description: "The token is shown this once. Without `days` the token lasts `token_default_days` of `server.cfg` (0: it does not expire). With scopes its power is the intersection of the role and the scopes. A person types the password of the login again (`account_password`, and `code` with the second step on). A token of a program is refused (`403 forbidden`) unless the switch `tokens_manage_accounts` is on. Role admin. Scope `admin:tokens` if the token is limited by scopes."
       x-role: admin
       x-scope: "admin:tokens"
       x-error-codes:
+        - account_code_required
+        - account_password_required
         - bad_days
         - bad_name
         - bad_request
@@ -1256,7 +1292,11 @@ paths:
         - bad_template
         - forbidden
         - forbidden_scope
+        - throttled
+        - totp_invalid
+        - totp_used
         - unauthorized
+        - wrong_password
       requestBody:
         required: true
         content:
@@ -1268,6 +1308,7 @@ paths:
               role: operator
               days: 90
               template: phoenix
+              account_password: the password of the login
       responses:
         "200":
           description: Done.
@@ -1285,22 +1326,22 @@ paths:
                 error: bad_request
                 detail: ""
         "401":
-          description: "Refused with `unauthorized`."
+          description: "Refused with `totp_invalid`, `totp_used`, `unauthorized`."
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
-                error: unauthorized
+                error: totp_invalid
                 detail: ""
         "403":
-          description: "Refused with `forbidden`, `forbidden_scope`."
+          description: "Refused with `account_code_required`, `account_password_required`, `forbidden`, `forbidden_scope`, `wrong_password`."
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
-                error: forbidden
+                error: account_code_required
                 detail: ""
         "422":
           description: "Refused with `bad_days`, `bad_name`, `bad_scope`, `bad_template`."
@@ -1310,6 +1351,15 @@ paths:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
                 error: bad_days
+                detail: ""
+        "429":
+          description: "Refused with `throttled`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: throttled
                 detail: ""
   "/tokens/{id}":
     delete:
@@ -1374,14 +1424,21 @@ paths:
       tags:
         - admin
       summary: Give a token a new secret
-      description: "The new secret is shown this once and the old one stops working at once; the id, the scopes and the expiry stay. A token limited to some scopes may only rotate one limited to some of the same scopes. Role admin. Scope `admin:tokens` if the token is limited by scopes."
+      description: "A person types the password of the login again (`account_password`, and `code` with the second step on). A token of a program is refused (`403 forbidden`) unless the switch `tokens_manage_accounts` is on. The new secret is shown this once and the old one stops working at once; the id, the scopes and the expiry stay. A token limited to some scopes may only rotate one limited to some of the same scopes. Role admin. Scope `admin:tokens` if the token is limited by scopes."
       x-role: admin
       x-scope: "admin:tokens"
       x-error-codes:
+        - account_code_required
+        - account_password_required
+        - bad_request
         - forbidden
         - forbidden_scope
+        - throttled
+        - totp_invalid
+        - totp_used
         - unauthorized
         - unknown_token
+        - wrong_password
       parameters:
         - name: id
           in: path
@@ -1389,6 +1446,12 @@ paths:
           description: "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says)."
           schema:
             type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/AccountProof"
       responses:
         "200":
           description: Done.
@@ -1396,23 +1459,32 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/TokenSecret"
-        "401":
-          description: "Refused with `unauthorized`."
+        "400":
+          description: "Refused with `bad_request`."
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
-                error: unauthorized
+                error: bad_request
+                detail: ""
+        "401":
+          description: "Refused with `totp_invalid`, `totp_used`, `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: totp_invalid
                 detail: ""
         "403":
-          description: "Refused with `forbidden`, `forbidden_scope`."
+          description: "Refused with `account_code_required`, `account_password_required`, `forbidden`, `forbidden_scope`, `wrong_password`."
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
-                error: forbidden
+                error: account_code_required
                 detail: ""
         "404":
           description: "Refused with `unknown_token`."
@@ -1422,6 +1494,15 @@ paths:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
                 error: unknown_token
+                detail: ""
+        "429":
+          description: "Refused with `throttled`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: throttled
                 detail: ""
   "/updates":
     get:
@@ -17192,17 +17273,23 @@ paths:
       tags:
         - auth
       summary: Register a station
-      description: "A station is a computer or a panel of the workshop. The answer has its key, shown this once; a login made with it gets the application given here. With `auth_start_needs_station` on, only a login at a station sets a machine that moves going. Role admin. Scope `admin:tokens` if the token is limited by scopes."
+      description: "With `login_without_code` the person types the password of the login again (`account_password`, and `code` with the second step on). A station is a computer or a panel of the workshop. The answer has its key, shown this once; a login made with it gets the application given here. With `auth_start_needs_station` on, only a login at a station sets a machine that moves going. Role admin. Scope `admin:tokens` if the token is limited by scopes."
       x-role: admin
       x-scope: "admin:tokens"
       x-error-codes:
+        - account_code_required
+        - account_password_required
         - bad_app
         - bad_name
         - bad_request
         - forbidden
         - forbidden_scope
         - station_limit
+        - throttled
+        - totp_invalid
+        - totp_used
         - unauthorized
+        - wrong_password
       requestBody:
         required: true
         content:
@@ -17229,22 +17316,22 @@ paths:
                 error: bad_request
                 detail: ""
         "401":
-          description: "Refused with `unauthorized`."
+          description: "Refused with `totp_invalid`, `totp_used`, `unauthorized`."
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
-                error: unauthorized
+                error: totp_invalid
                 detail: ""
         "403":
-          description: "Refused with `forbidden`, `forbidden_scope`."
+          description: "Refused with `account_code_required`, `account_password_required`, `forbidden`, `forbidden_scope`, `wrong_password`."
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
-                error: forbidden
+                error: account_code_required
                 detail: ""
         "409":
           description: "Refused with `station_limit`."
@@ -17264,21 +17351,36 @@ paths:
               example:
                 error: bad_app
                 detail: ""
+        "429":
+          description: "Refused with `throttled`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: throttled
+                detail: ""
   "/auth/stations/{id}":
     put:
       operationId: put_auth_stations_id
       tags:
         - auth
       summary: "Let a station log in without the code, or not"
-      description: "Off for every station until an administrator switches it on; only a person switches it on. Switching it off closes the logins made at the station (`closed`). Role admin. Scope `admin:tokens` if the token is limited by scopes."
+      description: "Off for every station until an administrator switches it on; only a person switches it on, typing the password of the login again (`account_password`, and `code` with the second step on). Switching it off closes the logins made at the station (`closed`). Role admin. Scope `admin:tokens` if the token is limited by scopes."
       x-role: admin
       x-scope: "admin:tokens"
       x-error-codes:
+        - account_code_required
+        - account_password_required
         - bad_request
         - forbidden
         - forbidden_scope
+        - throttled
+        - totp_invalid
+        - totp_used
         - unauthorized
         - unknown_station
+        - wrong_password
       parameters:
         - name: id
           in: path
@@ -17309,22 +17411,22 @@ paths:
                 error: bad_request
                 detail: ""
         "401":
-          description: "Refused with `unauthorized`."
+          description: "Refused with `totp_invalid`, `totp_used`, `unauthorized`."
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
-                error: unauthorized
+                error: totp_invalid
                 detail: ""
         "403":
-          description: "Refused with `forbidden`, `forbidden_scope`."
+          description: "Refused with `account_code_required`, `account_password_required`, `forbidden`, `forbidden_scope`, `wrong_password`."
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
-                error: forbidden
+                error: account_code_required
                 detail: ""
         "404":
           description: "Refused with `unknown_station`."
@@ -17334,6 +17436,15 @@ paths:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
                 error: unknown_station
+                detail: ""
+        "429":
+          description: "Refused with `throttled`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: throttled
                 detail: ""
     delete:
       operationId: delete_auth_stations_id
@@ -17770,16 +17881,23 @@ paths:
       tags:
         - admin
       summary: Take two-step sign-in off another person
-      description: "A person who is an administrator only, and not their own account. Their logins are closed. Role admin. Scope `admin:users` if the token is limited by scopes."
+      description: "A person who is an administrator only, and not their own account, who types the password of the login again (`account_password`, and `code` with the second step on). Their logins are closed. Role admin. Scope `admin:users` if the token is limited by scopes."
       x-role: admin
       x-scope: "admin:users"
       x-error-codes:
+        - account_code_required
+        - account_password_required
+        - bad_request
         - forbidden
         - forbidden_scope
         - storage
+        - throttled
+        - totp_invalid
         - totp_not_enabled
+        - totp_used
         - unauthorized
         - unknown_user
+        - wrong_password
       parameters:
         - name: name
           in: path
@@ -17787,6 +17905,12 @@ paths:
           description: The name of the user.
           schema:
             type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/AccountProof"
       responses:
         "200":
           description: Done.
@@ -17796,23 +17920,32 @@ paths:
                 "$ref": "#/components/schemas/Ok"
               example:
                 ok: true
-        "401":
-          description: "Refused with `unauthorized`."
+        "400":
+          description: "Refused with `bad_request`."
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
-                error: unauthorized
+                error: bad_request
+                detail: ""
+        "401":
+          description: "Refused with `totp_invalid`, `totp_used`, `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: totp_invalid
                 detail: ""
         "403":
-          description: "Refused with `forbidden`, `forbidden_scope`."
+          description: "Refused with `account_code_required`, `account_password_required`, `forbidden`, `forbidden_scope`, `wrong_password`."
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
-                error: forbidden
+                error: account_code_required
                 detail: ""
         "404":
           description: "Refused with `unknown_user`."
@@ -17831,6 +17964,15 @@ paths:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
                 error: totp_not_enabled
+                detail: ""
+        "429":
+          description: "Refused with `throttled`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: throttled
                 detail: ""
         "500":
           description: "Refused with `storage`."
@@ -18481,6 +18623,9 @@ components:
           type: string
           minLength: 8
           maxLength: 128
+        code:
+          type: string
+          description: "The code of the second step or a recovery code, for a person who has it on."
       required:
         - old
         - new
@@ -18515,6 +18660,13 @@ components:
           type: string
           minLength: 8
           maxLength: 128
+        account_password:
+          type: string
+          writeOnly: true
+          description: "The password of the login, typed again (a person)."
+        code:
+          type: string
+          description: "The code of the second step or a recovery code, for a person who has it on."
       required:
         - name
         - role
@@ -18531,6 +18683,24 @@ components:
           maxLength: 128
         disabled:
           type: boolean
+        account_password:
+          type: string
+          writeOnly: true
+          description: "The password of the login, typed again (a person)."
+        code:
+          type: string
+          description: "The code of the second step or a recovery code, for a person who has it on."
+      additionalProperties: false
+    AccountProof:
+      type: object
+      properties:
+        account_password:
+          type: string
+          writeOnly: true
+          description: "The password of the login, typed again (a person)."
+        code:
+          type: string
+          description: "The code of the second step or a recovery code, for a person who has it on."
       additionalProperties: false
     Token:
       type: object
@@ -18590,6 +18760,13 @@ components:
           items:
             type: string
           description: "Scopes that narrow the role, see the scopes table of docs/API.md."
+        account_password:
+          type: string
+          writeOnly: true
+          description: "The password of the login, typed again (a person)."
+        code:
+          type: string
+          description: "The code of the second step or a recovery code, for a person who has it on."
       required:
         - name
         - role
@@ -22986,6 +23163,13 @@ components:
           type: boolean
           default: false
           description: Let a person with the second step on log in at this station with the password alone. Only a person sets it.
+        account_password:
+          type: string
+          writeOnly: true
+          description: "The password of the login, typed again (a person)."
+        code:
+          type: string
+          description: "The code of the second step or a recovery code, for a person who has it on."
       required:
         - name
         - app
@@ -22995,6 +23179,13 @@ components:
       properties:
         login_without_code:
           type: boolean
+        account_password:
+          type: string
+          writeOnly: true
+          description: "The password of the login, typed again (a person)."
+        code:
+          type: string
+          description: "The code of the second step or a recovery code, for a person who has it on."
       required:
         - login_without_code
       additionalProperties: false
@@ -23403,7 +23594,7 @@ components:
           description: Needed when the new value is looser than the recommended one.
         account_password:
           type: string
-          description: "The password of the login, typed again: needed to switch `backup_enabled` on."
+          description: "The password of the login, typed again: needed to switch `backup_enabled` or `tokens_manage_accounts` on."
           writeOnly: true
         code:
           type: string

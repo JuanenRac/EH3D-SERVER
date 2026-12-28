@@ -31,12 +31,14 @@ fn refused(status: StatusCode, body: &Value) -> bool {
 }
 
 async fn new_user(s: &Server, token: &str, name: &str, role: &str) -> (StatusCode, Value) {
-    let body = json!({"name": name, "role": role, "password": PASSWORD});
+    let body = json!({"name": name, "role": role, "password": PASSWORD, "account_password": "una-clave-larga"});
     call(s, Method::POST, "/api/v1/users", Some(token), Some(body)).await
 }
 
 async fn change(s: &Server, token: &str, name: &str, body: Value) -> (StatusCode, Value) {
     let path = format!("/api/v1/users/{name}");
+    let mut body = body;
+    body["account_password"] = json!("una-clave-larga");
     call(s, Method::PUT, &path, Some(token), Some(body)).await
 }
 
@@ -48,7 +50,7 @@ async fn logs_in(s: &Server, name: &str, password: &str) -> bool {
 
 #[tokio::test]
 async fn a_limited_token_never_touches_an_administrator_nor_makes_one() {
-    let s = server("accounts-admins");
+    let s = server_with("accounts-admins", |c| c.tokens_manage_accounts = true);
     let boss = admin(&s).await;
     add_user(&s, &boss, "second", "admin").await;
     let limited = scoped_token(&s, &boss, "admin", &VIEWER_AND_USERS).await;
@@ -77,7 +79,10 @@ async fn a_limited_token_never_touches_an_administrator_nor_makes_one() {
 
 #[tokio::test]
 async fn a_limited_token_gives_only_roles_it_covers() {
-    let s = server_with("accounts-roles", |c| c.token_default_days = 0);
+    let s = server_with("accounts-roles", |c| {
+        c.token_default_days = 0;
+        c.tokens_manage_accounts = true;
+    });
     let boss = admin(&s).await;
     add_user(&s, &boss, "oper1", "operator").await;
     add_user(&s, &boss, "view1", "viewer").await;
@@ -142,27 +147,40 @@ async fn expiry(s: &Server, boss: &str, id: &str) -> Option<u64> {
 
 #[tokio::test]
 async fn what_a_token_that_expires_makes_does_not_outlive_it() {
-    let s = server_with("accounts-expiry", |c| c.token_default_days = 0);
+    let s = server_with("accounts-expiry", |c| {
+        c.token_default_days = 0;
+        c.tokens_manage_accounts = true;
+    });
     let boss = admin(&s).await;
-    let (forever_id, _) = make_token(&s, &boss, json!({"name": "forever", "role": "admin"})).await;
+    let (forever_id, _) = make_token(
+        &s,
+        &boss,
+        json!({"name": "forever", "role": "admin", "account_password": "una-clave-larga"}),
+    )
+    .await;
     let (parent_id, parent) = make_token(
         &s,
         &boss,
-        json!({"name": "parent", "role": "admin", "days": 5}),
+        json!({"name": "parent", "role": "admin", "days": 5, "account_password": "una-clave-larga"}),
     )
     .await;
     let end = expiry(&s, &boss, &parent_id).await.unwrap();
-    let (none, _) = make_token(&s, &parent, json!({"name": "none", "role": "admin"})).await;
+    let (none, _) = make_token(
+        &s,
+        &parent,
+        json!({"name": "none", "role": "admin", "account_password": "una-clave-larga"}),
+    )
+    .await;
     let (long, _) = make_token(
         &s,
         &parent,
-        json!({"name": "long", "role": "admin", "days": 3650}),
+        json!({"name": "long", "role": "admin", "days": 3650, "account_password": "una-clave-larga"}),
     )
     .await;
     let (short, _) = make_token(
         &s,
         &parent,
-        json!({"name": "short", "role": "admin", "days": 1}),
+        json!({"name": "short", "role": "admin", "days": 1, "account_password": "una-clave-larga"}),
     )
     .await;
     assert_eq!(expiry(&s, &boss, &none).await, Some(end));
@@ -181,7 +199,10 @@ async fn what_a_token_that_expires_makes_does_not_outlive_it() {
 
 #[tokio::test]
 async fn the_key_of_a_machine_is_not_made_with_more_than_the_caller_has() {
-    let s = server_with("accounts-compat", |c| c.token_default_days = 0);
+    let s = server_with("accounts-compat", |c| {
+        c.token_default_days = 0;
+        c.tokens_manage_accounts = true;
+    });
     let boss = admin(&s).await;
     let machine =
         json!({"id": "p1", "name": "p1", "plugin": "printer3d", "settings": {"compat": "both"}});
@@ -207,7 +228,7 @@ async fn the_key_of_a_machine_is_not_made_with_more_than_the_caller_has() {
     let (_, short) = make_token(
         &s,
         &boss,
-        json!({"name": "short", "role": "admin", "days": 1}),
+        json!({"name": "short", "role": "admin", "days": 1, "account_password": "una-clave-larga"}),
     )
     .await;
     let (status, body) = call(&s, Method::POST, path, Some(&short), None).await;
@@ -216,7 +237,10 @@ async fn the_key_of_a_machine_is_not_made_with_more_than_the_caller_has() {
 
 #[tokio::test]
 async fn a_token_that_expires_opens_no_account() {
-    let s = server_with("accounts-short", |c| c.token_default_days = 0);
+    let s = server_with("accounts-short", |c| {
+        c.token_default_days = 0;
+        c.tokens_manage_accounts = true;
+    });
     let boss = admin(&s).await;
     add_user(&s, &boss, "oper1", "operator").await;
     add_user(&s, &boss, "view1", "viewer").await;
@@ -226,13 +250,13 @@ async fn a_token_that_expires_opens_no_account() {
     let (_, whole) = make_token(
         &s,
         &boss,
-        json!({"name": "whole", "role": "admin", "days": 1}),
+        json!({"name": "whole", "role": "admin", "days": 1, "account_password": "una-clave-larga"}),
     )
     .await;
     let (_, scoped) = make_token(
         &s,
         &boss,
-        json!({"name": "scoped", "role": "admin", "days": 1, "scopes": VIEWER_AND_USERS}),
+        json!({"name": "scoped", "role": "admin", "days": 1, "scopes": VIEWER_AND_USERS, "account_password": "una-clave-larga"}),
     )
     .await;
     for short in [&whole, &scoped] {
@@ -269,7 +293,12 @@ async fn a_token_that_expires_opens_no_account() {
     let (status, body) = call(&s, Method::DELETE, path, Some(&whole), None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     // a token without expiry and a person do all of it
-    let (_, lasting) = make_token(&s, &boss, json!({"name": "lasting", "role": "admin"})).await;
+    let (_, lasting) = make_token(
+        &s,
+        &boss,
+        json!({"name": "lasting", "role": "admin", "account_password": "una-clave-larga"}),
+    )
+    .await;
     let (status, body) = new_user(&s, &lasting, "nina", "operator").await;
     assert_eq!(status, StatusCode::OK, "{body}");
     for wanted in [
@@ -304,7 +333,7 @@ async fn status_of(s: &Server, token: &str, path: &str) -> StatusCode {
 
 #[tokio::test]
 async fn a_new_user_with_the_name_of_a_deleted_one_inherits_nothing() {
-    let s = server("accounts-inherit");
+    let s = server_with("accounts-inherit", |c| c.tokens_manage_accounts = true);
     let boss = admin(&s).await;
     let old = user(&s, &boss, "ana", "operator").await;
     let (project, stored) = two_projects(&s, &old, "mine").await;
@@ -419,7 +448,7 @@ fn drop_uid(value: &mut Value) {
 
 #[tokio::test]
 async fn the_data_of_a_server_from_before_stays_with_its_people_and_nothing_is_rewritten() {
-    let first = server("accounts-before");
+    let first = server_with("accounts-before", |c| c.tokens_manage_accounts = true);
     let boss = admin(&first).await;
     let ana = user(&first, &boss, "ana", "operator").await;
     let (project, stored) = two_projects(&first, &ana, "mine").await;

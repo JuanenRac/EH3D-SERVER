@@ -15,10 +15,10 @@ Everything is under `/api/v1/` and answers JSON. A mistake is `{"error": "<code>
 | `POST /logout` | any | ends the login |
 | `GET /api/v1/auth/totp` and the routes under it, `DELETE /api/v1/users/:name/totp` | a person; admin for the last | two-step sign-in with an authenticator app (`docs/AUTH.md`, "Two-step sign-in"); `POST /login` then takes `code` too |
 | `GET /session` | any | `{"name","role","is_token"}` |
-| `PUT /account` | a person | `{"old","new"}`: changes the own password; wrong old passwords count like wrong passwords of a login (`429 throttled`) |
-| `GET /users`, `POST /users` | admin | `{"name","role","password"}` creates |
-| `PUT /users/:name`, `DELETE /users/:name` | admin | `{"role"?,"password"?,"disabled"?}`; the last administrator cannot be deleted, disabled or demoted (`409 last_admin`) |
-| `GET /tokens`, `POST /tokens`, `DELETE /tokens/:id` | admin | tokens for programs (`{"name","role","days"?}` gives `{"id","token"}`: **the token is shown this once**); a program uses it like a login token. `days` (1 to 3650, else `422 bad_days`) makes it stop working after them; without it the token lasts as many days as `token_default_days` of `server.cfg` says (0: it does not expire). The list has for each token `created`, `expires` (seconds since 1970, `null` when it does not expire) and `last_used` (`null` while it was never used; kept exact in memory and written to the disk at most once an hour) |
+| `PUT /account` | a person | `{"old","new","code"?}` (`code`: with two-step sign-in on): changes the own password; wrong old passwords count like wrong passwords of a login (`429 throttled`) |
+| `GET /users`, `POST /users` | admin | `{"name","role","password","account_password","code"?}` creates; who creates types the password of their login again (`docs/AUTH.md`, "Asked again on the accounts") |
+| `PUT /users/:name`, `DELETE /users/:name` | admin | `{"role"?,"password"?,"disabled"?,"account_password"?,"code"?}` (the last two when it sets a password, enables or raises a role); the last administrator cannot be deleted, disabled or demoted (`409 last_admin`) |
+| `GET /tokens`, `POST /tokens`, `DELETE /tokens/:id` | admin | tokens for programs (`{"name","role","days"?,"account_password","code"?}` gives `{"id","token"}`; rotating a token takes `{"account_password","code"?}`: **the token is shown this once**); a program uses it like a login token. `days` (1 to 3650, else `422 bad_days`) makes it stop working after them; without it the token lasts as many days as `token_default_days` of `server.cfg` says (0: it does not expire). The list has for each token `created`, `expires` (seconds since 1970, `null` when it does not expire) and `last_used` (`null` while it was never used; kept exact in memory and written to the disk at most once an hour) |
 
 Passwords are 8 to 128 characters; names are letters, digits, `.`, `_` and `-` up to 32.
 
@@ -410,6 +410,8 @@ A scope the token lacks answers `403 forbidden_scope`; a role that is too low st
 - makes the key of a 3D printer (`POST /work/machines/{id}/compat/key`) only with `machines:view`, and a key that writes only with `jobs:prepare`, `jobs:start` and `jobs:cancel` too.
 
 **What a token that expires makes ends with it.** A token made by a token that has an expiry expires at the latest when its maker does, whatever `days` says (`GET /tokens` shows the date). Such a token rotates only tokens that expire no later than itself, and makes no key of a 3D printer (those keys do not expire). A person logged in, and a token without expiry, are not limited this way.
+
+**A program only manages accounts when the switch is on.** `POST /users`, `POST /tokens`, `POST /tokens/:id/rotate` and a `PUT /users/{name}` that sets a password, enables a user or raises a role answer `403 forbidden` to a token of a program unless an administrator has switched `tokens_manage_accounts` on (off by default). What follows about tokens and users applies with the switch on.
 
 **A token that expires opens no account.** Users and passwords stay after the token has ended, so a token that has an expiry, whatever its role and scopes, answers `403 forbidden_scope` to `POST /users` and to a `PUT /users/{name}` that sets a password, enables a user (`"disabled": false`) or raises a role; nothing of that request is changed. It can still do what only takes away (lower a role, disable, delete), within its scopes. To provision users from a program, give it a token without expiry (`POST /tokens` without `days`, made by a login, while `token_default_days` is 0), or do it from a login of a person. With `token_default_days` above 0 every token made without `days` expires and none can be made without expiry, so users are made and passwords set from a login.
 

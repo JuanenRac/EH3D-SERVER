@@ -120,7 +120,7 @@ async fn token(s: &Server, admin: &str, name: &str, role: &str) -> String {
         Method::POST,
         "/api/v1/tokens",
         Some(admin),
-        Some(json!({"name": name, "role": role})),
+        Some(json!({"name": name, "role": role, "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");

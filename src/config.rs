@@ -386,6 +386,9 @@ pub struct ServerConfig {
     /// Whether an administrator may make an encrypted backup of the data folder from a client and restore one (`/api/v1/system/backup` and `restore`). Off by
     /// default: a backup carries every account and every key of the server, under the password of whoever makes it.
     pub backup_enabled: bool,
+    /// Whether a token of a program with the administrator's scopes may make users and tokens, set passwords and raise roles, which a person only does after
+    /// typing their password again. Off by default.
+    pub tokens_manage_accounts: bool,
     /// Whether the heaters of a 3D printer of the plugin `printer3d` that are left hot with no job are switched off. On by default.
     pub printer_idle_heat_off: bool,
     /// How long, in minutes, a heater stays hot with no job and no new order before it is switched off.
@@ -610,6 +613,7 @@ impl Default for ServerConfig {
             plain_http_private_only: true,
             studio_csp: true,
             backup_enabled: false,
+            tokens_manage_accounts: false,
             printer_idle_heat_off: true,
             printer_idle_heat_off_min: 30,
             job_schedule_enabled: false,
@@ -1152,6 +1156,7 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
             }
             "studio_csp" => c.studio_csp = flag(&key, value).map_err(at)?,
             "backup_enabled" => c.backup_enabled = flag(&key, value).map_err(at)?,
+            "tokens_manage_accounts" => c.tokens_manage_accounts = flag(&key, value).map_err(at)?,
             "printer_idle_heat_off" => c.printer_idle_heat_off = flag(&key, value).map_err(at)?,
             "printer_idle_heat_off_min" => {
                 c.printer_idle_heat_off_min = number(&key, value, 1, 1_440).map_err(at)?
