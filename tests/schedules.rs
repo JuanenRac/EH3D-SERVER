@@ -20,7 +20,7 @@ async fn ready(s: &Server) -> String {
         Method::PUT,
         "/api/v1/auth/policy",
         Some(&boss),
-        Some(json!({"key": "job_schedule_enabled", "value": true, "confirm_weak": true})),
+        Some(json!({"key": "job_schedule_enabled", "value": true, "confirm_weak": true, "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -180,7 +180,7 @@ async fn the_switch_off_queues_nothing_and_an_owner_without_the_right_fails() {
     s.state.look_at_schedules(at + 1);
     assert_eq!(only(&s, &boss).await["state"], "pending");
 
-    let on = json!({"key": "job_schedule_enabled", "value": true, "confirm_weak": true});
+    let on = json!({"key": "job_schedule_enabled", "value": true, "confirm_weak": true, "account_password": "una-clave-larga"});
     let (status, _) = call(
         &s,
         Method::PUT,

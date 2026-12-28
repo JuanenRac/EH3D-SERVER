@@ -990,7 +990,7 @@ struct PolicyChange {
     /// A value looser than the recommended one is applied only when this is true.
     #[serde(default)]
     confirm_weak: bool,
-    /// The password of the login, asked again to switch the backup or `tokens_manage_accounts` on.
+    /// The password of the login, asked again for a change that lowers the security (and to switch the backup or `tokens_manage_accounts` on).
     #[serde(default)]
     account_password: Option<String>,
     /// The code of the second step (or a recovery code), asked with `account_password` from a person who has it on.
@@ -998,7 +998,8 @@ struct PolicyChange {
     code: Option<String>,
 }
 
-/// Changes one switch of security while the server runs. Only the keys `GET /auth/policy` lists as `editable`; a value looser than recommended needs `confirm_weak`.
+/// Changes one switch of security while the server runs. Only the keys `GET /auth/policy` lists as `editable`; a value looser than recommended needs `confirm_weak`,
+/// and a change that lowers the security is for a person who types the password of the login again (with the second step on, a code too).
 async fn change_policy(
     State(s): State<Shared>,
     peer: Option<ConnectInfo<std::net::SocketAddr>>,
@@ -1047,14 +1048,29 @@ async fn change_policy(
             ),
         ));
     }
-    // switching the backup on opens the way to a copy of the whole server: the person proves again who they are (without
-    // confirm_weak nothing is switched on, so nothing is asked and the answer says what is missing)
-    let asks = ["backup_enabled", "tokens_manage_accounts"].contains(&b.key.as_str());
-    if asks && b.value == Value::Bool(true) && b.confirm_weak {
+    // lowering the security, and switching the backup on (the way to a copy of the whole server), ask the person to prove again who they are (a looser value
+    // without confirm_weak changes nothing, so nothing is asked and the answer says what is missing)
+    let before = s.policy.get();
+    let mut after = before.clone();
+    let lowers = after.set(&b.key, &b.value).is_ok()
+        && after.loosens(&before, &b.key)
+        && (after.is_safe(&b.key) || b.confirm_weak);
+    let opens = ["backup_enabled", "tokens_manage_accounts"].contains(&b.key.as_str())
+        && b.value == Value::Bool(true)
+        && b.confirm_weak;
+    let proved = lowers || opens;
+    if proved {
+        if who.is_token {
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "forbidden",
+                "only a person lowers the security of the server: log in (a program may only make it stricter)",
+            ));
+        }
         let ip = crate::api::client_ip(&s, peer, &headers);
         crate::api_totp::confirm_identity(&s, &who, ip, b.account_password, b.code).await?;
     }
-    let outcome = s.policy.change(&b.key, &b.value, b.confirm_weak);
+    let outcome = s.policy.change_as(&b.key, &b.value, b.confirm_weak, proved);
     match outcome {
         Ok((before, after)) => {
             crate::state::apply_policy(&mut s.auth.locked(), &after);
@@ -1091,6 +1107,12 @@ async fn change_policy(
                 "{} would be looser than recommended: send confirm_weak: true to apply it",
                 b.key
             ),
+        )),
+        // the values changed between the look and the change
+        Err(crate::policy::PolicyError::NeedsProof) => Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "account_password_required",
+            "send account_password: the password of this login, typed again",
         )),
         Err(crate::policy::PolicyError::Storage) => Err(ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,

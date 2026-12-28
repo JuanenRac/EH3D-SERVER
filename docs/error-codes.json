@@ -680,6 +680,16 @@
     "status": 502
   },
   {
+    "code": "node_certificate_changed",
+    "description": "The node shows another certificate than the confirmed one: nothing was sent to it.",
+    "status": 409
+  },
+  {
+    "code": "node_certificate_unconfirmed",
+    "description": "The certificate of the node has not been confirmed by a person.",
+    "status": 409
+  },
+  {
     "code": "node_update_disabled",
     "description": "The node does not take updates from the server: its panel has it off, or its firmware has no such thing.",
     "status": 409

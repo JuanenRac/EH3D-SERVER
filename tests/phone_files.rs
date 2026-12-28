@@ -131,7 +131,7 @@ async fn the_switches_are_off_by_default_and_nothing_is_taken() {
     }
     assert!(jobs(&w.s, &w.phone).await.is_empty());
     // turning a switch on is a looser value that has to be confirmed
-    let change = |confirm: bool| json!({"key": "phone_files_cnc_enabled", "value": true, "confirm_weak": confirm});
+    let change = |confirm: bool| json!({"key": "phone_files_cnc_enabled", "value": true, "confirm_weak": confirm, "account_password": "una-clave-larga"});
     let (status, _) = call(
         &w.s,
         Method::PUT,

@@ -154,7 +154,7 @@ async fn every_key_the_contract_says_the_policy_writes_is_written_the_way_it_say
         let method = Method::PUT;
         let path = write["path"].as_str().unwrap();
         // the value the server starts with is inside the range and never needs more than the confirmation
-        let body = json!({"key": key, "value": e["default"], "confirm_weak": true});
+        let body = json!({"key": key, "value": e["default"], "confirm_weak": true, "account_password": "una-clave-larga"});
         let (status, answer) = call(&s, method.clone(), path, Some(&boss), Some(body)).await;
         assert_eq!(status, StatusCode::OK, "{key}: {answer}");
         let restart = e["apply"] == "restart";
@@ -203,7 +203,7 @@ async fn every_key_the_contract_says_the_policy_writes_is_written_the_way_it_say
                 method,
                 path,
                 Some(&boss),
-                Some(json!({"key": key, "value": past, "confirm_weak": true})),
+                Some(json!({"key": key, "value": past, "confirm_weak": true, "account_password": "una-clave-larga"})),
             )
             .await;
             assert_eq!(
@@ -237,7 +237,7 @@ async fn a_key_that_is_only_in_the_file_is_refused_with_a_detail_that_names_the_
             Method::PUT,
             POLICY,
             Some(&boss),
-            Some(json!({"key": key, "value": e["default"], "confirm_weak": true})),
+            Some(json!({"key": key, "value": e["default"], "confirm_weak": true, "account_password": "una-clave-larga"})),
         )
         .await;
         assert_eq!(
@@ -301,7 +301,7 @@ async fn a_change_takes_effect_at_once_is_in_the_values_and_is_in_the_audit_with
         Method::PUT,
         POLICY,
         Some(&boss),
-        Some(json!({"key": "network_open", "value": true, "confirm_weak": true})),
+        Some(json!({"key": "network_open", "value": true, "confirm_weak": true, "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{answer}");

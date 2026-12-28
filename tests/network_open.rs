@@ -89,7 +89,7 @@ async fn opening_the_network_needs_the_confirmation_and_an_administrator() {
         Method::PUT,
         POLICY,
         Some(&ana),
-        Some(json!({"key": "network_open", "value": true, "confirm_weak": true})),
+        Some(json!({"key": "network_open", "value": true, "confirm_weak": true, "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
@@ -98,7 +98,7 @@ async fn opening_the_network_needs_the_confirmation_and_an_administrator() {
         Method::PUT,
         POLICY,
         Some(&boss),
-        Some(json!({"key": "network_open", "value": "yes", "confirm_weak": true})),
+        Some(json!({"key": "network_open", "value": "yes", "confirm_weak": true, "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(
@@ -110,7 +110,7 @@ async fn opening_the_network_needs_the_confirmation_and_an_administrator() {
         Method::PUT,
         POLICY,
         Some(&boss),
-        Some(json!({"key": "network_open", "value": true, "confirm_weak": true})),
+        Some(json!({"key": "network_open", "value": true, "confirm_weak": true, "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{policy}");

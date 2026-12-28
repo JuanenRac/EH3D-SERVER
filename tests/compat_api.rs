@@ -46,7 +46,7 @@ async fn switch(s: &Server, boss: &str, on: bool) {
         Method::PUT,
         POLICY,
         Some(boss),
-        Some(json!({"key": "compat_api", "value": on, "confirm_weak": true})),
+        Some(json!({"key": "compat_api", "value": on, "confirm_weak": true, "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");

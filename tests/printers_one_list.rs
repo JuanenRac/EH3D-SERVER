@@ -25,7 +25,7 @@ async fn switch(s: &Server, boss: &str, value: bool) {
         Method::PUT,
         "/api/v1/auth/policy",
         Some(boss),
-        Some(json!({"key": "printers_machines_view", "value": value, "confirm_weak": true})),
+        Some(json!({"key": "printers_machines_view", "value": value, "confirm_weak": true, "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");

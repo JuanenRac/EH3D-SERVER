@@ -9,17 +9,24 @@
 
 mod common;
 
+use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
 
 use axum::http::{Method, StatusCode};
 use base64::Engine;
 use common::{admin, call, server_with, user, Server};
 use eh3d_server::node_update::{proof, NODE_PATH, PROTOCOL};
+use eh3d_server::totp::{code_at, STEP_SECS};
 use ring::signature::{Ed25519KeyPair, KeyPair};
+use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256, Sha512};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+
+/// The password of the administrator of `common::admin`.
+const BOSS_PASSWORD: &str = "una-clave-larga";
 
 struct Model {
     key: String,
@@ -204,7 +211,7 @@ async fn switch(s: &Server, token: &str, on: bool) -> (StatusCode, Value) {
         Method::PUT,
         "/api/v1/auth/policy",
         Some(token),
-        Some(json!({"key": "node_update_enabled", "value": on, "confirm_weak": on})),
+        Some(json!({"key": "node_update_enabled", "value": on, "confirm_weak": on, "account_password": "una-clave-larga"})),
     )
     .await
 }
@@ -274,7 +281,7 @@ impl Bench {
             Method::POST,
             "/api/v1/node-updates/bungard-1/send",
             Some(&self.boss),
-            Some(json!({"sha256": sha256, "confirm": confirm})),
+            Some(json!({"sha256": sha256, "confirm": confirm, "account_password": BOSS_PASSWORD})),
         )
         .await
     }
@@ -591,4 +598,317 @@ async fn revoking_forgets_the_key_and_the_image_that_waited() {
             assert!(!text.contains(&b.key), "{:?}", entry.file_name());
         }
     }
+}
+
+// ---- HTTPS: a TLS front with a certificate of its own, like the one a node makes for itself, in front of the node in memory ----
+
+struct Front {
+    address: String,
+    /// The certificate shown from now on and its fingerprint.
+    certificate: Arc<Mutex<(Arc<ServerConfig>, String)>>,
+    /// The first line of every request that arrived after a handshake.
+    requests: Arc<Mutex<Vec<String>>>,
+}
+
+impl Front {
+    fn made() -> (Arc<ServerConfig>, String) {
+        let made = rcgen::generate_simple_self_signed(vec!["bungard-1".to_string()]).unwrap();
+        let der = made.cert.der().clone();
+        let fingerprint = hex::encode(Sha256::digest(der.as_ref()));
+        let key = PrivateKeyDer::from(PrivatePkcs8KeyDer::from(made.key_pair.serialize_der()));
+        let config =
+            ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(vec![der], key)
+                .unwrap();
+        (Arc::new(config), fingerprint)
+    }
+
+    fn start(node_address: String) -> Front {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let certificate = Arc::new(Mutex::new(Front::made()));
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let (shown, seen) = (certificate.clone(), requests.clone());
+        std::thread::spawn(move || {
+            while let Ok((socket, _)) = listener.accept() {
+                let config = shown.lock().unwrap().0.clone();
+                let (node, seen) = (node_address.clone(), seen.clone());
+                std::thread::spawn(move || relay(socket, config, &node, &seen));
+            }
+        });
+        Front {
+            address,
+            certificate,
+            requests,
+        }
+    }
+
+    fn fingerprint(&self) -> String {
+        self.certificate.lock().unwrap().1.clone()
+    }
+
+    /// The node has another certificate from now on.
+    fn change(&self) {
+        *self.certificate.lock().unwrap() = Front::made();
+    }
+
+    fn requests(&self) -> usize {
+        self.requests.lock().unwrap().len()
+    }
+}
+
+/// One connection: the request is read whole over TLS, carried to the node, and its answer carried back.
+fn relay(
+    socket: std::net::TcpStream,
+    config: Arc<ServerConfig>,
+    node: &str,
+    seen: &Mutex<Vec<String>>,
+) {
+    let mut tls = StreamOwned::new(ServerConnection::new(config).unwrap(), socket);
+    let mut data = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        if let Some(end) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&data[..end]).to_string();
+            let length: usize = header(&head, "Content-Length").parse().unwrap_or(0);
+            if data.len() >= end + 4 + length {
+                seen.lock()
+                    .unwrap()
+                    .push(head.lines().next().unwrap_or("").to_string());
+                break;
+            }
+        }
+        match tls.read(&mut chunk) {
+            Ok(0) | Err(_) => return,
+            Ok(n) => data.extend_from_slice(&chunk[..n]),
+        }
+    }
+    let Ok(mut plain) = std::net::TcpStream::connect(node) else {
+        return;
+    };
+    if plain.write_all(&data).is_err() {
+        return;
+    }
+    let mut answer = Vec::new();
+    // the node in memory closes after its answer
+    let _ = plain.read_to_end(&mut answer);
+    let _ = tls.write_all(&answer);
+    tls.conn.send_close_notify();
+    let _ = tls.flush();
+}
+
+/// A bench whose node is reached over HTTPS, with nothing confirmed yet.
+async fn https_bench(name: &str) -> (Bench, Front, Value) {
+    let b = bench(name).await;
+    let (status, _) = call(
+        &b.s,
+        Method::DELETE,
+        "/api/v1/node-updates/bungard-1",
+        Some(&b.boss),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let front = Front::start(b.address.clone());
+    let (status, body) = call(
+        &b.s,
+        Method::POST,
+        "/api/v1/node-updates",
+        Some(&b.boss),
+        Some(json!({"name": "Drill node", "kind": "bungard", "board": "s3-eth", "address": front.address, "machine": "m1", "scheme": "https"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    b.node.lock().unwrap().key = body["key"].as_str().unwrap().to_string();
+    (b, front, body)
+}
+
+async fn confirm(b: &Bench, sha256: &str, password: Option<&str>) -> (StatusCode, Value) {
+    call(
+        &b.s,
+        Method::POST,
+        "/api/v1/node-updates/bungard-1/certificate",
+        Some(&b.boss),
+        Some(json!({"sha256": sha256, "confirm": true, "account_password": password})),
+    )
+    .await
+}
+
+fn said(answer: &(StatusCode, Value)) -> (StatusCode, &str) {
+    (answer.0, answer.1["error"].as_str().unwrap_or(""))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn over_https_nothing_is_asked_of_a_node_until_a_person_confirmed_its_certificate() {
+    let (b, front, made) = https_bench("nu-https").await;
+    assert_eq!(made["certificate_shown"], front.fingerprint());
+    assert_eq!(made["node"]["certificate_confirmed"], false);
+    let good = image("eh3d_node_bungard", "0.2.0", "s3-eth");
+    assert_eq!(
+        said(&b.image(&good).await),
+        (StatusCode::CONFLICT, "node_certificate_unconfirmed")
+    );
+    assert_eq!(front.requests(), 0);
+    assert_eq!(
+        said(&confirm(&b, &front.fingerprint(), None).await),
+        (StatusCode::FORBIDDEN, "account_password_required")
+    );
+    assert_eq!(
+        said(&confirm(&b, &front.fingerprint(), Some("not-the-password")).await),
+        (StatusCode::FORBIDDEN, "wrong_password")
+    );
+    assert_eq!(
+        said(&confirm(&b, &"0".repeat(64), Some(BOSS_PASSWORD)).await),
+        (StatusCode::CONFLICT, "node_certificate_changed")
+    );
+    assert_eq!(
+        said(&b.image(&good).await),
+        (StatusCode::CONFLICT, "node_certificate_unconfirmed")
+    );
+    let (status, body) = confirm(&b, &front.fingerprint(), Some(BOSS_PASSWORD)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["node"]["certificate_sha256"], front.fingerprint());
+    let sha = b.checked().await;
+    let (status, body) = b.send(&sha, true).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(b.installed(), Some(64 * 1024));
+    // the question, the question again and the upload, all of them over TLS
+    assert_eq!(front.requests(), 3);
+    assert!(b.audit().contains("node_update_certificate_confirmed"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_certificate_is_told_and_nothing_is_sent() {
+    let (b, front, _) = https_bench("nu-changed").await;
+    let first = front.fingerprint();
+    assert_eq!(
+        confirm(&b, &first, Some(BOSS_PASSWORD)).await.0,
+        StatusCode::OK
+    );
+    let sha = b.checked().await;
+    let before = front.requests();
+    front.change();
+    assert_eq!(
+        said(&b.send(&sha, true).await),
+        (StatusCode::CONFLICT, "node_certificate_changed")
+    );
+    assert_eq!(front.requests(), before, "no request crossed the handshake");
+    assert_eq!(b.installed(), None);
+    let (_, list) = call(
+        &b.s,
+        Method::GET,
+        "/api/v1/node-updates",
+        Some(&b.boss),
+        None,
+    )
+    .await;
+    assert_eq!(list["nodes"][0]["certificate_changed"], front.fingerprint());
+    assert_eq!(list["nodes"][0]["certificate_sha256"], first);
+    assert!(b.audit().contains("node_update_certificate_changed"));
+    let (_, read) = call(
+        &b.s,
+        Method::GET,
+        "/api/v1/node-updates/bungard-1/certificate",
+        Some(&b.boss),
+        None,
+    )
+    .await;
+    assert_eq!(read["matches"], false, "{read}");
+    // the confirmed certificate is not replaced, not even with the password
+    assert_eq!(
+        said(&confirm(&b, &front.fingerprint(), Some(BOSS_PASSWORD)).await),
+        (StatusCode::CONFLICT, "node_certificate_changed")
+    );
+    assert_eq!(front.requests(), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sending_asks_for_the_password_again_and_plain_http_has_no_certificate() {
+    let b = bench("nu-proof").await;
+    let sha = b.checked().await;
+    let path = "/api/v1/node-updates/bungard-1/send";
+    for (body, error) in [
+        (
+            json!({"sha256": sha, "confirm": true}),
+            "account_password_required",
+        ),
+        (
+            json!({"sha256": sha, "confirm": true, "account_password": "not-the-password"}),
+            "wrong_password",
+        ),
+    ] {
+        let answer = call(&b.s, Method::POST, path, Some(&b.boss), Some(body)).await;
+        assert_eq!(said(&answer), (StatusCode::FORBIDDEN, error));
+    }
+    assert_eq!(b.node.lock().unwrap().uploads, 0);
+    assert_eq!(
+        said(&confirm(&b, &"0".repeat(64), Some(BOSS_PASSWORD)).await),
+        (StatusCode::UNPROCESSABLE_ENTITY, "bad_update_node")
+    );
+    // the image still waits: with the password it goes
+    let (status, body) = b.send(&sha, true).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+/// Turns the second step on for the holder of `token`: the recovery codes.
+async fn second_step(s: &Server, token: &str) -> Vec<String> {
+    let (status, made) = call(
+        s,
+        Method::POST,
+        "/api/v1/auth/totp/setup",
+        Some(token),
+        Some(json!({"password": BOSS_PASSWORD})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    let (mut held, mut bits, mut secret) = (0u32, 0u32, Vec::new());
+    for c in made["secret"].as_str().unwrap().chars() {
+        held = ((held << 5) | alphabet.find(c).unwrap() as u32) & 0xffff;
+        bits += 5;
+        if bits >= 8 {
+            bits -= 8;
+            secret.push((held >> bits) as u8);
+        }
+    }
+    let code = code_at(&secret, eh3d_server::jobs::now() / STEP_SECS);
+    let (status, on) = call(
+        s,
+        Method::POST,
+        "/api/v1/auth/totp/enable",
+        Some(token),
+        Some(json!({"code": code})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{on}");
+    on["recovery_codes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c.as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn with_the_second_step_on_sending_asks_for_the_code_too() {
+    let b = bench("nu-code").await;
+    let codes = second_step(&b.s, &b.boss).await;
+    let sha = b.checked().await;
+    assert_eq!(
+        said(&b.send(&sha, true).await),
+        (StatusCode::FORBIDDEN, "account_code_required")
+    );
+    assert_eq!(b.node.lock().unwrap().uploads, 0);
+    let (status, body) = call(
+        &b.s,
+        Method::POST,
+        "/api/v1/node-updates/bungard-1/send",
+        Some(&b.boss),
+        Some(json!({"sha256": sha, "confirm": true, "account_password": BOSS_PASSWORD, "code": codes[0]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
 }

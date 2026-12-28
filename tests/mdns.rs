@@ -75,7 +75,7 @@ async fn turning_them_on_needs_the_confirmation_and_an_administrator_and_off_doe
             Method::PUT,
             POLICY,
             Some(&ana),
-            Some(json!({"key": key, "value": true, "confirm_weak": true})),
+            Some(json!({"key": key, "value": true, "confirm_weak": true, "account_password": "una-clave-larga"})),
         )
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{key}");
@@ -84,7 +84,7 @@ async fn turning_them_on_needs_the_confirmation_and_an_administrator_and_off_doe
             Method::PUT,
             POLICY,
             Some(&boss),
-            Some(json!({"key": key, "value": true, "confirm_weak": true})),
+            Some(json!({"key": key, "value": true, "confirm_weak": true, "account_password": "una-clave-larga"})),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{policy}");

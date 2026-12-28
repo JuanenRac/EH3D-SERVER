@@ -6,11 +6,13 @@
 //! Updating the firmware of a node from the server: the list of the nodes that may be updated, each with a key of its own that the server makes and that is pasted once at the
 //! panel of the node; the check of the image (the signature of the releases, the project, the board and the version) and the talk with the node
 //! (`docs/NODE_UPDATE.md`). The key never travels: every upload is proved with an HMAC of a number the node gives once. Off until `node_update_enabled` is on.
+//! A node is reached over plain HTTP or over HTTPS. Its certificate is one it made for itself, so over HTTPS the server only talks to the certificate whose
+//! fingerprint a person confirmed: with none confirmed, or with another one shown, nothing is sent.
 //!
 //! Nothing here has run against a real node: the tests run it against servers in memory that answer the words of the contract.
 
 use std::collections::{BTreeMap, HashSet};
-use std::io;
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -23,8 +25,10 @@ use sha2::{Digest, Sha256, Sha512};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
+use crate::bambu::TrustError;
 use crate::store;
 use crate::sync::Locked;
+use crate::tls_pin::{self, Bounded, PinError};
 
 /// The name and number of the protocol between the server and a node.
 pub const PROTOCOL: &str = "eh3d-node-update/1";
@@ -56,6 +60,8 @@ const BOARD_PREFIX: &[u8] = b"EH3D-BOARD-MARK:";
 const INFO_TIMEOUT: Duration = Duration::from_secs(5);
 const SEND_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_ANSWER: usize = 4096;
+/// The piece of a body written at a time over TLS.
+const PIECE: usize = 16 * 1024;
 
 /// What the server keeps of a node that may be updated. The key is never shown again after the node is registered (`Debug` hides it too).
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -66,11 +72,24 @@ pub struct Target {
     pub board: String,
     /// `host:port` of the panel of the node.
     pub address: String,
+    /// `http` or `https`. A list written by an earlier version has none: those nodes are reached as before, over plain HTTP.
+    #[serde(default = "plain")]
+    pub scheme: String,
+    /// The SHA-256 of the certificate of the node that a person confirmed (`https` only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<String>,
+    /// The other certificate that was shown at the address of the node since the confirmation: the warning.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate_changed: Option<String>,
     /// The machine the node belongs to: it has to be still and with no job while the node is updated.
     pub machine: String,
     pub key: String,
     pub added_by: String,
     pub added_at: u64,
+}
+
+fn plain() -> String {
+    "http".to_string()
 }
 
 impl std::fmt::Debug for Target {
@@ -98,6 +117,10 @@ pub enum UpdateError {
     Unreachable,
     /// The node has no server updates or has them switched off.
     Disabled,
+    /// The node is reached over HTTPS and no person has confirmed its certificate.
+    CertificateUnconfirmed,
+    /// The node shows another certificate than the confirmed one (its fingerprint): nothing was sent.
+    CertificateChanged(String),
     /// The node refused, with its own word.
     Refused(String),
     Io,
@@ -118,6 +141,8 @@ impl UpdateError {
             UpdateError::NothingStaged => "nothing_staged",
             UpdateError::Unreachable => "node_unreachable",
             UpdateError::Disabled => "node_update_disabled",
+            UpdateError::CertificateUnconfirmed => "node_certificate_unconfirmed",
+            UpdateError::CertificateChanged(_) => "node_certificate_changed",
             UpdateError::Refused(_) => "node_update_refused",
             UpdateError::Io => "storage",
         }
@@ -149,6 +174,8 @@ impl UpdateError {
             UpdateError::Unreachable => "the node did not answer or the connection was cut: it keeps the firmware it runs".into(),
             UpdateError::Disabled => "the node does not take updates from the server: switch it on at its panel and paste its key".into(),
             UpdateError::Refused(why) => format!("the node refused the update ({why}): it keeps the firmware it runs"),
+            UpdateError::CertificateUnconfirmed => "the certificate of this node has not been confirmed: compare its fingerprint with the one of the panel of the node and confirm it".into(),
+            UpdateError::CertificateChanged(shown) => format!("the node shows another certificate ({shown}) than the confirmed one: nothing was sent"),
             UpdateError::Io => "the list of nodes could not be written".into(),
         }
     }
@@ -331,64 +358,198 @@ pub fn parse_info(body: &[u8]) -> Result<Info, UpdateError> {
     })
 }
 
-/// The first answer of a connection: the status and the body (by `Content-Length`, or until the end), both bounded.
+/// What has arrived of the first answer of a connection: `None` while more is needed, `Some(None)` when it is not an answer to take, else the status and the body
+/// (by `Content-Length`, or until the end), both bounded.
+#[allow(clippy::type_complexity)]
+fn parse_answer(data: &[u8], ended: bool) -> Option<Option<(u16, Vec<u8>)>> {
+    let waiting = if ended || data.len() > MAX_ANSWER {
+        Some(None)
+    } else {
+        None
+    };
+    let Some(end) = data.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return waiting;
+    };
+    let head = String::from_utf8_lossy(&data[..end]).to_ascii_lowercase();
+    let Some(status) = head
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse::<u16>().ok())
+    else {
+        return Some(None);
+    };
+    let length = head
+        .lines()
+        .find_map(|l| l.strip_prefix("content-length:"))
+        .and_then(|n| n.trim().parse::<usize>().ok());
+    let body = &data[end + 4..];
+    match length {
+        Some(n) if body.len() >= n => Some(Some((status, body[..n].to_vec()))),
+        None if ended => Some(Some((status, body.to_vec()))),
+        _ => waiting,
+    }
+}
+
 async fn read_answer(stream: &mut TcpStream) -> Option<(u16, Vec<u8>)> {
     let mut data = Vec::new();
     let mut chunk = [0u8; 1024];
     loop {
-        if let Some(end) = data.windows(4).position(|w| w == b"\r\n\r\n") {
-            let head = String::from_utf8_lossy(&data[..end]).to_ascii_lowercase();
-            let status: u16 = head.split_whitespace().nth(1)?.parse().ok()?;
-            let length = head
-                .lines()
-                .find_map(|l| l.strip_prefix("content-length:"))
-                .and_then(|n| n.trim().parse::<usize>().ok());
-            let have = data.len() - end - 4;
-            if length.is_some_and(|n| have >= n) {
-                return Some((status, data[end + 4..end + 4 + length?].to_vec()));
-            }
-            let n = stream.read(&mut chunk).await.ok()?;
-            if n == 0 {
-                return length.is_none().then(|| (status, data[end + 4..].to_vec()));
-            }
-            data.extend_from_slice(&chunk[..n]);
-        } else {
-            let n = stream.read(&mut chunk).await.ok()?;
-            if n == 0 {
-                return None;
-            }
-            data.extend_from_slice(&chunk[..n]);
-        }
-        if data.len() > MAX_ANSWER {
-            return None;
+        let n = stream.read(&mut chunk).await.ok()?;
+        data.extend_from_slice(&chunk[..n]);
+        if let Some(answer) = parse_answer(&data, n == 0) {
+            return answer;
         }
     }
 }
 
-async fn connect(address: &str) -> Result<(TcpStream, String), UpdateError> {
-    let host = crate::head::host_port(address)
-        .map_err(|_| UpdateError::Unreachable)?
-        .to_string();
-    let stream = tokio::time::timeout(INFO_TIMEOUT, TcpStream::connect(host.as_str()))
-        .await
-        .map_err(|_| UpdateError::Unreachable)?
-        .map_err(|_| UpdateError::Unreachable)?;
-    Ok((stream, host))
+/// `host:port` of a node; with no port, the one of its scheme.
+fn endpoint(scheme: &str, address: &str) -> Result<String, UpdateError> {
+    let host = crate::head::host_port(address).map_err(|_| UpdateError::Unreachable)?;
+    Ok(if scheme == "https" && !address.trim().contains(':') {
+        format!("{}:443", address.trim())
+    } else {
+        host
+    })
+}
+
+/// The host and the port of `host:port`, as the TLS connection takes them.
+fn split(host: &str) -> Result<(String, u16), UpdateError> {
+    let (name, port) = host.rsplit_once(':').ok_or(UpdateError::Unreachable)?;
+    let port = port.parse().map_err(|_| UpdateError::Unreachable)?;
+    Ok((
+        name.trim_matches(|c| c == '[' || c == ']').to_string(),
+        port,
+    ))
+}
+
+fn pin_refusal(e: PinError) -> UpdateError {
+    match e {
+        PinError::Untrusted(TrustError::Mismatch { seen, .. }) => {
+            UpdateError::CertificateChanged(seen)
+        }
+        PinError::Untrusted(_) => UpdateError::CertificateUnconfirmed,
+        PinError::Down(_) => UpdateError::Unreachable,
+    }
+}
+
+/// The fingerprint of the certificate a node shows now, for a person to confirm. Nothing but the handshake is exchanged.
+pub async fn shown_certificate(t: &Target) -> Result<String, UpdateError> {
+    let (host, port) = split(&endpoint(&t.scheme, &t.address)?)?;
+    tokio::task::spawn_blocking(move || {
+        tls_pin::connect_unchecked(&host, port, INFO_TIMEOUT)
+            .map(|c| c.fingerprint)
+            .map_err(pin_refusal)
+    })
+    .await
+    .map_err(|_| UpdateError::Unreachable)?
+}
+
+/// One request over TLS with the pinned certificate. The request is written only after the handshake showed that certificate.
+fn https_exchange(
+    host: &str,
+    pin: &str,
+    head: &[u8],
+    body: &[u8],
+    limit: Duration,
+) -> Result<(u16, Vec<u8>), UpdateError> {
+    let until = Instant::now() + limit;
+    let (name, port) = split(host)?;
+    let mut tls = tls_pin::connect(&name, port, Some(pin), INFO_TIMEOUT)
+        .map_err(pin_refusal)?
+        .stream;
+    // a node that refuses may answer and close before it has read everything: the answer is read all the same
+    for piece in std::iter::once(head).chain(body.chunks(PIECE)) {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() || tls.sock.set_write_timeout(Some(left)).is_err() {
+            break;
+        }
+        if tls.write_all(piece).and_then(|()| tls.flush()).is_err() {
+            break;
+        }
+    }
+    let mut data = Vec::new();
+    let mut chunk = [0u8; 1024];
+    loop {
+        // read without writing: after a cut write the answer that already arrived is still taken
+        let n = match tls.conn.reader().read(&mut chunk) {
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                let mut bounded = Bounded {
+                    sock: &mut tls.sock,
+                    until,
+                };
+                let got = tls
+                    .conn
+                    .read_tls(&mut bounded)
+                    .map_err(|_| UpdateError::Unreachable)?;
+                tls.conn
+                    .process_new_packets()
+                    .map_err(|_| UpdateError::Unreachable)?;
+                if got > 0 {
+                    continue;
+                }
+                0
+            }
+            // closed with no notice: what arrived is judged by its length
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => 0,
+            Err(_) => return Err(UpdateError::Unreachable),
+        };
+        data.extend_from_slice(&chunk[..n]);
+        if let Some(answer) = parse_answer(&data, n == 0) {
+            return answer.ok_or(UpdateError::Unreachable);
+        }
+    }
+}
+
+/// Sends one request to a node, over the scheme it was registered with, and reads its answer within `limit`.
+async fn exchange(
+    t: &Target,
+    method_path: &str,
+    headers: &str,
+    body: Vec<u8>,
+    limit: Duration,
+) -> Result<(u16, Vec<u8>), UpdateError> {
+    let host = endpoint(&t.scheme, &t.address)?;
+    let head =
+        format!("{method_path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n{headers}\r\n");
+    match t.scheme.as_str() {
+        "http" => {
+            let mut stream = tokio::time::timeout(INFO_TIMEOUT, TcpStream::connect(host.as_str()))
+                .await
+                .map_err(|_| UpdateError::Unreachable)?
+                .map_err(|_| UpdateError::Unreachable)?;
+            tokio::time::timeout(limit, async {
+                // a node that refuses may answer and close before it has read everything: the answer is read all the same
+                if stream.write_all(head.as_bytes()).await.is_ok() {
+                    let _ = stream.write_all(&body).await;
+                }
+                read_answer(&mut stream).await
+            })
+            .await
+            .ok()
+            .flatten()
+            .ok_or(UpdateError::Unreachable)
+        }
+        "https" => {
+            let pin = t
+                .certificate
+                .clone()
+                .ok_or(UpdateError::CertificateUnconfirmed)?;
+            tokio::task::spawn_blocking(move || {
+                https_exchange(&host, &pin, head.as_bytes(), &body, limit)
+            })
+            .await
+            .map_err(|_| UpdateError::Unreachable)?
+        }
+        // a list edited by hand: never taken as plain HTTP
+        _ => Err(UpdateError::Unreachable),
+    }
 }
 
 /// Asks a node what it is and for a number to prove the next upload with.
-pub async fn ask(address: &str) -> Result<Info, UpdateError> {
-    let (mut stream, host) = connect(address).await?;
-    let request = format!("GET {NODE_PATH} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
-    let answer = tokio::time::timeout(INFO_TIMEOUT, async {
-        stream.write_all(request.as_bytes()).await.ok()?;
-        read_answer(&mut stream).await
-    })
-    .await
-    .ok()
-    .flatten()
-    .ok_or(UpdateError::Unreachable)?;
-    match answer {
+pub async fn ask(t: &Target) -> Result<Info, UpdateError> {
+    let get = format!("GET {NODE_PATH}");
+    match exchange(t, &get, "", Vec::new(), INFO_TIMEOUT).await? {
         (200, body) => parse_info(&body),
         _ => Err(UpdateError::Disabled),
     }
@@ -410,7 +571,6 @@ fn refusal(status: u16, body: &[u8]) -> String {
 
 /// Sends the signature and the image to a node with the proof of its key. Only a `200` with `"ok": true` is a success.
 pub async fn upload(target: &Target, info: &Info, staged: &Staged) -> Result<(), UpdateError> {
-    let (mut stream, host) = connect(&target.address).await?;
     let mut body = Vec::with_capacity(staged.signature.len() + staged.image.len());
     body.extend_from_slice(staged.signature.as_bytes());
     body.extend_from_slice(&staged.image);
@@ -425,26 +585,16 @@ pub async fn upload(target: &Target, info: &Info, staged: &Staged) -> Result<(),
         staged.image.len(),
         &digest,
     );
-    let head = format!(
-        "POST {NODE_PATH}/image HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\n\
-         X-EH3D-Nonce: {}\r\nX-EH3D-Version: {}\r\nX-EH3D-Signature-Bytes: {}\r\nX-EH3D-Sha256: {digest}\r\nX-EH3D-Mac: {mac}\r\n\r\n",
+    let headers = format!(
+        "Content-Type: application/octet-stream\r\nContent-Length: {}\r\n\
+         X-EH3D-Nonce: {}\r\nX-EH3D-Version: {}\r\nX-EH3D-Signature-Bytes: {}\r\nX-EH3D-Sha256: {digest}\r\nX-EH3D-Mac: {mac}\r\n",
         body.len(),
         info.nonce,
         staged.facts.version,
         staged.signature.len(),
     );
-    let answer = tokio::time::timeout(SEND_TIMEOUT, async {
-        // a node that refuses may answer and close before it has read everything: the answer is read all the same
-        if stream.write_all(head.as_bytes()).await.is_ok() {
-            let _ = stream.write_all(&body).await;
-        }
-        read_answer(&mut stream).await
-    })
-    .await
-    .ok()
-    .flatten()
-    .ok_or(UpdateError::Unreachable)?;
-    match answer {
+    let post = format!("POST {NODE_PATH}/image");
+    match exchange(target, &post, &headers, body, SEND_TIMEOUT).await? {
         (200, body)
             if serde_json::from_slice::<Value>(&body)
                 .is_ok_and(|v| v["ok"] == Value::Bool(true)) =>
@@ -511,7 +661,10 @@ fn check_target(t: &Target) -> Result<(), UpdateError> {
     if !BOARDS.contains(&t.board.as_str()) {
         return bad("the board of a node is s3-eth, s3-wifi or p4-eth");
     }
-    if crate::head::host_port(&t.address).is_err()
+    if !["http", "https"].contains(&t.scheme.as_str()) {
+        return bad("the scheme of a node is http or https");
+    }
+    if endpoint(&t.scheme, &t.address).is_err()
         || t.address.chars().any(|c| c.is_control() || c == '@')
     {
         return bad("the address of a node is host:port");
@@ -572,12 +725,12 @@ impl NodeUpdates {
                 .unwrap_or_default();
         }
         check_target(&t)?;
-        let host = crate::head::host_port(&t.address).ok();
+        let host = endpoint(&t.scheme, &t.address).ok();
         if targets.len() >= MAX_NODES
             || targets.contains_key(&t.id)
             || targets
                 .values()
-                .any(|o| crate::head::host_port(&o.address).ok() == host)
+                .any(|o| endpoint(&o.scheme, &o.address).ok() == host)
         {
             return Err(UpdateError::Exists);
         }
@@ -605,6 +758,37 @@ impl NodeUpdates {
             *staged = None;
         }
         Ok(())
+    }
+
+    /// Keeps the certificate a person confirmed. One that was confirmed is never replaced by another: the node is revoked and registered again.
+    pub fn confirm_certificate(&self, id: &str, sha256: &str) -> Result<(), UpdateError> {
+        let mut targets = self.targets.locked();
+        let t = targets.get_mut(id).ok_or(UpdateError::Unknown)?;
+        if t.certificate.as_deref().is_some_and(|c| c != sha256) {
+            return Err(UpdateError::CertificateChanged(sha256.to_string()));
+        }
+        let before = t.clone();
+        t.certificate = Some(sha256.to_string());
+        t.certificate_changed = None;
+        if let Err(e) = self.save(&targets) {
+            targets.insert(id.to_string(), before);
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    /// Keeps, or forgets, the warning that another certificate was shown. Whether something changed. A list that cannot be written keeps the warning in memory.
+    pub fn certificate_shown(&self, id: &str, other: Option<&str>) -> bool {
+        let mut targets = self.targets.locked();
+        let Some(t) = targets.get_mut(id) else {
+            return false;
+        };
+        if t.certificate_changed.as_deref() == other {
+            return false;
+        }
+        t.certificate_changed = other.map(str::to_string);
+        let _ = self.save(&targets);
+        true
     }
 
     /// Keeps one checked image (the one before is dropped).

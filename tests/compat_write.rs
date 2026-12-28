@@ -22,7 +22,7 @@ async fn set(s: &Server, boss: &str, key: &str, on: bool) {
         Method::PUT,
         POLICY,
         Some(boss),
-        Some(json!({"key": key, "value": on, "confirm_weak": true})),
+        Some(json!({"key": key, "value": on, "confirm_weak": true, "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");

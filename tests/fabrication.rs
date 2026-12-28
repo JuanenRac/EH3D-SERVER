@@ -58,7 +58,7 @@ async fn switch_on(s: &Server, boss: &str) {
         Method::PUT,
         "/api/v1/auth/policy",
         Some(boss),
-        Some(json!({"key": "fabrication_enabled", "value": true, "confirm_weak": true})),
+        Some(json!({"key": "fabrication_enabled", "value": true, "confirm_weak": true, "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");

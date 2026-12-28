@@ -115,7 +115,7 @@ async fn the_apply_asks_the_helper_for_a_signature_until_the_switch_allows_the_h
         Method::PUT,
         POLICY,
         Some(&boss),
-        Some(json!({"key": "update_allow_unsigned", "value": true, "confirm_weak": true})),
+        Some(json!({"key": "update_allow_unsigned", "value": true, "confirm_weak": true, "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{policy}");

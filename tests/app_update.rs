@@ -63,7 +63,7 @@ async fn switch(s: &Server, boss: &str, key: &str, confirm: bool) -> (StatusCode
         Method::PUT,
         "/api/v1/auth/policy",
         Some(boss),
-        Some(json!({"key": key, "value": true, "confirm_weak": confirm})),
+        Some(json!({"key": key, "value": true, "confirm_weak": confirm, "account_password": "una-clave-larga"})),
     )
     .await
 }

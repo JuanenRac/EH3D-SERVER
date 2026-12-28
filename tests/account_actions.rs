@@ -342,3 +342,62 @@ async fn a_program_manages_accounts_only_after_a_person_switches_it_on() {
         assert_eq!(status, StatusCode::OK, "{path}: {answer}");
     }
 }
+
+#[tokio::test]
+async fn lowering_a_switch_of_security_asks_again_and_hardening_does_not() {
+    let s = server("account-policy");
+    let boss = admin(&s).await;
+    let policy = "/api/v1/auth/policy";
+    let program = scoped_token(&s, &boss, "admin", &["admin:policy"]).await;
+    let put = |token: String, body: Value| {
+        let s = &s;
+        async move { call(s, Method::PUT, policy, Some(&token), Some(body)).await }
+    };
+    // stricter values are free, for a program too
+    for (token, key, value) in [
+        (&boss, "password_min_len", json!(14)),
+        (&program, "auth_max_failures", json!(3)),
+    ] {
+        let (status, answer) = put(token.clone(), json!({"key": key, "value": value})).await;
+        assert_eq!(status, StatusCode::OK, "{key}: {answer}");
+    }
+    // looser ones are not, whether or not they are still recommended ones
+    let looser = [
+        ("password_min_len", json!(12)),
+        ("auth_max_failures", json!(5)),
+        ("update_allow_unsigned", json!(true)),
+        ("update_allow_upload", json!(true)),
+        ("network_open", json!(true)),
+        ("auth_lockout_s", json!(10)),
+    ];
+    for (key, value) in looser {
+        let body = json!({"key": key, "value": value, "confirm_weak": true});
+        let (status, answer) = put(boss.clone(), body.clone()).await;
+        assert_eq!(
+            (status, answer["error"].as_str()),
+            (StatusCode::FORBIDDEN, Some("account_password_required")),
+            "{key}"
+        );
+        let (status, answer) = put(program.clone(), body.clone()).await;
+        assert_eq!(
+            (status, answer["error"].as_str()),
+            (StatusCode::FORBIDDEN, Some("forbidden")),
+            "{key}"
+        );
+        let mut wrong = body.clone();
+        wrong["account_password"] = json!("not-the-password");
+        assert_eq!(put(boss.clone(), wrong).await.1["error"], "wrong_password");
+        assert_ne!(
+            s.state.policy.get().value(key),
+            Some(value.clone()),
+            "{key}"
+        );
+        let mut right = body;
+        right["account_password"] = json!("una-clave-larga");
+        let (status, answer) = put(boss.clone(), right).await;
+        assert_eq!(status, StatusCode::OK, "{key}: {answer}");
+    }
+    // and back to the strict side with nothing asked
+    let (status, answer) = put(boss, json!({"key": "network_open", "value": false})).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+}

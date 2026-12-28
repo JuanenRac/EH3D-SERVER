@@ -200,12 +200,12 @@ async fn a_refused_write_of_the_policy_changes_nothing() {
         ),
         (
             &boss,
-            json!({"key": "no_such_key", "value": true, "confirm_weak": true}),
+            json!({"key": "no_such_key", "value": true, "confirm_weak": true, "account_password": "una-clave-larga"}),
             "a key that does not exist",
         ),
         (
             &operator,
-            json!({"key": "update_allow_unsigned", "value": true, "confirm_weak": true}),
+            json!({"key": "update_allow_unsigned", "value": true, "confirm_weak": true, "account_password": "una-clave-larga"}),
             "a role that may not",
         ),
     ] {
@@ -253,7 +253,7 @@ async fn a_closed_or_unknown_login_cannot_release_stop_or_change_anything() {
             (
                 Method::PUT,
                 "/api/v1/auth/policy",
-                Some(json!({"key": "update_allow_unsigned", "value": true, "confirm_weak": true})),
+                Some(json!({"key": "update_allow_unsigned", "value": true, "confirm_weak": true, "account_password": "una-clave-larga"})),
             ),
             (
                 Method::PUT,

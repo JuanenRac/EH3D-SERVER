@@ -231,7 +231,7 @@ async fn a_broker_that_refuses_or_drops_the_line_is_tried_again_and_gets_everyth
 async fn an_administrator_turns_it_on_with_the_confirmation_of_a_looser_value() {
     let s = server_with("mqtt-policy", |_| {});
     let boss = admin(&s).await;
-    let ask = |confirm: bool| json!({"key": "mqtt_publish_enabled", "value": true, "confirm_weak": confirm});
+    let ask = |confirm: bool| json!({"key": "mqtt_publish_enabled", "value": true, "confirm_weak": confirm, "account_password": "una-clave-larga"});
     let (status, answer) = call(
         &s,
         Method::PUT,

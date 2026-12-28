@@ -48,7 +48,7 @@ async fn heat(s: &Server, boss: &str) {
 }
 
 async fn set(s: &Server, boss: &str, key: &str, value: Value, confirm: bool) -> StatusCode {
-    let body = json!({"key": key, "value": value, "confirm_weak": confirm});
+    let body = json!({"key": key, "value": value, "confirm_weak": confirm, "account_password": "una-clave-larga"});
     call(
         s,
         Method::PUT,

@@ -40,7 +40,7 @@ async fn allow(s: &Server, boss: &str) {
         Method::PUT,
         "/api/v1/auth/policy",
         Some(boss),
-        Some(json!({"key": "update_allow_upload", "value": true, "confirm_weak": true})),
+        Some(json!({"key": "update_allow_upload", "value": true, "confirm_weak": true, "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -214,7 +214,7 @@ async fn the_installation_is_asked_for_only_when_the_release_is_complete_and_eve
         Method::PUT,
         "/api/v1/auth/policy",
         Some(&boss),
-        Some(json!({"key": "update_allow_unsigned", "value": true, "confirm_weak": true})),
+        Some(json!({"key": "update_allow_unsigned", "value": true, "confirm_weak": true, "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
