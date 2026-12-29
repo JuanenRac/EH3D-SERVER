@@ -598,6 +598,9 @@ struct Note {
     read_by: Vec<String>,
 }
 
+/// The owner key of a notification for the administrators only: nobody has an empty one.
+pub const ADMINS_ONLY: &str = "";
+
 pub struct Notes {
     next: u64,
     keep: usize,

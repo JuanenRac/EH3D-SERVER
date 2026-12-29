@@ -238,7 +238,7 @@ async fn bench(name: &str) -> Bench {
         Method::POST,
         "/api/v1/node-updates",
         Some(&boss),
-        Some(json!({"name": "Drill node", "kind": "bungard", "board": "s3-eth", "address": address, "machine": "m1"})),
+        Some(json!({"name": "Drill node", "kind": "bungard", "board": "s3-eth", "address": address, "machine": "m1", "account_password": BOSS_PASSWORD})),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
@@ -572,7 +572,7 @@ async fn revoking_forgets_the_key_and_the_image_that_waited() {
         Method::POST,
         "/api/v1/node-updates",
         Some(&b.boss),
-        Some(json!({"name": "again", "kind": "bungard", "board": "s3-eth", "address": b.address, "machine": "m1"})),
+        Some(json!({"name": "again", "kind": "bungard", "board": "s3-eth", "address": b.address, "machine": "m1", "account_password": BOSS_PASSWORD})),
     )
     .await;
     assert_eq!(
@@ -718,7 +718,7 @@ async fn https_bench(name: &str) -> (Bench, Front, Value) {
         Method::POST,
         "/api/v1/node-updates",
         Some(&b.boss),
-        Some(json!({"name": "Drill node", "kind": "bungard", "board": "s3-eth", "address": front.address, "machine": "m1", "scheme": "https"})),
+        Some(json!({"name": "Drill node", "kind": "bungard", "board": "s3-eth", "address": front.address, "machine": "m1", "scheme": "https", "account_password": BOSS_PASSWORD})),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
@@ -823,6 +823,88 @@ async fn another_certificate_is_told_and_nothing_is_sent() {
         (StatusCode::CONFLICT, "node_certificate_changed")
     );
     assert_eq!(front.requests(), before);
+
+    // the change was seen three times and told once; another certificate is another change
+    assert_eq!(certificate_notices(&b, &b.boss).await.len(), 1);
+    let note = certificate_notices(&b, &b.boss).await[0].to_string();
+    assert!(
+        !note.contains(&first) && !note.contains(&front.fingerprint()),
+        "{note}"
+    );
+    assert!(!note.contains(&front.address), "{note}");
+    let operator = user(&b.s, &b.boss, "ana", "operator").await;
+    assert!(certificate_notices(&b, &operator).await.is_empty());
+    front.change();
+    let (status, _) = call(
+        &b.s,
+        Method::GET,
+        "/api/v1/node-updates/bungard-1/certificate",
+        Some(&b.boss),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(certificate_notices(&b, &b.boss).await.len(), 2);
+}
+
+async fn certificate_notices(b: &Bench, token: &str) -> Vec<Value> {
+    let (status, body) = call(
+        &b.s,
+        Method::GET,
+        "/api/v1/notifications",
+        Some(token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body["notifications"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["kind"] == "node.certificate_changed")
+        .cloned()
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn registering_a_node_asks_for_the_password_of_the_login_again() {
+    let s = server_with("nu-register", |c| c.node_update_enabled = true);
+    let boss = admin(&s).await;
+    let (status, body) = call(
+        &s,
+        Method::POST,
+        "/api/v1/machines",
+        Some(&boss),
+        Some(json!({"id": "m1", "name": "Bungard", "model": "ccd-mtc", "connection": {"kind": "demo"}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let new = |password: Option<&str>| json!({"name": "Drill node", "kind": "bungard", "board": "s3-eth", "address": "127.0.0.1:9", "machine": "m1", "account_password": password});
+    for (password, error) in [
+        (None, "account_password_required"),
+        (Some("not-the-password"), "wrong_password"),
+    ] {
+        let answer = call(
+            &s,
+            Method::POST,
+            "/api/v1/node-updates",
+            Some(&boss),
+            Some(new(password)),
+        )
+        .await;
+        assert_eq!(said(&answer), (StatusCode::FORBIDDEN, error));
+    }
+    let (_, list) = call(&s, Method::GET, "/api/v1/node-updates", Some(&boss), None).await;
+    assert_eq!(list["nodes"], json!([]));
+    let (status, body) = call(
+        &s,
+        Method::POST,
+        "/api/v1/node-updates",
+        Some(&boss),
+        Some(new(Some(BOSS_PASSWORD))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
