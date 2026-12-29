@@ -22,6 +22,8 @@ pub enum Kind {
     Work,
     /// A job scheduled for a time of day.
     Schedule,
+    /// A record of a program: a pick-and-place process or the result of a laser material test.
+    Record,
 }
 
 impl Kind {
@@ -33,6 +35,7 @@ impl Kind {
             Kind::Project => "p",
             Kind::Work => "w",
             Kind::Schedule => "sc",
+            Kind::Record => "rc",
         }
     }
 }

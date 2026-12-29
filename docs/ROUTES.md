@@ -91,6 +91,9 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/jobs/:id/resume` | POST | operator + `jobs:start` | Let a held job go on |
 | `/api/v1/jobs/:id/resume-from` | POST | operator + `jobs:prepare` | Make a new ready job from a cancelled or failed one |
 | `/api/v1/jobs/:id/start` | POST | operator + `jobs:start` | Plan again and run the job |
+| `/api/v1/laser/material-tests` | GET | viewer + `machines:view` | List the results of the material tests of a laser, the newest first |
+| `/api/v1/laser/material-tests` | POST | operator + `jobs:prepare` | Keep the result of a material test |
+| `/api/v1/laser/material-tests/:id` | DELETE | operator + `jobs:prepare` | Remove the result of a material test |
 | `/api/v1/login` | POST | none | Log in |
 | `/api/v1/logout` | POST | any login or token | End the login |
 | `/api/v1/machines` | GET | viewer + `machines:view` | List the machines |
@@ -133,6 +136,11 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/pnp/nodes/:id` | PUT | admin + `machines:manage` | Change a node |
 | `/api/v1/pnp/nodes/:id` | DELETE | admin + `machines:manage` | Remove a node |
 | `/api/v1/pnp/nodes/:id/poll` | POST | operator + `jobs:prepare` | Ask a node now |
+| `/api/v1/pnp/processes` | GET | viewer + `machines:view` | List the processes of the pick-and-place boards |
+| `/api/v1/pnp/processes` | POST | operator + `jobs:prepare` | Keep the process of a board |
+| `/api/v1/pnp/processes/:id` | GET | viewer + `machines:view` | Read the process of a board |
+| `/api/v1/pnp/processes/:id` | PUT | operator + `jobs:prepare` | Change the process of a board |
+| `/api/v1/pnp/processes/:id` | DELETE | operator + `jobs:prepare` | Remove the process of a board |
 | `/api/v1/printers` | GET | viewer + `machines:view` | List the printers and their state |
 | `/api/v1/printers` | POST | admin + `machines:manage` | Register a printer in the list of the server |
 | `/api/v1/printers/:id` | GET | viewer + `machines:view` | Read the state of a printer |

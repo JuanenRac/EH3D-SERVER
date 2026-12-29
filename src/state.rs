@@ -124,6 +124,8 @@ pub struct AppState {
     pub node_updates: crate::node_update::NodeUpdates,
     /// The jobs scheduled for a time of day (`src/schedules.rs`).
     pub schedules: crate::schedules::ScheduleBook,
+    /// The processes of pick-and-place boards and the results of laser material tests (`src/records.rs`).
+    pub records: crate::records::Records,
     /// The 3D printers the server watches (read only) and what they said last.
     pub printers: crate::printers::Printers,
 }
@@ -294,6 +296,7 @@ impl AppState {
         let node_versions = crate::node_versions::Expected::from_config(&cfg);
         let node_updates = crate::node_update::NodeUpdates::open(&cfg.data_dir)?;
         let schedules = crate::schedules::ScheduleBook::open(&cfg.data_dir)?;
+        let records = crate::records::Records::open(&cfg.data_dir)?;
         let printers = crate::printers::Printers::open(&cfg)?;
         let updates = cfg.updates_dir.clone().map(|d| {
             let updates =
@@ -338,6 +341,7 @@ impl AppState {
             node_versions,
             node_updates,
             schedules,
+            records,
             printers,
         });
         // what a plugin had left to do (a heater that waits to be switched off) is taken up again

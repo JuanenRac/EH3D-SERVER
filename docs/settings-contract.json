@@ -3242,6 +3242,54 @@
       }
     },
     {
+      "key": "laser_vector_shape",
+      "group": "machines",
+      "type": "boolean",
+      "default": false,
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "machine",
+      "label": {
+        "en": "Kerf and hatch in laser vector jobs",
+        "es": "Ancho de corte y rayado en trabajos vectoriales láser",
+        "de": "Schnittfuge und Schraffur in Laser-Vektoraufträgen",
+        "fr": "Saignée et hachures dans les travaux vectoriels laser",
+        "it": "Kerf e tratteggio nei lavori vettoriali laser",
+        "ja": "レーザーのベクタージョブで切り幅補正と塗りつぶし",
+        "zh": "激光矢量作业中的切缝补偿与填充线",
+        "pt": "Largura do corte e tracejado em trabalhos vetoriais laser"
+      },
+      "help": {
+        "en": "A vector job may move its cuts by half the beam width and fill engravings with lines; every limit still applies. Off: such a job is refused. Simulator only.",
+        "es": "Un trabajo vectorial puede desplazar sus cortes medio ancho de haz y rellenar grabados con líneas; todos los límites siguen. Apagado: se rechaza. Solo simulador.",
+        "de": "Ein Vektorauftrag darf Schnitte um die halbe Strahlbreite versetzen und Gravuren mit Linien füllen; alle Grenzen gelten. Aus: abgelehnt. Nur Simulator.",
+        "fr": "Un travail vectoriel peut décaler ses découpes d'une demi-largeur de faisceau et remplir les gravures de lignes ; les limites restent. Désactivé : refusé. Simulateur.",
+        "it": "Un lavoro vettoriale può spostare i tagli di mezza larghezza del raggio e riempire le incisioni con linee; i limiti restano. Spento: rifiutato. Solo simulatore.",
+        "ja": "ベクタージョブの切断をビーム幅の半分だけずらし、彫刻を線で塗りつぶせます。制限はすべて有効です。オフなら拒否されます。シミュレーターのみ。",
+        "zh": "矢量作业可将切割偏移半个光束宽度，并用线条填充雕刻；所有限制仍然有效。关闭时拒绝此类作业。仅模拟器。",
+        "pt": "Um trabalho vetorial pode deslocar os cortes meia largura do feixe e preencher gravações com linhas; os limites mantêm-se. Desligado: recusado. Só simulador."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts. A wrong value can stop a job on a real machine or leave it held; try it on the simulator first.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Un valor erróneo puede detener un trabajo en una máquina real o dejarla retenida; probar antes en el simulador.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Ein falscher Wert kann einen Auftrag an einer echten Maschine stoppen oder sie angehalten lassen; zuerst im Simulator testen.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Une mauvaise valeur peut arrêter un travail sur une vraie machine ou la laisser retenue ; essayer d'abord sur le simulateur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Un valore sbagliato può fermare un lavoro su una macchina reale o lasciarla bloccata; provare prima sul simulatore.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。誤った値は実機のジョブを止めたり機械を保留状態にしたりします。先にシミュレーターで試してください。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。错误的值可能使真实机床上的作业中止或停在保持状态；请先在模拟器上试用。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Um valor errado pode parar um trabalho numa máquina real ou deixá-la retida; experimentar primeiro no simulador."
+      }
+    },
+    {
       "key": "laser_live_adjust",
       "group": "machines",
       "type": "boolean",

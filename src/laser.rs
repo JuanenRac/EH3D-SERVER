@@ -97,6 +97,8 @@ pub struct LaserConfig {
     /// A vector job may ask for tabs and a perforation in its cut operations (`laser_vector_bridges` in `server.cfg`, off by default; the plugin sets it from the server, it is
     /// not a setting of the machine).
     pub vector_bridges: bool,
+    /// A vector job may ask for a kerf in its cuts and a hatch in its engravings (`laser_vector_shape` in `server.cfg`, off by default; set by the plugin like the one above).
+    pub vector_shape: bool,
     /// A job that runs or is held may be adjusted (`laser_live_adjust` in `server.cfg`, off by default; set by the plugin, not a setting of the machine), and the most power and the
     /// least speed, in percent of the planned ones, the adjustment may ask for (`laser_live_adjust_power_max_pct`, `laser_live_adjust_speed_min_pct`).
     pub live_adjust: bool,
@@ -200,6 +202,7 @@ impl Default for LaserConfig {
             latch_on_door_open: true,
             m3_run_up: 2.0,
             vector_bridges: false,
+            vector_shape: false,
             live_adjust: false,
             live_power_max: 100.0,
             live_speed_min: 100.0,
@@ -577,7 +580,7 @@ fn parse_words(code: &str) -> Result<Vec<(char, f64)>, String> {
 }
 
 /// A number as short as it can be written.
-fn num(v: f64) -> String {
+pub(crate) fn num(v: f64) -> String {
     let text = format!("{v:.4}");
     let text = text.trim_end_matches('0').trim_end_matches('.');
     if text.is_empty() || text == "-0" {
@@ -1109,6 +1112,10 @@ fn asks(value: &Value) -> bool {
 fn not_applied(name: &str) -> LaserError {
     let hint = if crate::laser_bridges::MEMBERS.contains(&name) {
         " (tabs and a perforation in a cut operation are taken when laser_vector_bridges is on in server.cfg)"
+    } else if crate::laser_shape::MEMBERS.contains(&name) {
+        " (a kerf in a cut and a hatch in an engraving are taken when laser_vector_shape is on in server.cfg)"
+    } else if name == "sublayers" {
+        " (send each sub-layer as one more operation on its layer)"
     } else {
         ""
     };
@@ -1124,6 +1131,7 @@ fn not_applied(name: &str) -> LaserError {
 fn operation_takes(name: &str, cfg: &LaserConfig) -> bool {
     OPERATION_MEMBERS.contains(&name)
         || (cfg.vector_bridges && crate::laser_bridges::MEMBERS.contains(&name))
+        || (cfg.vector_shape && crate::laser_shape::MEMBERS.contains(&name))
 }
 
 /// Refuses the request, a path or an operation that asks for something that would be left out in silence.
@@ -1347,9 +1355,9 @@ fn cfg_inside(cfg: &LaserConfig, point: (f64, f64)) -> bool {
 
 /// G-code from the paths and the operations of a vector request: `paths` are `{layer, points: [[x, y], ...], closed}` and each operation is `{layer, mode: cut|engrave,
 /// power_pct, speed (mm/min), passes}`. The paths come in the request or, as the same JSON, in the text of the artifact it names. `laser_mode` is `m4` (the default,
-/// dynamic power) or `m3` (constant power); any other value is refused, and so is a request that asks for kerf, bridges, perforation, hatch or sub-layers, which the
-/// server does not apply. The program goes through the same reading as any other (the power limit, the feed limit, the bed), so a vector job is never looser than a
-/// G-code one.
+/// dynamic power) or `m3` (constant power); any other value is refused. The tabs and the perforation of a cut are taken only with `vector_bridges`, the kerf and the
+/// hatch only with `vector_shape` (`src/laser_shape.rs`), and a sub-layer is one more operation on its layer; anything else that would be left out is refused. The program
+/// goes through the same reading as any other (the power limit, the feed limit, the bed), so a vector job is never looser than a G-code one.
 ///
 /// `overrides` (with `on_excess`, `max_overrides` and `digest`) change the settings of single objects (`src/objects.rs`): an object is never given more power or less
 /// speed than the operation that works it, whatever its override says.
@@ -1357,12 +1365,137 @@ pub fn vector_program(request: &Value, cfg: &LaserConfig) -> Result<String, Lase
     vector_job(request, cfg).map(|made| made.text)
 }
 
-/// What a vector job made: the program, what was done with the settings of single objects when the request had them, and what was done with the tabs and the perforation
-/// when an operation asked for them.
+/// What a vector job made: the program, what was done with the settings of single objects when the request had them, what was done with the tabs and the perforation
+/// and what with the kerf and the hatch when an operation asked for them.
 struct Made {
     text: String,
     objects: Option<Value>,
     bridges: Option<Value>,
+    shape: Option<Value>,
+}
+
+/// A path an operation works, with the settings it is worked with.
+struct Worked {
+    points: Vec<(f64, f64)>,
+    closed: bool,
+    pct: f64,
+    speed: f64,
+    passes: usize,
+}
+
+/// What was done with the kerf and the hatch of a vector job.
+#[derive(Default)]
+struct ShapeCount {
+    asked: bool,
+    kerfed: usize,
+    open_on_line: usize,
+    hatch_lines: usize,
+    /// The points of the contours a kerf has moved.
+    kerf_points: usize,
+}
+
+fn count_points(points: &mut usize, more: usize) -> Result<(), LaserError> {
+    *points = points.saturating_add(more);
+    if *points > MAX_POINTS {
+        return Err(LaserError {
+            code: "too_big",
+            detail: "a vector job may have 100000 points at the most".to_string(),
+        });
+    }
+    Ok(())
+}
+
+/// The lines of one fill of the closed paths that are worked with the same settings: a zigzag with the laser off between the runs, before the first one and after the
+/// last one of each line, and no rapid move with the beam on in either mode.
+#[allow(clippy::too_many_arguments)]
+fn hatched(
+    text: &mut String,
+    rings: &[Vec<(f64, f64)>],
+    hatch: crate::laser_shape::Hatch,
+    constant: bool,
+    like: &Worked,
+    cfg: &LaserConfig,
+    points: &mut usize,
+    counted: &mut ShapeCount,
+) -> Result<(), LaserError> {
+    let mut sets = vec![hatch.angle];
+    if hatch.cross {
+        sets.push(hatch.angle + 90.0);
+    }
+    let lead = if constant {
+        hatch.overscan.max(cfg.m3_run_up)
+    } else {
+        hatch.overscan
+    };
+    let power = num(cfg.max_s * like.pct / 100.0);
+    let mode = if constant { "M3" } else { "M4" };
+    let mut filled = Vec::new();
+    for angle in sets {
+        let lines = crate::laser_shape::hatch_lines(rings, angle, hatch.spacing)?;
+        let runs: usize = lines.iter().map(Vec::len).sum();
+        count_points(points, runs.saturating_mul(2).saturating_mul(like.passes))?;
+        counted.hatch_lines += lines.len();
+        filled.push((angle, lines));
+    }
+    // a shape thinner than the spacing gets no line: it is not left out in silence
+    if filled.iter().all(|(_, lines)| lines.is_empty()) {
+        return Err(LaserError {
+            code: "bad_operation",
+            detail: "hatch_spacing_mm is wider than the shapes: no line would fill them"
+                .to_string(),
+        });
+    }
+    for _ in 0..like.passes {
+        for (angle, lines) in &filled {
+            let (sin, cos) = angle.to_radians().sin_cos();
+            for (k, runs) in lines.iter().enumerate() {
+                let backwards = k % 2 == 1;
+                let ordered: Vec<((f64, f64), (f64, f64))> = if backwards {
+                    runs.iter().rev().map(|&(a, b)| (b, a)).collect()
+                } else {
+                    runs.clone()
+                };
+                let (Some(&(first, _)), Some(&(_, last))) = (ordered.first(), ordered.last())
+                else {
+                    continue;
+                };
+                let way = if backwards { (-cos, -sin) } else { (cos, sin) };
+                let beside = |p: (f64, f64), mm: f64| {
+                    let q = (p.0 + way.0 * mm, p.1 + way.1 * mm);
+                    if cfg_inside(cfg, q) {
+                        Ok(q)
+                    } else {
+                        Err(LaserError {
+                            code: "outside_course",
+                            detail: format!(
+                                "the hatch needs {} mm with the laser off beside each line (overscan_mm, or m3_run_up_mm with m3) and it leaves the bed: move the drawing inwards",
+                                num(lead)
+                            ),
+                        })
+                    }
+                };
+                let xy = |p: (f64, f64)| format!("X{} Y{}", num(p.0), num(p.1));
+                let start = beside(first, -lead)?;
+                text.push_str(&format!("G0 {}\n{mode} S0\n", xy(start)));
+                let mut feed = format!(" F{}", num(like.speed));
+                let mut here = start;
+                for &(from, to) in &ordered {
+                    if (from.0 - here.0).hypot(from.1 - here.1) > 1e-9 {
+                        text.push_str(&format!("G1 {} S0{feed}\n", xy(from)));
+                        feed.clear();
+                    }
+                    text.push_str(&format!("G1 {} S{power}{feed}\n", xy(to)));
+                    feed.clear();
+                    here = to;
+                }
+                if lead > 0.0 {
+                    text.push_str(&format!("G1 {} S0\n", xy(beside(last, lead)?)));
+                }
+                text.push_str("M5\n");
+            }
+        }
+    }
+    Ok(())
 }
 
 /// How many paths the tabs and the perforation of a vector job were applied to, and in how many pieces.
@@ -1465,6 +1598,7 @@ fn vector_job(request: &Value, cfg: &LaserConfig) -> Result<Made, LaserError> {
     nothing_left_out(&levels, paths, operations, cfg)?;
     let objects = per_object(&levels, paths, operations, cfg)?;
     let mut counted = BridgeCount::default();
+    let mut shaped = ShapeCount::default();
     let of = |place: usize| {
         objects
             .as_ref()
@@ -1513,6 +1647,13 @@ fn vector_job(request: &Value, cfg: &LaserConfig) -> Result<Made, LaserError> {
             op.get("mode").and_then(Value::as_str) == Some("cut"),
         )?;
         counted.asked |= bridges.is_some();
+        // the kerf or the hatch (refused above while `laser_vector_shape` is off)
+        let shape = crate::laser_shape::Shape::of(
+            op,
+            op.get("mode").and_then(Value::as_str) == Some("cut"),
+        )?;
+        shaped.asked |= shape.kerf.is_some() || shape.hatch.is_some();
+        let mut work: Vec<Worked> = Vec::new();
         let mut used = 0usize;
         let wanted = layer.trim().to_lowercase();
         for (place, path) in paths.iter().enumerate() {
@@ -1555,6 +1696,79 @@ fn vector_job(request: &Value, cfg: &LaserConfig) -> Result<Made, LaserError> {
             let passes = change
                 .and_then(|c| c.passes)
                 .map_or(passes, |n| n.min(100) as usize);
+            work.push(Worked {
+                points: pts,
+                closed,
+                pct,
+                speed,
+                passes,
+            });
+        }
+        // the engraving fills the closed shapes first, each set of the same settings on its own, and then follows the open paths
+        if let Some(hatch) = shape.hatch {
+            let mut done: Vec<(u64, u64, usize)> = Vec::new();
+            for like in work.iter().filter(|w| w.closed) {
+                let key = (like.pct.to_bits(), like.speed.to_bits(), like.passes);
+                if done.contains(&key) {
+                    continue;
+                }
+                done.push(key);
+                let rings: Vec<Vec<(f64, f64)>> = work
+                    .iter()
+                    .filter(|w| w.closed)
+                    .filter(|w| (w.pct.to_bits(), w.speed.to_bits(), w.passes) == key)
+                    .map(|w| w.points.clone())
+                    .collect();
+                hatched(
+                    &mut text,
+                    &rings,
+                    hatch,
+                    constant,
+                    like,
+                    cfg,
+                    &mut points,
+                    &mut shaped,
+                )?;
+            }
+            work.retain(|w| !w.closed);
+        }
+        // the kerf moves the closed contours of a cut; an open path is cut on the line
+        if let Some(kerf) = shape.kerf {
+            shaped.open_on_line += work.iter().filter(|w| !w.closed).count();
+            let contours: Vec<Vec<(f64, f64)>> = work
+                .iter()
+                .filter(|w| w.closed)
+                .map(|w| w.points.clone())
+                .collect();
+            let moved = crate::laser_shape::compensate(&contours, kerf, &mut shaped.kerf_points)?;
+            shaped.kerfed += moved.len();
+            let mut moved = moved.into_iter();
+            let mut kept = Vec::with_capacity(work.len());
+            for w in work {
+                if !w.closed {
+                    kept.push(w);
+                    continue;
+                }
+                for points in moved.next().unwrap_or_default() {
+                    kept.push(Worked {
+                        points,
+                        closed: true,
+                        pct: w.pct,
+                        speed: w.speed,
+                        passes: w.passes,
+                    });
+                }
+            }
+            work = kept;
+        }
+        for Worked {
+            points: pts,
+            closed,
+            pct,
+            speed,
+            passes,
+        } in work
+        {
             // the parts of the path that are burnt: the whole path, or the pieces the tabs or the perforation leave (a tab asked of an open path is cut whole)
             let parts: Vec<(Vec<(f64, f64)>, bool)> = match &bridges {
                 Some(spec) if spec.takes(closed) => {
@@ -1569,13 +1783,10 @@ fn vector_job(request: &Value, cfg: &LaserConfig) -> Result<Made, LaserError> {
                 }
                 None => vec![(pts, closed)],
             };
-            points += parts.iter().map(|(p, _)| p.len()).sum::<usize>() * passes;
-            if points > MAX_POINTS {
-                return Err(wrong(
-                    "too_big",
-                    "a vector job may have 100000 points at the most",
-                ));
-            }
+            count_points(
+                &mut points,
+                parts.iter().map(|(p, _)| p.len()).sum::<usize>() * passes,
+            )?;
             for _ in 0..passes {
                 for (piece, piece_closed) in &parts {
                     burn_piece(&mut text, piece, *piece_closed, constant, pct, speed, cfg)?;
@@ -1601,11 +1812,19 @@ fn vector_job(request: &Value, cfg: &LaserConfig) -> Result<Made, LaserError> {
             "pieces": counted.pieces,
         })
     });
+    let shape = shaped.asked.then(|| {
+        serde_json::json!({
+            "kerfed_contours": shaped.kerfed,
+            "open_paths_on_the_line": shaped.open_on_line,
+            "hatch_lines": shaped.hatch_lines,
+        })
+    });
     let Some(objects) = objects else {
         return Ok(Made {
             text,
             objects: None,
             bridges,
+            shape,
         });
     };
     // an override that no operation took up would be left out in silence
@@ -1635,6 +1854,7 @@ fn vector_job(request: &Value, cfg: &LaserConfig) -> Result<Made, LaserError> {
         text,
         objects: Some(applied),
         bridges,
+        shape,
     })
 }
 
@@ -1952,6 +2172,7 @@ impl LaserEngine {
         cfg.guard(kind != "test_fire")?;
         let mut objects: Option<Value> = None;
         let mut bridges: Option<Value> = None;
+        let mut shape: Option<Value> = None;
         let (kind_name, analysis): (&'static str, Analysis) =
             match kind {
                 "gcode" => {
@@ -2006,6 +2227,7 @@ impl LaserEngine {
                     let made = vector_job(request, cfg)?;
                     objects = made.objects;
                     bridges = made.bridges;
+                    shape = made.shape;
                     ("vector", analyze(&made.text, &limits, start, 100.0)?)
                 }
                 "rearm" => {
@@ -2025,6 +2247,9 @@ impl LaserEngine {
         }
         if let Some(done) = bridges {
             view["bridges"] = done;
+        }
+        if let Some(done) = shape {
+            view["shape"] = done;
         }
         let cumulative: Vec<f64> = analysis.steps.iter().map(|s| s.t).collect();
         self.jobs.locked().insert(

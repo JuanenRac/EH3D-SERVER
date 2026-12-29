@@ -240,6 +240,11 @@
     "status": 422
   },
   {
+    "code": "bad_record",
+    "description": "A process of a pick-and-place board or a result of a material test of a laser breaks a rule of its members.",
+    "status": 422
+  },
+  {
     "code": "bad_request",
     "description": "The body of the request does not read as the request needs.",
     "status": 400
@@ -940,6 +945,11 @@
     "status": 429
   },
   {
+    "code": "record_conflict",
+    "description": "The process changed since it was read, or the change touches a phase that has begun.",
+    "status": 409
+  },
+  {
     "code": "revision_withdrawn",
     "description": "The file belongs to a withdrawn revision of a project: nothing new is made from it until the revision is restored.",
     "status": 409
@@ -1182,6 +1192,11 @@
   {
     "code": "unknown_project",
     "description": "There is no project with this id, or it belongs to somebody else.",
+    "status": 404
+  },
+  {
+    "code": "unknown_record",
+    "description": "There is no process or material test with this id.",
     "status": 404
   },
   {

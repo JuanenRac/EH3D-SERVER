@@ -162,6 +162,7 @@ pub const FILE_ONLY: &[&str] = &[
     "grbl_laser_pause_confirm",
     "laser_grbl_jobs",
     "laser_vector_bridges",
+    "laser_vector_shape",
     "laser_live_adjust",
     "laser_live_adjust_power_max_pct",
     "laser_live_adjust_speed_min_pct",
