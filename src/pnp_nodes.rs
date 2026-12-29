@@ -184,6 +184,8 @@ struct Seen {
 struct Inner {
     records: BTreeMap<String, NodeRecord>,
     seen: HashMap<String, Seen>,
+    /// The last check of each head node on itself that a person asked for. Kept in memory only.
+    checks: HashMap<String, Value>,
 }
 
 /// The nodes registered on this server.
@@ -424,6 +426,7 @@ impl PnpNodes {
             inner: Mutex::new(Inner {
                 records: list.into_iter().map(|r| (r.id.clone(), r)).collect(),
                 seen: HashMap::new(),
+                checks: HashMap::new(),
             }),
         })
     }
@@ -522,8 +525,18 @@ impl PnpNodes {
         // what was seen of another address or token says nothing of the new one
         if r.address != before.address || r.token != before.token || r.enabled != before.enabled {
             inner.seen.remove(id);
+            inner.checks.remove(id);
         }
         Ok(r)
+    }
+
+    /// Keeps what the check of a head node on itself said, with the time it was asked.
+    pub fn note_selftest(&self, id: &str, mut result: Value) {
+        result["at_unix"] = json!(crate::jobs::now());
+        let mut inner = self.inner.locked();
+        if inner.records.contains_key(id) {
+            inner.checks.insert(id.to_string(), result);
+        }
     }
 
     pub fn remove(&self, id: &str) -> Result<(), NodeError> {
@@ -534,6 +547,7 @@ impl PnpNodes {
             return Err(e);
         }
         inner.seen.remove(id);
+        inner.checks.remove(id);
         Ok(())
     }
 
@@ -661,6 +675,7 @@ impl PnpNodes {
             "polls": { "ok": s.ok, "failed": s.failed },
             "last_error": s.error,
             "status": s.summary,
+            "last_selftest": inner.checks.get(&r.id),
             "evidence": "simulator", "simulator_only": true,
         })
     }

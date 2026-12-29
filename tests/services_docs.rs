@@ -155,6 +155,7 @@ fn the_new_settings_are_in_the_example_with_the_values_the_server_starts_with() 
         "printer_stale_s",
         "printer_timeout_s",
         "pnp_nodes_enabled",
+        "pnp_head_outputs_enabled",
         "pnp_nodes_max",
         "pnp_node_poll_s",
         "pnp_node_silence_s",

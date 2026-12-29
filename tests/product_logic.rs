@@ -311,6 +311,7 @@ const SWITCHES: [&str; 30] = [
     "bambu_lan_enabled",
     "printers_enabled",
     "pnp_nodes_enabled",
+    "pnp_head_outputs_enabled",
     "design_run",
     "url_token",
     "local_until_setup",

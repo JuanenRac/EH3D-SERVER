@@ -619,7 +619,7 @@ fn web_login(s: &Shared, token: &str) -> bool {
 }
 
 /// A login of Studio has typed its password lately; the use makes the unlock last again. Every other login passes.
-fn need_motion(s: &Shared, token: &str) -> Result<(), ApiError> {
+pub(crate) fn need_motion(s: &Shared, token: &str) -> Result<(), ApiError> {
     if s.auth
         .locked()
         .use_motion(token, crate::jobs::now(), s.cfg.motion_unlock_s)

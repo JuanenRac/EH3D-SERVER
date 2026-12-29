@@ -1,0 +1,513 @@
+// =============================================================================
+// EH3D-SERVER - tests/pnp_head.rs
+// Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+// GPL-3.0-or-later - see LICENSE
+// =============================================================================
+//! The dispenser, the actuators and the check of a head node through the real router, against a head in memory on `127.0.0.1` that answers the words of the contract
+//! of the node and keeps every order it takes. No test opens a real network, and nothing here has run on a real head, pump or valve.
+
+mod common;
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::http::{Method, StatusCode};
+use common::{add_user, admin, call, scoped_token, server_with, Server, PASSWORD};
+use serde_json::{json, Value};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+
+const TOKEN: &str = "head-token";
+
+/// The head in memory: how it is and what it was ordered.
+#[derive(Default)]
+struct Head {
+    /// The node does not answer at all (the connection is closed).
+    mute: bool,
+    /// The node is in its safe state.
+    safe: bool,
+    /// The check on itself is cut short.
+    check_cut: bool,
+    /// A firmware that does not know the check.
+    old_firmware: bool,
+    /// Every order with the token that is not a read of the status: `METHOD path`.
+    orders: Vec<String>,
+}
+
+type Node = Arc<Mutex<Head>>;
+
+fn status_of(h: &Head) -> Value {
+    json!({
+        "node": "head-sim", "version": "0.0.1", "nozzle_count": 1, "safe": h.safe,
+        "safe_reason": if h.safe { "server_lost" } else { "none" }, "safe_code": if h.safe { "HEAD-L01" } else { "none" },
+        "pump": false, "xy_clear": true, "xy_moving": false, "z_safe_mm": 10.0, "calibrated": false, "uptime_s": 7,
+        "selfcheck": "ok", "selfcheck_codes": "",
+        "nozzles": [{"n": 1, "phase": "idle", "fault": "none", "alarm": "none", "part": false, "vacuum_ok": false, "raised": true, "kpa": null}],
+    })
+}
+
+fn number_of(path: &str, key: &str) -> Option<u64> {
+    let (_, query) = path.split_once('?')?;
+    query
+        .split('&')
+        .find_map(|p| p.strip_prefix(key)?.strip_prefix('='))?
+        .parse()
+        .ok()
+}
+
+fn answer(h: &mut Head, method: &str, path: &str, authorised: bool) -> (u16, Value) {
+    if path == "/api/status" {
+        return (200, status_of(h));
+    }
+    if !authorised {
+        return (401, json!({"error": "unauthorized"}));
+    }
+    if path.starts_with("/api/nozzle") {
+        return (200, json!({"ok": true}));
+    }
+    h.orders.push(format!("{method} {path}"));
+    if path.starts_with("/api/actuator") {
+        let one = json!({
+            "id": number_of(path, "id").unwrap_or(0), "configured": true, "pin": 5, "mode": "pwm",
+            "percent": number_of(path, "percent").unwrap_or(0), "level": 0, "timed_out": false,
+        });
+        return if method == "GET" {
+            (200, one)
+        } else {
+            (200, json!({"ok": true, "why": "ok", "actuator": one}))
+        };
+    }
+    if path.starts_with("/api/dispenser") {
+        let phase = match path {
+            "/api/dispenser/pulse" => "pulsing",
+            "/api/dispenser/prime" => "priming",
+            _ => "idle",
+        };
+        let one = json!({"configured": true, "phase": phase, "busy": phase != "idle", "pulses": 3});
+        return if method == "GET" {
+            (200, one)
+        } else {
+            (200, json!({"ok": true, "why": "ok", "dispenser": one}))
+        };
+    }
+    match path {
+        "/api/stop" => (200, json!({"ok": true})),
+        "/api/selftest" if h.old_firmware => (404, json!({"error": "not_found"})),
+        "/api/selftest" if h.check_cut => (
+            409,
+            json!({"ok": false, "why": "stopped", "ran": true, "checks": []}),
+        ),
+        "/api/selftest" => (
+            200,
+            json!({
+                "ok": true, "why": "ok", "ran": true, "lights_ok": true, "lights_code": "none",
+                "checks": [{"n": 1, "ok": true, "code": "none", "result": "ok"}],
+            }),
+        ),
+        _ => (404, json!({"error": "not_found"})),
+    }
+}
+
+/// Starts the head on a port the system gives; the address to register is returned.
+async fn start_head(node: Node) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            let node = node.clone();
+            tokio::spawn(async move {
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 1024];
+                while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match stream.read(&mut chunk).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                    }
+                }
+                let text = String::from_utf8_lossy(&buf).to_string();
+                let mut words = text.split_whitespace();
+                let method = words.next().unwrap_or("").to_string();
+                let path = words.next().unwrap_or("").to_string();
+                let authorised = text
+                    .lines()
+                    .filter_map(|l| l.strip_prefix("Authorization: Bearer "))
+                    .any(|t| t.trim() == TOKEN);
+                let (code, body) = {
+                    let mut h = node.lock().unwrap();
+                    if h.mute {
+                        return;
+                    }
+                    answer(&mut h, &method, &path, authorised)
+                };
+                let body = body.to_string();
+                let reply = format!(
+                    "HTTP/1.0 {code} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(reply.as_bytes()).await;
+            });
+        }
+    });
+    address
+}
+
+fn nodes_on(name: &str, outputs: bool) -> Server {
+    server_with(name, |c| {
+        c.pnp_nodes_enabled = true;
+        c.pnp_node_silence_s = 20;
+        c.pnp_node_timeout_s = 2;
+        c.pnp_head_outputs_enabled = outputs;
+    })
+}
+
+/// A login of Studio of an operator, without the password typed again.
+async fn studio(s: &Server, boss: &str) -> String {
+    add_user(s, boss, "oper1", "operator").await;
+    login(s, "oper1", "studio").await
+}
+
+async fn login(s: &Server, name: &str, app: &str) -> String {
+    let (status, body) = call(
+        s,
+        Method::POST,
+        "/api/v1/auth/login",
+        None,
+        Some(json!({"name": name, "password": PASSWORD, "app": app})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body["token"].as_str().unwrap().to_string()
+}
+
+async fn unlock(s: &Server, token: &str) {
+    let (status, body) = call(
+        s,
+        Method::POST,
+        "/api/v1/auth/motion-unlock",
+        Some(token),
+        Some(json!({"password": PASSWORD})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+async fn register(s: &Server, boss: &str, kind: &str, address: &str, machine: &str) -> String {
+    let (status, v) = call(
+        s,
+        Method::POST,
+        "/api/v1/pnp/nodes",
+        Some(boss),
+        Some(json!({"kind": kind, "name": kind, "address": address, "token": TOKEN, "machine": machine})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{v}");
+    v["id"].as_str().unwrap().to_string()
+}
+
+async fn post(s: &Server, token: &str, id: &str, what: &str, body: Option<Value>) -> (u16, Value) {
+    let path = format!("/api/v1/pnp/nodes/{id}/{what}");
+    let (status, v) = call(s, Method::POST, &path, Some(token), body).await;
+    (status.as_u16(), v)
+}
+
+/// The orders that switch something on, as the three routes take them.
+fn on_orders() -> [(&'static str, Option<Value>); 4] {
+    [
+        ("actuator", Some(json!({"actuator": 1, "percent": 40}))),
+        ("dispenser", Some(json!({"action": "pulse"}))),
+        ("dispenser", Some(json!({"action": "prime"}))),
+        ("selftest", None),
+    ]
+}
+
+/// The orders that only switch something off.
+fn off_orders() -> [(&'static str, Option<Value>); 2] {
+    [
+        ("actuator", Some(json!({"actuator": 1, "percent": 0}))),
+        ("dispenser", Some(json!({"action": "stop"}))),
+    ]
+}
+
+async fn refused_all(s: &Server, token: &str, id: &str, status: u16, code: &str) {
+    for (what, body) in on_orders() {
+        let (got, v) = post(s, token, id, what, body).await;
+        assert_eq!(
+            (got, v["error"].as_str()),
+            (status, Some(code)),
+            "{what}: {v}"
+        );
+    }
+}
+
+fn orders(node: &Node) -> Vec<String> {
+    node.lock().unwrap().orders.clone()
+}
+
+async fn stop_all(s: &Server, token: &str, id: &str) -> Value {
+    let (status, report) = call(s, Method::POST, "/api/v1/stop-all", Some(token), None).await;
+    assert_eq!(status, StatusCode::OK, "{report}");
+    report["machines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == id)
+        .cloned()
+        .unwrap_or_else(|| panic!("{id} is not in the report: {report}"))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn off_by_default_nothing_is_switched_on_and_switching_off_stays_open() {
+    let s = nodes_on("pnph-off", false);
+    assert!(!eh3d_server::config::ServerConfig::default().pnp_head_outputs_enabled);
+    let boss = admin(&s).await;
+    let head = Node::default();
+    let id = register(&s, &boss, "head", &start_head(head.clone()).await, "").await;
+    let person = studio(&s, &boss).await;
+    unlock(&s, &person).await;
+    refused_all(&s, &person, &id, 501, "pnp_head_outputs_off").await;
+    let path = format!("/api/v1/pnp/nodes/{id}/outputs");
+    let (status, v) = call(&s, Method::GET, &path, Some(&person), None).await;
+    assert_eq!(status, StatusCode::NOT_IMPLEMENTED, "{v}");
+    assert!(orders(&head).is_empty(), "{:?}", orders(&head));
+    // the stop of every machine says what it said before: there is no stop order for a node
+    let m = stop_all(&s, &person, &id).await;
+    assert_eq!(m["outcome"], "refused", "{m}");
+    assert!(orders(&head).is_empty(), "{:?}", orders(&head));
+    for (what, body) in off_orders() {
+        let (status, v) = post(&s, &person, &id, what, body).await;
+        assert_eq!(status, 200, "{what}: {v}");
+    }
+    assert_eq!(
+        orders(&head),
+        [
+            "POST /api/actuator?id=1&percent=0",
+            "POST /api/dispenser/stop"
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_at_studio_with_the_password_switches_outputs_on_and_nobody_else() {
+    let s = nodes_on("pnph-on", true);
+    let boss = admin(&s).await;
+    let head = Node::default();
+    let id = register(&s, &boss, "head", &start_head(head.clone()).await, "").await;
+    let person = studio(&s, &boss).await;
+    // a viewer, a token of a program and a phone switch nothing on
+    add_user(&s, &boss, "view1", "viewer").await;
+    let viewer = login(&s, "view1", "studio").await;
+    refused_all(&s, &viewer, &id, 403, "forbidden").await;
+    let program = scoped_token(&s, &boss, "operator", &["jobs:start"]).await;
+    refused_all(&s, &program, &id, 403, "forbidden").await;
+    let phone = login(&s, "oper1", "android").await;
+    refused_all(&s, &phone, &id, 403, "phone_start_refused").await;
+    // Studio without the password typed again
+    refused_all(&s, &person, &id, 403, "motion_locked").await;
+    assert!(orders(&head).is_empty(), "{:?}", orders(&head));
+    // but each of them may switch off
+    for token in [&program, &phone, &person] {
+        for (what, body) in off_orders() {
+            let (status, v) = post(&s, token, &id, what, body).await;
+            assert_eq!(status, 200, "{what}: {v}");
+        }
+    }
+    head.lock().unwrap().orders.clear();
+    unlock(&s, &person).await;
+    let (status, v) = post(
+        &s,
+        &person,
+        &id,
+        "actuator",
+        Some(json!({"actuator": 1, "percent": 40})),
+    )
+    .await;
+    assert_eq!(
+        (status, v["actuator"]["percent"].as_u64()),
+        (200, Some(40)),
+        "{v}"
+    );
+    let (status, v) = post(
+        &s,
+        &person,
+        &id,
+        "dispenser",
+        Some(json!({"action": "pulse"})),
+    )
+    .await;
+    assert_eq!(
+        (status, v["dispenser"]["phase"].as_str()),
+        (200, Some("pulsing")),
+        "{v}"
+    );
+    // nothing has checked the head by itself
+    let node_path = format!("/api/v1/pnp/nodes/{id}");
+    let (_, v) = call(&s, Method::GET, &node_path, Some(&person), None).await;
+    assert_eq!(v["last_selftest"], Value::Null, "{v}");
+    assert!(!orders(&head).iter().any(|o| o.contains("selftest")));
+    let (status, v) = post(&s, &person, &id, "selftest", None).await;
+    assert_eq!(
+        (status, v["selftest"]["ok"].as_bool()),
+        (200, Some(true)),
+        "{v}"
+    );
+    assert_eq!(v["evidence"], "simulator");
+    let (_, v) = call(&s, Method::GET, &node_path, Some(&person), None).await;
+    assert_eq!(v["last_selftest"]["checks"][0]["n"], 1, "{v}");
+    assert!(v["last_selftest"]["at_unix"].as_u64().is_some(), "{v}");
+    assert_eq!(
+        orders(&head),
+        [
+            "POST /api/actuator?id=1&percent=40",
+            "POST /api/dispenser/pulse",
+            "POST /api/selftest"
+        ]
+    );
+    let path = format!("/api/v1/pnp/nodes/{id}/outputs");
+    let (status, v) = call(&s, Method::GET, &path, Some(&person), None).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["actuators"].as_array().unwrap().len(), 4, "{v}");
+    assert_eq!(v["dispenser"]["configured"], true, "{v}");
+    for bad in [
+        json!({"actuator": 0, "percent": 1}),
+        json!({"actuator": 5, "percent": 1}),
+        json!({"actuator": 1, "percent": 101}),
+    ] {
+        let (status, v) = post(&s, &person, &id, "actuator", Some(bad)).await;
+        assert_eq!(status, 422, "{v}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_that_refuses_is_silent_or_is_not_a_head_switches_nothing() {
+    let s = nodes_on("pnph-refused", true);
+    let boss = admin(&s).await;
+    let head = Node::default();
+    let at = start_head(head.clone()).await;
+    let id = register(&s, &boss, "head", &at, "").await;
+    let feeder = register(&s, &boss, "feeder", &at, "").await;
+    let person = studio(&s, &boss).await;
+    unlock(&s, &person).await;
+    refused_all(&s, &person, &feeder, 422, "bad_pnp_node").await;
+    head.lock().unwrap().check_cut = true;
+    let (status, v) = post(&s, &person, &id, "selftest", None).await;
+    assert_eq!(
+        (status, v["error"].as_str()),
+        (409, Some("pnp_node_refused")),
+        "{v}"
+    );
+    assert!(v["detail"].as_str().unwrap().contains("stopped"), "{v}");
+    head.lock().unwrap().old_firmware = true;
+    let (status, v) = post(&s, &person, &id, "selftest", None).await;
+    assert_eq!(status, 409, "{v}");
+    assert!(
+        v["detail"]
+            .as_str()
+            .unwrap()
+            .contains("not_supported_by_its_firmware"),
+        "{v}"
+    );
+    head.lock().unwrap().safe = true;
+    head.lock().unwrap().orders.clear();
+    refused_all(&s, &person, &id, 409, "pnp_node_not_ready").await;
+    assert!(orders(&head).is_empty(), "{:?}", orders(&head));
+    head.lock().unwrap().mute = true;
+    refused_all(&s, &person, &id, 409, "pnp_node_not_ready").await;
+    for (what, body) in off_orders() {
+        let (status, v) = post(&s, &person, &id, what, body).await;
+        assert_eq!(
+            (status, v["error"].as_str()),
+            (502, Some("pnp_node_unreachable")),
+            "{v}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_is_switched_on_while_a_job_runs_on_the_machine_of_the_head() {
+    let s = nodes_on("pnph-busy", true);
+    let boss = admin(&s).await;
+    let (status, v) = common::call_as_the_file(
+        &s,
+        Method::POST,
+        "/api/v1/work/machines",
+        Some(&boss),
+        Some(json!({"id": "p1", "name": "p1", "plugin": "pnp", "settings": {"sim_rate": 0.001}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{v}");
+    let head = Node::default();
+    let id = register(&s, &boss, "head", &start_head(head.clone()).await, "p1").await;
+    let person = studio(&s, &boss).await;
+    unlock(&s, &person).await;
+    let (status, v) = post(&s, &person, &id, "poll", None).await;
+    assert_eq!(status, 200, "{v}");
+    for request in [
+        json!({"kind": "load_feeders", "feeders": [{"slot": 1, "part": "R_0603_10k", "count": 10}]}),
+        json!({"kind": "place", "placements": [{"ref": "R1", "part": "R_0603_10k", "x": 10, "y": 10}]}),
+    ] {
+        let (status, job) = call(
+            &s,
+            Method::POST,
+            "/api/v1/work/jobs",
+            Some(&person),
+            Some(json!({"machine": "p1", "request": request, "name": "run", "app": "studio"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{job}");
+        let job_path = format!("/api/v1/work/jobs/{}", job["id"].as_str().unwrap());
+        let start = format!("{job_path}/start");
+        let (status, started) = call(&s, Method::POST, &start, Some(&person), None).await;
+        assert_eq!(status, StatusCode::OK, "{started}");
+        if request["kind"] == "load_feeders" {
+            for _ in 0..1000 {
+                let (_, now) = call(&s, Method::GET, &job_path, Some(&person), None).await;
+                if now["state"] == "done" {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(30)).await;
+            }
+        }
+    }
+    refused_all(&s, &person, &id, 409, "pnp_node_busy").await;
+    assert!(orders(&head).is_empty(), "{:?}", orders(&head));
+    let (status, v) = post(
+        &s,
+        &person,
+        &id,
+        "dispenser",
+        Some(json!({"action": "stop"})),
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_stop_of_every_machine_switches_the_outputs_of_the_heads_off() {
+    let s = nodes_on("pnph-stop", true);
+    let boss = admin(&s).await;
+    let head = Node::default();
+    let id = register(&s, &boss, "head", &start_head(head.clone()).await, "").await;
+    let m = stop_all(&s, &boss, &id).await;
+    assert_eq!(
+        (m["asked"].as_str(), m["outcome"].as_str()),
+        (Some("emergency_stop"), Some("asked")),
+        "{m}"
+    );
+    assert_eq!(
+        orders(&head),
+        [
+            "POST /api/stop",
+            "POST /api/dispenser/stop",
+            "POST /api/actuator?id=1&percent=0",
+            "POST /api/actuator?id=2&percent=0",
+            "POST /api/actuator?id=3&percent=0",
+            "POST /api/actuator?id=4&percent=0",
+        ]
+    );
+    head.lock().unwrap().mute = true;
+    let m = stop_all(&s, &boss, &id).await;
+    assert_eq!(m["outcome"], "not_reached", "{m}");
+}
