@@ -1264,9 +1264,11 @@ impl AppState {
                 return Err(WError::MachineBusy.into());
             }
         }
-        if self.node_updates.updating(&job.machine) {
-            return Err(WError::MachineBusy.into());
-        }
+        // held until the job counts as running: an update cannot take the machine in between
+        let _starting = self
+            .node_updates
+            .starting(&job.machine)
+            .map_err(|_| WError::MachineBusy)?;
         plugin.start(self, &job.machine, &job.native, &who.name)?;
         self.work_moved(
             id,
@@ -1475,6 +1477,10 @@ impl AppState {
             if !plugin.auto_start(self, &machine) {
                 continue;
             }
+            // a machine whose node is being updated keeps its job queued until the update ends
+            let Ok(_starting) = self.node_updates.starting(&machine) else {
+                continue;
+            };
             if plugin.start(self, &machine, &native, "queue").is_ok() {
                 let _ = self.work_moved(
                     &id,

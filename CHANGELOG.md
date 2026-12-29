@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Security
+
+- **On Windows a data folder that the server creates is closed to other accounts** (its owner, the system and the administrators keep access). A folder that already exists is not changed; `docs/DEPLOY.md` tells how to close it. Tried only in the tests.
+
+### Fixed
+
+- **The queue no longer starts a job by itself on a machine whose node is being updated**, and a start by hand and an update can no longer cross each other: the job stays queued until the update ends. Tried only on the simulator.
+
 ## [0.4.8] - Server: paste dispenser and head check, PNP process records, laser vector shape and M7
 
 ### Changed
