@@ -11722,6 +11722,15 @@
               "type": "integer",
               "minimum": 0
             }
+          },
+          {
+            "name": "withdrawn",
+            "in": "query",
+            "required": false,
+            "description": "Show the withdrawn revisions too.",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -11890,6 +11899,15 @@
             "description": "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says).",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "withdrawn",
+            "in": "query",
+            "required": false,
+            "description": "Show the withdrawn revisions too.",
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -12126,13 +12144,14 @@
           "projects"
         ],
         "summary": "Add a revision",
-        "description": "Needs write access to the project. `parent` must still be the last revision. Role operator or higher. Scope `projects:write` if the token is limited by scopes.",
+        "description": "Needs write access to the project. `parent` must still be the last revision in force. Role operator or higher. Scope `projects:write` if the token is limited by scopes.",
         "x-role": "operator",
         "x-scope": "projects:write",
         "x-error-codes": [
           "bad_request",
           "forbidden",
           "forbidden_scope",
+          "revision_withdrawn",
           "stale_parent",
           "unauthorized",
           "unknown_artifact",
@@ -12231,14 +12250,200 @@
             }
           },
           "409": {
-            "description": "Refused with `stale_parent`.",
+            "description": "Refused with `revision_withdrawn`, `stale_parent`.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 },
                 "example": {
-                  "error": "stale_parent",
+                  "error": "revision_withdrawn",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{id}/revisions/{number}/withdraw": {
+      "post": {
+        "operationId": "post_projects_id_revisions_number_withdraw",
+        "tags": [
+          "projects"
+        ],
+        "summary": "Withdraw a revision",
+        "description": "Allowed to the owner and the administrators. The file is kept; the revision is hidden and nothing new may be made from it. Role operator or higher. Scope `projects:write` if the token is limited by scopes.",
+        "x-role": "operator",
+        "x-scope": "projects:write",
+        "x-error-codes": [
+          "forbidden",
+          "forbidden_scope",
+          "unauthorized",
+          "unknown_project",
+          "unknown_revision"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "description": "The number of a revision of the project.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Revision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused with `unknown_project`, `unknown_revision`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unknown_project",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{id}/revisions/{number}/restore": {
+      "post": {
+        "operationId": "post_projects_id_revisions_number_restore",
+        "tags": [
+          "projects"
+        ],
+        "summary": "Restore a withdrawn revision",
+        "description": "Allowed to the owner and the administrators. Role operator or higher. Scope `projects:write` if the token is limited by scopes.",
+        "x-role": "operator",
+        "x-scope": "projects:write",
+        "x-error-codes": [
+          "forbidden",
+          "forbidden_scope",
+          "unauthorized",
+          "unknown_project",
+          "unknown_revision"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "description": "The number of a revision of the project.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Revision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused with `unknown_project`, `unknown_revision`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unknown_project",
                   "detail": ""
                 }
               }
@@ -30429,6 +30634,23 @@
           },
           "at": {
             "type": "integer"
+          },
+          "withdrawn": {
+            "type": "object",
+            "properties": {
+              "by": {
+                "type": "string"
+              },
+              "at": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "by",
+              "at"
+            ],
+            "additionalProperties": false,
+            "description": "Present while the revision is withdrawn: who did it and when."
           }
         },
         "required": [
@@ -30459,6 +30681,9 @@
             "items": {
               "$ref": "#/components/schemas/Revision"
             }
+          },
+          "withdrawn_count": {
+            "type": "integer"
           },
           "deleted": {
             "type": "boolean"

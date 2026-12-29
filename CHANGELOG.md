@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **A revision of a project can be withdrawn without deleting its file**, and restored (`POST /projects/{id}/revisions/{number}/withdraw` and `/restore`, for the owner and the administrators). It keeps who did it and when, is left out unless `?withdrawn=true` is given, and `head` goes back to the last revision in force. While withdrawn, no new revision, task, machine job, slice or derived artifact can be made from its file (`409 revision_withdrawn`). Both are audited. What was already queued is not touched. No client has a button for it yet. Two new error codes, `revision_withdrawn` and `unknown_revision`. Tried only in the tests.
+
 ## [0.4.7] - HTTPS to the nodes and fresh proof before sensitive actions
 
 ### Changed
