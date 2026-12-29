@@ -66,6 +66,7 @@ fn every_route_of_the_new_families_is_in_the_api_document() {
         "api_projects.rs",
         "api_folder_projects.rs",
         "api_pnp_nodes.rs",
+        "api_pnp_head.rs",
         "node_versions.rs",
         "api_printers.rs",
     ] {

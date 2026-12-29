@@ -511,6 +511,7 @@ SCHEMAS.update({
         "evidence": s("Always `simulator`: nothing has run on a real feeder or head."), "simulator_only": B,
         "link_lost_ms": s("Milliseconds without being asked after which the node goes to its safe state: what it says, else the default of its contract.") | {"type": "integer"},
         "link_lost_declared": B, "poll_too_slow": B,
+        "last_selftest": nullable({"type": "object", "additionalProperties": True, "description": "The last check of a head on itself that a person asked for (`PnpSelftest` with `at_unix`); null when there is none. Kept in memory only."}),
     }, ["id", "kind", "name", "address", "token", "machine", "enabled", "health", "ready", "polls", "last_error", "status", "evidence", "link_lost_ms", "link_lost_declared", "poll_too_slow"]),
     "PnpNodeList": obj({
         "nodes": arr(ref("PnpNode")), "summary": {"type": "object", "additionalProperties": True},
@@ -524,6 +525,16 @@ SCHEMAS.update({
         "machine": s("A machine of the plugin `pnp`."), "enabled": B,
     }, ["kind", "name", "address"]),
     "PnpNodeChange": obj({"name": s(), "address": s(), "token": s("`********` keeps the token."), "machine": s(), "enabled": B}),
+    "PnpActuator": obj({"id": I, "configured": B, "mode": {"type": "string", "enum": ["onoff", "pwm"]}, "percent": I, "timed_out": B}, ["id", "configured", "mode", "percent", "timed_out"]),
+    "PnpDispenser": obj({"configured": B, "phase": {"type": "string", "enum": ["idle", "pulsing", "retracting", "priming"]}, "busy": B, "pulses": I}, ["configured", "phase", "busy", "pulses"]),
+    "PnpHeadOutputs": obj({"actuators": arr(ref("PnpActuator")), "dispenser": ref("PnpDispenser"), "evidence": S, "simulator_only": B}, ["actuators", "dispenser", "evidence", "simulator_only"]),
+    "PnpActuatorOrder": obj({"actuator": s("1 to 4.") | {"type": "integer"}, "percent": s("0 to 100; 0 or 100 for an on-off actuator.") | {"type": "integer"}}, ["actuator", "percent"]),
+    "PnpActuatorAnswer": obj({"ok": B, "actuator": ref("PnpActuator")}, ["ok", "actuator"]),
+    "PnpDispenserOrder": obj({"action": {"type": "string", "enum": ["pulse", "prime", "stop"]}}, ["action"]),
+    "PnpDispenserAnswer": obj({"ok": B, "dispenser": ref("PnpDispenser")}, ["ok", "dispenser"]),
+    "PnpSelftest": obj({"ok": B, "ran": B, "why": S, "lights_ok": B, "lights_code": S,
+                        "checks": arr(obj({"n": I, "ok": B, "code": S, "result": S}, ["n", "ok", "code", "result"]))}, ["ok", "ran", "why", "lights_ok", "lights_code", "checks"]),
+    "PnpSelftestAnswer": obj({"selftest": ref("PnpSelftest"), "evidence": S, "simulator_only": B}, ["selftest", "evidence", "simulator_only"]),
 })
 op("GET", "/nodes/versions", "pnp", "viewer", "Read the firmware versions of the nodes and which need a look", scope="machines:view", ok=(200, "NodeVersions", "application/json"),
    errors=["node_versions_off"], desc="Read only (off until the switch node_versions_enabled is on). The registered feeder and head nodes show what the poller last heard; the node of each machine's drill head is asked for its open status. `state` is `unchecked`, `unknown`, `behind`, `current` or `ahead`; `notice` is true for a node in use that is `behind` or `unknown`. The server never updates a node.")
@@ -554,7 +565,18 @@ op("PUT", "/pnp/nodes/{id}", "pnp", "admin", "Change a node", scope="machines:ma
    errors=PNP_OFF + ["unknown_pnp_node", "bad_pnp_node", "pnp_node_exists"], desc="What is left out stays. A node whose address, token or switch changes starts again from `unknown`.")
 op("DELETE", "/pnp/nodes/{id}", "pnp", "admin", "Remove a node", scope="machines:manage", errors=PNP_OFF + ["unknown_pnp_node"])
 op("POST", "/pnp/nodes/{id}/poll", "pnp", "operator", "Ask a node now", scope="jobs:prepare", ok=(200, "PnpNode", "application/json"), errors=PNP_OFF + ["unknown_pnp_node", "pnp_node_disabled"],
-   desc="Asks the node for its status and then for a read that needs its token, and gives the node as the server sees it. This is the only request that opens a connection to a node (the poller does the same on a timer).")
+   desc="Asks the node for its status and then for a read that needs its token, and gives the node as the server sees it (the poller does the same on a timer).")
+HEAD_ERR = ["pnp_nodes_off", "unknown_pnp_node", "bad_pnp_node", "pnp_node_disabled", "pnp_node_refused", "pnp_node_unreachable"]
+HEAD_ON_ERR = HEAD_ERR + ["pnp_head_outputs_off", "forbidden", "phone_start_refused", "motion_locked", "pnp_node_busy", "pnp_node_not_ready"]
+HEAD_ON = " Switching something on is off until `pnp_head_outputs_enabled`, is for a person (never a token of a program nor a phone), from Studio with the password typed again, on a ready head node with no job on its machine. Simulator only."
+op("GET", "/pnp/nodes/{id}/outputs", "pnp", "viewer", "Read the actuators and the paste dispenser of a head node", scope="machines:view", ok=(200, "PnpHeadOutputs", "application/json"),
+   errors=HEAD_ERR + ["pnp_head_outputs_off"], desc="Read from the node at the moment. Off until `pnp_head_outputs_enabled`. Simulator only.")
+op("POST", "/pnp/nodes/{id}/actuator", "pnp", "operator", "Set one actuator of a head node", scope="jobs:start", body="PnpActuatorOrder", ok=(200, "PnpActuatorAnswer", "application/json"),
+   errors=HEAD_ON_ERR + ["bad_request"], desc="`percent` 0 switches it off and is open to any valid login or token." + HEAD_ON, example={"actuator": 1, "percent": 100})
+op("POST", "/pnp/nodes/{id}/dispenser", "pnp", "operator", "Pulse, prime or stop the paste dispenser of a head node", scope="jobs:start", body="PnpDispenserOrder", ok=(200, "PnpDispenserAnswer", "application/json"),
+   errors=HEAD_ON_ERR + ["bad_request"], desc="`stop` is open to any valid login or token." + HEAD_ON, example={"action": "pulse"})
+op("POST", "/pnp/nodes/{id}/selftest", "pnp", "operator", "Run the check of a head node on itself", scope="jobs:start", ok=(200, "PnpSelftestAnswer", "application/json"),
+   errors=HEAD_ON_ERR, desc="It opens each valve; the server never runs it by itself." + HEAD_ON)
 
 # -- the update of the firmware of the nodes (docs/NODE_UPDATE.md)
 SCHEMAS.update({

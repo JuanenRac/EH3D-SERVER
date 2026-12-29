@@ -108,6 +108,7 @@ pub const FILE_ONLY: &[&str] = &[
     "bambu_files_timeout_s",
     "printers_enabled",
     "pnp_nodes_enabled",
+    "pnp_head_outputs_enabled",
     "node_versions_enabled",
     "node_version_feeder",
     "node_version_head",

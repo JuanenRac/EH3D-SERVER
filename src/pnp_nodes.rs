@@ -15,7 +15,8 @@
 //! Nothing here has run against a real feeder or head: the tests run it against servers in memory that answer the words of the contract.
 
 use std::collections::{BTreeMap, HashMap};
-use std::io;
+use std::io::{self, Read, Write};
+use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -184,6 +185,8 @@ struct Seen {
 struct Inner {
     records: BTreeMap<String, NodeRecord>,
     seen: HashMap<String, Seen>,
+    /// The last check of each head node on itself that a person asked for. Kept in memory only.
+    checks: HashMap<String, Value>,
 }
 
 /// The nodes registered on this server.
@@ -424,6 +427,7 @@ impl PnpNodes {
             inner: Mutex::new(Inner {
                 records: list.into_iter().map(|r| (r.id.clone(), r)).collect(),
                 seen: HashMap::new(),
+                checks: HashMap::new(),
             }),
         })
     }
@@ -522,8 +526,18 @@ impl PnpNodes {
         // what was seen of another address or token says nothing of the new one
         if r.address != before.address || r.token != before.token || r.enabled != before.enabled {
             inner.seen.remove(id);
+            inner.checks.remove(id);
         }
         Ok(r)
+    }
+
+    /// Keeps what the check of a head node on itself said, with the time it was asked.
+    pub fn note_selftest(&self, id: &str, mut result: Value) {
+        result["at_unix"] = json!(crate::jobs::now());
+        let mut inner = self.inner.locked();
+        if inner.records.contains_key(id) {
+            inner.checks.insert(id.to_string(), result);
+        }
     }
 
     pub fn remove(&self, id: &str) -> Result<(), NodeError> {
@@ -534,6 +548,7 @@ impl PnpNodes {
             return Err(e);
         }
         inner.seen.remove(id);
+        inner.checks.remove(id);
         Ok(())
     }
 
@@ -661,6 +676,7 @@ impl PnpNodes {
             "polls": { "ok": s.ok, "failed": s.failed },
             "last_error": s.error,
             "status": s.summary,
+            "last_selftest": inner.checks.get(&r.id),
             "evidence": "simulator", "simulator_only": true,
         })
     }
@@ -764,6 +780,52 @@ impl PnpNodes {
         let total = inner.records.len() as u64;
         json!({ "registered": total, "ready": ready_n, "not_ready": total - ready_n, "by_health": by })
     }
+}
+
+/// One request to a node with its token, for an order that may take it long: the status and the body of the answer. `None` when it did not answer.
+pub async fn request(
+    node: &NodeRecord,
+    method: &str,
+    path: &str,
+    wait: Duration,
+) -> Option<(u16, Vec<u8>)> {
+    crate::head::fetch_wait(&node.address, &node.token, method, path, wait)
+        .await
+        .ok()
+        .map(|(status, _, body)| (status, body))
+}
+
+/// Whether the node answered `200` to an order without a body, on a connection of its own and without an async runtime (the stop of every machine runs on threads).
+pub(crate) fn order_now(address: &str, token: &str, path: &str, wait: Duration) -> bool {
+    let Ok(host) = crate::head::host_port(address) else {
+        return false;
+    };
+    let Some(peer) = host.to_socket_addrs().ok().and_then(|mut a| a.next()) else {
+        return false;
+    };
+    let Ok(mut stream) = TcpStream::connect_timeout(&peer, wait) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(wait));
+    let _ = stream.set_write_timeout(Some(wait));
+    if stream
+        .write_all(&crate::head::request_bytes("POST", path, &host, token))
+        .is_err()
+    {
+        return false;
+    }
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 1024];
+    while buf.len() < 16 * 1024 {
+        if let Some((status, _, _)) = crate::head::parse_head(&buf) {
+            return status == 200;
+        }
+        match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => return false,
+            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+        }
+    }
+    false
 }
 
 /// The path of the authenticated read that stands for a request with the token: the first feeder or the first nozzle.

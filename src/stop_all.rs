@@ -211,6 +211,31 @@ pub fn stop_within(st: &Arc<AppState>, who: &Identity, limit: Duration) -> Value
         }
     }
     drop(told);
+    // the head nodes whose outputs this server may have switched on are switched off, each on its own thread too
+    let outputs = st.cfg.pnp_head_outputs_enabled;
+    let (head_told, head_heard) = mpsc::channel::<(String, bool)>();
+    let mut heads = 0usize;
+    if outputs && st.pnp_nodes.limits.enabled {
+        for node in st.pnp_nodes.targets() {
+            if node.kind != "head" {
+                continue;
+            }
+            let told = head_told.clone();
+            let spawned = std::thread::Builder::new()
+                .name("stop-head".into())
+                .spawn(move || {
+                    let off = crate::pnp_head::switch_all_off(&node.address, &node.token);
+                    let _ = told.send((node.id, off));
+                });
+            match spawned {
+                Ok(_) => heads += 1,
+                Err(e) => {
+                    eprintln!("eh3d-server: a thread of the stop of a head did not start ({e})")
+                }
+            }
+        }
+    }
+    drop(head_told);
     let end = Instant::now() + limit;
     let mut done: HashMap<usize, Halt> = HashMap::new();
     while done.len() < targets.len() {
@@ -248,15 +273,38 @@ pub fn stop_within(st: &Arc<AppState>, who: &Identity, limit: Duration) -> Value
             ));
         }
     }
-    for p in st.pnp_nodes.list_views(now_is) {
-        if p["enabled"] == true {
-            machines.push(watched(
-                p["id"].as_str().unwrap_or(""),
-                p["name"].as_str().unwrap_or(""),
-                "pnp_node",
-                "the server has no stop order for this node",
-            ));
+    let mut switched: HashMap<String, bool> = HashMap::new();
+    while switched.len() < heads {
+        match head_heard.recv_timeout(end.saturating_duration_since(Instant::now())) {
+            Ok((id, off)) => {
+                switched.insert(id, off);
+            }
+            Err(_) => break,
         }
+    }
+    for p in st.pnp_nodes.list_views(now_is) {
+        if p["enabled"] != true {
+            continue;
+        }
+        let (id, name) = (
+            p["id"].as_str().unwrap_or(""),
+            p["name"].as_str().unwrap_or(""),
+        );
+        if !outputs || p["kind"] != "head" {
+            let why = "the server has no stop order for this node";
+            machines.push(watched(id, name, "pnp_node", why));
+            continue;
+        }
+        let halt = match switched.get(id) {
+            Some(true) => Halt::new(asked::EMERGENCY_STOP, outcome::ASKED).saying(
+                "the head was asked to stop and to switch its dispenser and actuators off; the axes of the machine are stopped by the machine",
+            ),
+            Some(false) => Halt::new(asked::EMERGENCY_STOP, outcome::NOT_REACHED)
+                .saying("the head did not take every order: look at the machine"),
+            None => Halt::new(asked::EMERGENCY_STOP, outcome::NO_ANSWER)
+                .saying("no answer in time: look at the machine"),
+        };
+        machines.push(entry(id, name, "pnp_node", &halt));
     }
     let mut counts = serde_json::Map::new();
     for word in outcome::ALL {

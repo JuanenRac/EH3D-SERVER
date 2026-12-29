@@ -830,6 +830,16 @@
     "status": 409
   },
   {
+    "code": "pnp_head_outputs_off",
+    "description": "The dispenser, the actuators and the check of a head node are switched off on this server (pnp_head_outputs_enabled).",
+    "status": 501
+  },
+  {
+    "code": "pnp_node_busy",
+    "description": "A job runs on the machine of this head node, so nothing else is switched on.",
+    "status": 409
+  },
+  {
     "code": "pnp_node_disabled",
     "description": "The node of the pick-and-place machine is switched off, so it is not asked.",
     "status": 409
@@ -843,6 +853,16 @@
     "code": "pnp_node_not_ready",
     "description": "A node of this pick-and-place machine is silent, refuses the token, says it is safe or fails its own check, so the job does not start.",
     "status": 409
+  },
+  {
+    "code": "pnp_node_refused",
+    "description": "The head node refused the order; the detail has the word it gave.",
+    "status": 409
+  },
+  {
+    "code": "pnp_node_unreachable",
+    "description": "The head node did not answer the order: look at the machine.",
+    "status": 502
   },
   {
     "code": "pnp_nodes_full",

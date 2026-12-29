@@ -183,6 +183,8 @@ bambu_write_heat_max_s = 1800
 # ---- the nodes of the pick-and-place machines (feeders and heads), docs/MACHINE_PLUGINS.md
 # Let the server keep a list of the nodes, ask them for their status and show it in /api/v1/pnp/nodes and in the fleet. Off: the routes answer 501 and no connection to a node is opened.
 pnp_nodes_enabled = false
+# Pass on to a head node the orders of its paste dispenser, its generic actuators and its check on itself (which opens the valves). Off: nothing is switched on through the server. Simulator only.
+pnp_head_outputs_enabled = false
 # The most nodes in the list (1 to 200).
 pnp_nodes_max = 32
 # Every how many seconds each node is asked (1 to 3600), how long a node may be quiet before it is silent and not ready (2 to 3600, never less than two polls) and how long a request may take (1 to 30).

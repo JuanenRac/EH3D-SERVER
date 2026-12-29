@@ -6344,6 +6344,54 @@
       }
     },
     {
+      "key": "pnp_head_outputs_enabled",
+      "group": "pnp_nodes",
+      "type": "boolean",
+      "default": false,
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "exposure",
+      "label": {
+        "en": "Head dispenser and actuators",
+        "es": "Dosificador y actuadores del cabezal",
+        "de": "Dosierer und Aktoren des Kopfs",
+        "fr": "Doseur et actionneurs de la tête",
+        "it": "Dosatore e attuatori della testa",
+        "ja": "ヘッドのディスペンサーとアクチュエーター",
+        "zh": "贴装头点胶器与执行器",
+        "pt": "Doseador e atuadores da cabeça"
+      },
+      "help": {
+        "en": "Let a person drive the paste dispenser, the actuators and the self-check of a head node through the server; off: nothing is switched on. Switching off stays open. Simulator only.",
+        "es": "Permite a una persona manejar el dosificador de pasta, los actuadores y la autocomprobación de un nodo de cabezal a través del servidor; apagado: no se enciende nada. Apagar salidas sigue permitido. Solo simulador.",
+        "de": "Eine Person darf Pastendosierer, Aktoren und Selbsttest eines Kopfknotens über den Server bedienen; aus: nichts wird eingeschaltet. Ausschalten bleibt möglich. Nur Simulator.",
+        "fr": "Permet à une personne de piloter le doseur de pâte, les actionneurs et l'autotest d'un nœud de tête via le serveur ; désactivé : rien n'est mis en marche. L'arrêt reste possible. Simulateur seulement.",
+        "it": "Permette a una persona di comandare il dosatore di pasta, gli attuatori e l'autotest di un nodo di testa tramite il server; spento: non si accende nulla. Spegnere resta possibile. Solo simulatore.",
+        "ja": "人がサーバー経由でヘッドノードのペーストディスペンサー、アクチュエーター、セルフチェックを操作できるようにします。オフなら何もオンになりません。停止はいつでもできます。シミュレーターのみ。",
+        "zh": "允许人员通过服务器操作贴装头节点的锡膏点胶器、执行器和自检；关闭时不会启动任何输出。关断操作始终可用。仅模拟器。",
+        "pt": "Permite a uma pessoa comandar o doseador de pasta, os atuadores e o autoteste de um nó de cabeça através do servidor; desligado: nada é ligado. Desligar continua permitido. Só simulador."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts. Turning it on makes the server, or a feature of it, reachable from outside or lets it run a program.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor. Activarlo hace accesible el servidor, o una función suya, desde fuera o le permite ejecutar un programa.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers. Aktiviert, ist der Server oder eine Funktion von außen erreichbar oder führt ein Programm aus.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur. Activé, il rend le serveur, ou une fonction, joignable de l'extérieur ou lui fait exécuter un programme.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server. Attivandolo il server, o una sua funzione, diventa raggiungibile dall'esterno o può eseguire un programma.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。有効にすると、サーバーまたはその機能が外部から到達可能になるか、プログラムを実行します。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。开启后，服务器或其某项功能可从外部访问，或会运行外部程序。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor. Ativado, torna o servidor, ou uma função dele, acessível a partir do exterior ou deixa-o executar um programa."
+      }
+    },
+    {
       "key": "node_versions_enabled",
       "group": "machines",
       "type": "boolean",

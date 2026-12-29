@@ -5018,7 +5018,7 @@ paths:
       tags:
         - pnp
       summary: Ask a node now
-      description: "Asks the node for its status and then for a read that needs its token, and gives the node as the server sees it. This is the only request that opens a connection to a node (the poller does the same on a timer). Role operator or higher. Scope `jobs:prepare` if the token is limited by scopes."
+      description: "Asks the node for its status and then for a read that needs its token, and gives the node as the server sees it (the poller does the same on a timer). Role operator or higher. Scope `jobs:prepare` if the token is limited by scopes."
       x-role: operator
       x-scope: "jobs:prepare"
       x-error-codes:
@@ -5086,6 +5086,442 @@ paths:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
                 error: pnp_nodes_off
+                detail: ""
+  "/pnp/nodes/{id}/outputs":
+    get:
+      operationId: get_pnp_nodes_id_outputs
+      tags:
+        - pnp
+      summary: Read the actuators and the paste dispenser of a head node
+      description: "Read from the node at the moment. Off until `pnp_head_outputs_enabled`. Simulator only. Role viewer or higher. Scope `machines:view` if the token is limited by scopes."
+      x-role: viewer
+      x-scope: "machines:view"
+      x-error-codes:
+        - bad_pnp_node
+        - forbidden_scope
+        - pnp_head_outputs_off
+        - pnp_node_disabled
+        - pnp_node_refused
+        - pnp_node_unreachable
+        - pnp_nodes_off
+        - unauthorized
+        - unknown_pnp_node
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says)."
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/PnpHeadOutputs"
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `forbidden_scope`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: forbidden_scope
+                detail: ""
+        "404":
+          description: "Refused with `unknown_pnp_node`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unknown_pnp_node
+                detail: ""
+        "409":
+          description: "Refused with `pnp_node_disabled`, `pnp_node_refused`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: pnp_node_disabled
+                detail: ""
+        "422":
+          description: "Refused with `bad_pnp_node`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bad_pnp_node
+                detail: ""
+        "501":
+          description: "Refused with `pnp_head_outputs_off`, `pnp_nodes_off`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: pnp_head_outputs_off
+                detail: ""
+        "502":
+          description: "Refused with `pnp_node_unreachable`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: pnp_node_unreachable
+                detail: ""
+  "/pnp/nodes/{id}/actuator":
+    post:
+      operationId: post_pnp_nodes_id_actuator
+      tags:
+        - pnp
+      summary: Set one actuator of a head node
+      description: "`percent` 0 switches it off and is open to any valid login or token. Switching something on is off until `pnp_head_outputs_enabled`, is for a person (never a token of a program nor a phone), from Studio with the password typed again, on a ready head node with no job on its machine. Simulator only. Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
+      x-role: operator
+      x-scope: "jobs:start"
+      x-error-codes:
+        - bad_pnp_node
+        - bad_request
+        - forbidden
+        - forbidden_scope
+        - motion_locked
+        - phone_start_refused
+        - pnp_head_outputs_off
+        - pnp_node_busy
+        - pnp_node_disabled
+        - pnp_node_not_ready
+        - pnp_node_refused
+        - pnp_node_unreachable
+        - pnp_nodes_off
+        - unauthorized
+        - unknown_pnp_node
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says)."
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/PnpActuatorOrder"
+            example:
+              actuator: 1
+              percent: 100
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/PnpActuatorAnswer"
+        "400":
+          description: "Refused with `bad_request`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bad_request
+                detail: ""
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `forbidden`, `forbidden_scope`, `motion_locked`, `phone_start_refused`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: forbidden
+                detail: ""
+        "404":
+          description: "Refused with `unknown_pnp_node`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unknown_pnp_node
+                detail: ""
+        "409":
+          description: "Refused with `pnp_node_busy`, `pnp_node_disabled`, `pnp_node_not_ready`, `pnp_node_refused`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: pnp_node_busy
+                detail: ""
+        "422":
+          description: "Refused with `bad_pnp_node`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bad_pnp_node
+                detail: ""
+        "501":
+          description: "Refused with `pnp_head_outputs_off`, `pnp_nodes_off`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: pnp_head_outputs_off
+                detail: ""
+        "502":
+          description: "Refused with `pnp_node_unreachable`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: pnp_node_unreachable
+                detail: ""
+  "/pnp/nodes/{id}/dispenser":
+    post:
+      operationId: post_pnp_nodes_id_dispenser
+      tags:
+        - pnp
+      summary: "Pulse, prime or stop the paste dispenser of a head node"
+      description: "`stop` is open to any valid login or token. Switching something on is off until `pnp_head_outputs_enabled`, is for a person (never a token of a program nor a phone), from Studio with the password typed again, on a ready head node with no job on its machine. Simulator only. Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
+      x-role: operator
+      x-scope: "jobs:start"
+      x-error-codes:
+        - bad_pnp_node
+        - bad_request
+        - forbidden
+        - forbidden_scope
+        - motion_locked
+        - phone_start_refused
+        - pnp_head_outputs_off
+        - pnp_node_busy
+        - pnp_node_disabled
+        - pnp_node_not_ready
+        - pnp_node_refused
+        - pnp_node_unreachable
+        - pnp_nodes_off
+        - unauthorized
+        - unknown_pnp_node
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says)."
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/PnpDispenserOrder"
+            example:
+              action: pulse
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/PnpDispenserAnswer"
+        "400":
+          description: "Refused with `bad_request`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bad_request
+                detail: ""
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `forbidden`, `forbidden_scope`, `motion_locked`, `phone_start_refused`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: forbidden
+                detail: ""
+        "404":
+          description: "Refused with `unknown_pnp_node`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unknown_pnp_node
+                detail: ""
+        "409":
+          description: "Refused with `pnp_node_busy`, `pnp_node_disabled`, `pnp_node_not_ready`, `pnp_node_refused`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: pnp_node_busy
+                detail: ""
+        "422":
+          description: "Refused with `bad_pnp_node`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bad_pnp_node
+                detail: ""
+        "501":
+          description: "Refused with `pnp_head_outputs_off`, `pnp_nodes_off`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: pnp_head_outputs_off
+                detail: ""
+        "502":
+          description: "Refused with `pnp_node_unreachable`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: pnp_node_unreachable
+                detail: ""
+  "/pnp/nodes/{id}/selftest":
+    post:
+      operationId: post_pnp_nodes_id_selftest
+      tags:
+        - pnp
+      summary: Run the check of a head node on itself
+      description: "It opens each valve; the server never runs it by itself. Switching something on is off until `pnp_head_outputs_enabled`, is for a person (never a token of a program nor a phone), from Studio with the password typed again, on a ready head node with no job on its machine. Simulator only. Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
+      x-role: operator
+      x-scope: "jobs:start"
+      x-error-codes:
+        - bad_pnp_node
+        - forbidden
+        - forbidden_scope
+        - motion_locked
+        - phone_start_refused
+        - pnp_head_outputs_off
+        - pnp_node_busy
+        - pnp_node_disabled
+        - pnp_node_not_ready
+        - pnp_node_refused
+        - pnp_node_unreachable
+        - pnp_nodes_off
+        - unauthorized
+        - unknown_pnp_node
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says)."
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/PnpSelftestAnswer"
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `forbidden`, `forbidden_scope`, `motion_locked`, `phone_start_refused`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: forbidden
+                detail: ""
+        "404":
+          description: "Refused with `unknown_pnp_node`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unknown_pnp_node
+                detail: ""
+        "409":
+          description: "Refused with `pnp_node_busy`, `pnp_node_disabled`, `pnp_node_not_ready`, `pnp_node_refused`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: pnp_node_busy
+                detail: ""
+        "422":
+          description: "Refused with `bad_pnp_node`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bad_pnp_node
+                detail: ""
+        "501":
+          description: "Refused with `pnp_head_outputs_off`, `pnp_nodes_off`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: pnp_head_outputs_off
+                detail: ""
+        "502":
+          description: "Refused with `pnp_node_unreachable`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: pnp_node_unreachable
                 detail: ""
   "/node-updates":
     get:
@@ -21388,6 +21824,12 @@ components:
           type: boolean
         poll_too_slow:
           type: boolean
+        last_selftest:
+          oneOf:
+            - type: object
+              additionalProperties: true
+              description: "The last check of a head on itself that a person asked for (`PnpSelftest` with `at_unix`); null when there is none. Kept in memory only."
+            - type: "null"
       required:
         - id
         - kind
@@ -21511,6 +21953,171 @@ components:
           type: string
         enabled:
           type: boolean
+      additionalProperties: false
+    PnpActuator:
+      type: object
+      properties:
+        id:
+          type: integer
+        configured:
+          type: boolean
+        mode:
+          type: string
+          enum:
+            - onoff
+            - pwm
+        percent:
+          type: integer
+        timed_out:
+          type: boolean
+      required:
+        - id
+        - configured
+        - mode
+        - percent
+        - timed_out
+      additionalProperties: false
+    PnpDispenser:
+      type: object
+      properties:
+        configured:
+          type: boolean
+        phase:
+          type: string
+          enum:
+            - idle
+            - pulsing
+            - retracting
+            - priming
+        busy:
+          type: boolean
+        pulses:
+          type: integer
+      required:
+        - configured
+        - phase
+        - busy
+        - pulses
+      additionalProperties: false
+    PnpHeadOutputs:
+      type: object
+      properties:
+        actuators:
+          type: array
+          items:
+            "$ref": "#/components/schemas/PnpActuator"
+        dispenser:
+          "$ref": "#/components/schemas/PnpDispenser"
+        evidence:
+          type: string
+        simulator_only:
+          type: boolean
+      required:
+        - actuators
+        - dispenser
+        - evidence
+        - simulator_only
+      additionalProperties: false
+    PnpActuatorOrder:
+      type: object
+      properties:
+        actuator:
+          type: integer
+          description: "1 to 4."
+        percent:
+          type: integer
+          description: "0 to 100; 0 or 100 for an on-off actuator."
+      required:
+        - actuator
+        - percent
+      additionalProperties: false
+    PnpActuatorAnswer:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        actuator:
+          "$ref": "#/components/schemas/PnpActuator"
+      required:
+        - ok
+        - actuator
+      additionalProperties: false
+    PnpDispenserOrder:
+      type: object
+      properties:
+        action:
+          type: string
+          enum:
+            - pulse
+            - prime
+            - stop
+      required:
+        - action
+      additionalProperties: false
+    PnpDispenserAnswer:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        dispenser:
+          "$ref": "#/components/schemas/PnpDispenser"
+      required:
+        - ok
+        - dispenser
+      additionalProperties: false
+    PnpSelftest:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        ran:
+          type: boolean
+        why:
+          type: string
+        lights_ok:
+          type: boolean
+        lights_code:
+          type: string
+        checks:
+          type: array
+          items:
+            type: object
+            properties:
+              "n":
+                type: integer
+              ok:
+                type: boolean
+              code:
+                type: string
+              result:
+                type: string
+            required:
+              - "n"
+              - ok
+              - code
+              - result
+            additionalProperties: false
+      required:
+        - ok
+        - ran
+        - why
+        - lights_ok
+        - lights_code
+        - checks
+      additionalProperties: false
+    PnpSelftestAnswer:
+      type: object
+      properties:
+        selftest:
+          "$ref": "#/components/schemas/PnpSelftest"
+        evidence:
+          type: string
+        simulator_only:
+          type: boolean
+      required:
+        - selftest
+        - evidence
+        - simulator_only
       additionalProperties: false
     NodeVersion:
       type: object

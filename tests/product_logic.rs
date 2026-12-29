@@ -283,7 +283,7 @@ fn the_numbers_of_the_slicer_and_the_design_program_have_their_ranges() {
     bounds("design_max_parallel", 1, 64);
 }
 
-const SWITCHES: [&str; 30] = [
+const SWITCHES: [&str; 31] = [
     "voice_engine",
     "exit_on_panic",
     "trust_forwarded_for",
@@ -311,6 +311,7 @@ const SWITCHES: [&str; 30] = [
     "bambu_lan_enabled",
     "printers_enabled",
     "pnp_nodes_enabled",
+    "pnp_head_outputs_enabled",
     "design_run",
     "url_token",
     "local_until_setup",

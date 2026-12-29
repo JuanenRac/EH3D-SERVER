@@ -88,6 +88,17 @@ pub async fn open(
     method: &str,
     path: &str,
 ) -> Result<Answer, HeadError> {
+    open_wait(address, token, method, path, CONNECT_AND_HEADER).await
+}
+
+/// [`open`] for an order that the node answers only when it is done: `wait` is how long the header may take to come.
+pub async fn open_wait(
+    address: &str,
+    token: &str,
+    method: &str,
+    path: &str,
+    wait: Duration,
+) -> Result<Answer, HeadError> {
     let hp = host_port(address)?;
     let mut stream = timeout(CONNECT_AND_HEADER, TcpStream::connect(&hp))
         .await
@@ -111,7 +122,7 @@ pub async fn open(
         if buf.len() > 16 * 1024 {
             return Err(HeadError::Unreachable);
         }
-        let n = timeout(CONNECT_AND_HEADER, stream.read(&mut chunk))
+        let n = timeout(wait, stream.read(&mut chunk))
             .await
             .map_err(|_| HeadError::Unreachable)?
             .map_err(|_| HeadError::Unreachable)?;
@@ -140,7 +151,22 @@ pub async fn fetch_limit(
     path: &str,
     max_body: usize,
 ) -> Result<(u16, String, Vec<u8>), HeadError> {
-    let mut a = open(address, token, method, path).await?;
+    read_body(open(address, token, method, path).await?, max_body).await
+}
+
+/// A whole answer to an order that takes the node long to carry out (the check of a head on itself).
+pub async fn fetch_wait(
+    address: &str,
+    token: &str,
+    method: &str,
+    path: &str,
+    wait: Duration,
+) -> Result<(u16, String, Vec<u8>), HeadError> {
+    let answer = open_wait(address, token, method, path, wait).await?;
+    read_body(answer, MAX_BODY).await
+}
+
+async fn read_body(mut a: Answer, max_body: usize) -> Result<(u16, String, Vec<u8>), HeadError> {
     let mut body = std::mem::take(&mut a.rest);
     let mut chunk = [0u8; 2048];
     loop {

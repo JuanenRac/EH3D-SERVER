@@ -202,6 +202,12 @@ Four keys are new in the contract, all with `write.via = "file"` in the group `m
 
 Pending to be synchronized: Studio, the Android app, the iOS app and the panels of the machines.
 
+### What the clients take from the outputs of a head
+
+One key is new in the contract, `pnp_head_outputs_enabled` (off by default, `write.via = "file"`, group `pnp_nodes`), and four error codes that need their sentence in the eight languages: `pnp_head_outputs_off` (501), `pnp_node_busy`, `pnp_node_refused` (both 409) and `pnp_node_unreachable` (502). The routes are under `/api/v1/pnp/nodes/{id}`: `GET outputs`, `POST actuator` (`{"actuator": 1..4, "percent": 0..100}`), `POST dispenser` (`{"action": "pulse" | "prime" | "stop"}`) and `POST selftest`; a node has `last_selftest` (`null` until a person orders a check). A client copies `docs/settings-contract.json`, `docs/error-codes.json` and `docs/openapi.json`. On a head node, Studio shows the actuators and the dispenser and offers the check; before switching anything on it asks for the confirmation of the person and, on `403 motion_locked`, for the password (`POST /api/v1/auth/motion-unlock`), as for a jog. Stopping and switching off need neither. A phone switches nothing on (`403 phone_start_refused`); it may offer only to stop and to switch off. No client sends an order on its own, and the check is never run without the person asking for it.
+
+Pending to be synchronized: Studio, the Android app, the iOS app and the panels of the machines.
+
 ## The rule for the server
 
 **A key, a switch or a route that is added to the server needs its entry in the contract in the same commit.**

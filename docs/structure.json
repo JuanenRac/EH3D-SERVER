@@ -312,6 +312,20 @@
           }
         },
         {
+          "name": "pnp_head.rs",
+          "tree_name": "pnp_head.rs api_pnp_head.rs",
+          "desc": {
+            "en": "the dispenser, actuators and check of a head, off by default",
+            "es": "el dosificador, los actuadores y la comprobación de un cabezal, apagado de fábrica",
+            "de": "Dispenser, Aktoren und Selbsttest eines Kopfes, ab Werk aus",
+            "fr": "doseur, actionneurs et autotest d'une tête, désactivé par défaut",
+            "it": "dosatore, attuatori e autotest di una testa, spento di default",
+            "ja": "ヘッドのディスペンサー、アクチュエーター、自己診断（既定はオフ）",
+            "zh": "贴装头的点胶器、执行器与自检，默认关闭",
+            "pt": "o doseador, os atuadores e a verificação de uma cabeça, desligado de origem"
+          }
+        },
+        {
           "name": "node_versions.rs",
           "tree_name": "node_versions.rs",
           "desc": {

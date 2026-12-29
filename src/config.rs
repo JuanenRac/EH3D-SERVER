@@ -133,6 +133,9 @@ pub struct ServerConfig {
     pub pnp_node_silence_s: u64,
     /// How many seconds a request to a node may take (1 to 30).
     pub pnp_node_timeout_s: u64,
+    /// Whether the server passes on to a head node the orders of its paste dispenser, its generic actuators and its check on itself (`/api/v1/pnp/nodes/{id}/…`). Off by
+    /// default: with it off nothing is switched on through the server. Read when the server starts.
+    pub pnp_head_outputs_enabled: bool,
     /// Whether the server reads the version of the firmware of the nodes and tells which need a look (`/api/v1/nodes/versions`). Off by default; read only: the server never
     /// updates a node. Read when the server starts.
     pub node_versions_enabled: bool,
@@ -511,6 +514,7 @@ impl Default for ServerConfig {
             pnp_node_poll_s: 1,
             pnp_node_silence_s: 20,
             pnp_node_timeout_s: 3,
+            pnp_head_outputs_enabled: false,
             node_versions_enabled: false,
             node_version_feeder: String::new(),
             node_version_head: String::new(),
@@ -1053,6 +1057,9 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
             "pnp_node_poll_s" => c.pnp_node_poll_s = number(&key, value, 1, 3_600).map_err(at)?,
             "pnp_node_silence_s" => {
                 c.pnp_node_silence_s = number(&key, value, 2, 3_600).map_err(at)?
+            }
+            "pnp_head_outputs_enabled" => {
+                c.pnp_head_outputs_enabled = flag(&key, value).map_err(at)?
             }
             "pnp_node_timeout_s" => {
                 c.pnp_node_timeout_s = number(&key, value, 1, 30).map_err(at)?
