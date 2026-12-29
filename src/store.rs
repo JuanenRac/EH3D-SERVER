@@ -48,6 +48,59 @@ pub fn read_json<T: DeserializeOwned>(path: &Path) -> io::Result<Option<T>> {
     }
 }
 
+/// Makes the data folder. On Windows a folder that the server creates is closed to other accounts: the permissions it would inherit are taken off and only its owner
+/// (the account of the server), the system and the administrators keep access, which every file written in it inherits. A folder that is already there is never changed,
+/// so that nobody who was given access to it on purpose loses it.
+pub fn create_data_dir(path: &Path) -> io::Result<()> {
+    let new = !path.exists();
+    std::fs::create_dir_all(path)?;
+    #[cfg(windows)]
+    if new {
+        if let Err(why) = close_to_others(path) {
+            eprintln!(
+                "eh3d-server: the permissions of {} could not be restricted ({why}); see docs/DEPLOY.md",
+                path.display()
+            );
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = new;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn close_to_others(path: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    // no console window flashes when the server is started by a program with a window
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    let tool = PathBuf::from(root).join("System32").join("icacls.exe");
+    // an absolute path cannot be taken for an option of the tool
+    let full = std::path::absolute(path).map_err(|e| e.to_string())?;
+    // the reset first: a new folder may already carry entries of its own, which taking the inheritance away would leave
+    for args in [
+        &["/reset"][..],
+        &[
+            "/inheritance:r",
+            "/grant:r",
+            "*S-1-3-4:(OI)(CI)F",
+            "*S-1-5-18:(OI)(CI)F",
+            "*S-1-5-32-544:(OI)(CI)F",
+        ],
+    ] {
+        let done = std::process::Command::new(&tool)
+            .arg(&full)
+            .args(args)
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !done.status.success() {
+            return Err(format!("icacls ended with {}", done.status));
+        }
+    }
+    Ok(())
+}
+
 pub fn write_json<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
     let bytes = serde_json::to_vec_pretty(value)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
@@ -114,6 +167,50 @@ fn rename_over(from: &Path, to: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
+    #[test]
+    fn a_data_folder_the_server_creates_is_closed_to_other_accounts_and_an_old_one_is_left_alone() {
+        // the rights of a folder as SDDL text, which does not depend on the language of Windows
+        fn rights(dir: &std::path::Path) -> String {
+            let out = dir.with_extension("acl");
+            let done = std::process::Command::new("icacls")
+                .arg(dir)
+                .arg("/save")
+                .arg(&out)
+                .output()
+                .unwrap();
+            assert!(done.status.success());
+            let bytes = std::fs::read(&out).unwrap();
+            let _ = std::fs::remove_file(&out);
+            let wide: Vec<u16> = bytes
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|p| u16::from_le_bytes(*p))
+                .collect();
+            String::from_utf16_lossy(&wide)
+        }
+        let base = std::env::temp_dir().join(format!("eh3d-server-acl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let old = base.join("old");
+        std::fs::create_dir_all(&old).unwrap();
+        let before = rights(&old);
+        super::create_data_dir(&old).unwrap();
+        assert_eq!(rights(&old), before);
+
+        let new = base.join("new");
+        super::create_data_dir(&new).unwrap();
+        let after = rights(&new);
+        assert!(after.contains("D:P"), "inherits nothing: {after}");
+        for who in [";;;OW)", ";;;SY)", ";;;BA)"] {
+            assert!(after.contains(who), "{who} in {after}");
+        }
+        assert_eq!(after.matches("(A;").count(), 3, "{after}");
+        super::write_durable(&new.join("users.json"), b"[]", true).unwrap();
+        assert_eq!(std::fs::read(new.join("users.json")).unwrap(), b"[]");
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
     use super::*;
     use serde::Deserialize;
 
