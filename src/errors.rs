@@ -182,6 +182,7 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("pnp_node_busy", 409, "A job runs on the machine of this head node, so nothing else is switched on."),
     ("pnp_node_disabled", 409,"The node of the pick-and-place machine is switched off, so it is not asked."),
     ("pnp_node_exists", 409, "A node with this id or this address is already registered."),
+    ("pnp_head_check_missing", 409, "The server asks for a passed check of the head before a pick-and-place job (pnp_head_check_required), and this machine has none."),
     ("pnp_node_not_ready", 409, "A node of this pick-and-place machine is silent, refuses the token, says it is safe or fails its own check, so the job does not start."),
     ("pnp_node_refused", 409, "The head node refused the order; the detail has the word it gave."),
     ("pnp_node_unreachable", 502, "The head node did not answer the order: look at the machine."),

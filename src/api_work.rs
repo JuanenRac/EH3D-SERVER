@@ -633,6 +633,21 @@ pub(crate) fn need_motion(s: &Shared, token: &str) -> Result<(), ApiError> {
     ))
 }
 
+/// The login has typed its password lately, whatever it is (no login passes without, unlike [`need_motion`]).
+pub(crate) fn need_typed_unlock(s: &Shared, token: &str) -> Result<(), ApiError> {
+    if s.auth
+        .locked()
+        .use_typed_unlock(token, crate::jobs::now(), s.cfg.motion_unlock_s)
+    {
+        return Ok(());
+    }
+    Err(ApiError::new(
+        StatusCode::FORBIDDEN,
+        "motion_locked",
+        "type the password again: POST /api/v1/auth/motion-unlock",
+    ))
+}
+
 /// Ends every hold of the login of `token` and stops what one of them may still be moving.
 pub(crate) fn drop_holds(s: &Shared, token: &str) {
     let stop = s.holds.locked().release_owner(token);

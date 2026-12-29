@@ -845,6 +845,11 @@
     "status": 409
   },
   {
+    "code": "pnp_head_check_missing",
+    "description": "The server asks for a passed check of the head before a pick-and-place job (pnp_head_check_required), and this machine has none.",
+    "status": 409
+  },
+  {
     "code": "pnp_node_exists",
     "description": "A node with this id or this address is already registered.",
     "status": 409

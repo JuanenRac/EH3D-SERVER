@@ -6392,6 +6392,110 @@
       }
     },
     {
+      "key": "pnp_head_check_required",
+      "group": "pnp_nodes",
+      "type": "boolean",
+      "default": false,
+      "apply": "now",
+      "write": {
+        "via": "policy",
+        "method": "PUT",
+        "path": "/api/v1/auth/policy",
+        "body": {
+          "key": "pnp_head_check_required",
+          "value": "<value>",
+          "confirm_weak": "<true when the new value is looser than recommended>"
+        }
+      },
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": true,
+      "secret": false,
+      "risk": "machine",
+      "label": {
+        "en": "Head check before pick-and-place",
+        "es": "Comprobación del cabezal antes de montar",
+        "de": "Kopfprüfung vor dem Bestücken",
+        "fr": "Contrôle de la tête avant le placement",
+        "it": "Controllo della testa prima del montaggio",
+        "ja": "実装前のヘッドチェック",
+        "zh": "贴装前检查贴装头",
+        "pt": "Verificação da cabeça antes da montagem"
+      },
+      "help": {
+        "en": "A pick-and-place job starts only when every head node of its machine has passed its check since the server started. Taking it off asks for the password. Simulator only.",
+        "es": "Un trabajo de pick-and-place solo arranca si cada nodo de cabezal de su máquina ha superado la comprobación desde que arrancó el servidor. Quitarlo pide la contraseña. Solo simulador.",
+        "de": "Ein Bestückungsauftrag startet nur, wenn jeder Kopfknoten der Maschine seit dem Serverstart seine Prüfung bestanden hat. Abschalten verlangt das Passwort. Nur Simulator.",
+        "fr": "Un travail de placement ne démarre que si chaque nœud de tête de sa machine a réussi son contrôle depuis le démarrage du serveur. Le désactiver demande le mot de passe. Simulateur seulement.",
+        "it": "Un lavoro di pick-and-place parte solo se ogni nodo di testa della macchina ha superato il controllo dall'avvio del server. Disattivarlo richiede la password. Solo simulatore.",
+        "ja": "そのマシンのすべてのヘッドノードがサーバー起動後のチェックに合格している場合にのみ、ピックアンドプレースのジョブが開始します。解除にはパスワードが必要です。シミュレーターのみ。",
+        "zh": "只有当该机器的每个贴装头节点在服务器启动后通过了自检，贴装作业才能开始。关闭此项需要密码。仅模拟器。",
+        "pt": "Um trabalho de pick-and-place só arranca se cada nó de cabeça da máquina tiver passado a verificação desde que o servidor arrancou. Desligar pede a palavra-passe. Só simulador."
+      },
+      "warning": {
+        "en": "Takes effect at once. A wrong value can stop a job on a real machine or leave it held; try it on the simulator first.",
+        "es": "Se aplica al instante. Un valor erróneo puede detener un trabajo en una máquina real o dejarla retenida; probar antes en el simulador.",
+        "de": "Wirkt sofort. Ein falscher Wert kann einen Auftrag an einer echten Maschine stoppen oder sie angehalten lassen; zuerst im Simulator testen.",
+        "fr": "Prend effet immédiatement. Une mauvaise valeur peut arrêter un travail sur une vraie machine ou la laisser retenue ; essayer d'abord sur le simulateur.",
+        "it": "Ha effetto subito. Un valore sbagliato può fermare un lavoro su una macchina reale o lasciarla bloccata; provare prima sul simulatore.",
+        "ja": "すぐに反映されます。誤った値は実機のジョブを止めたり機械を保留状態にしたりします。先にシミュレーターで試してください。",
+        "zh": "立即生效。错误的值可能使真实机床上的作业中止或停在保持状态；请先在模拟器上试用。",
+        "pt": "Aplica-se de imediato. Um valor errado pode parar um trabalho numa máquina real ou deixá-la retida; experimentar primeiro no simulador."
+      }
+    },
+    {
+      "key": "pnp_head_phone_outputs",
+      "group": "pnp_nodes",
+      "type": "boolean",
+      "default": false,
+      "apply": "now",
+      "write": {
+        "via": "policy",
+        "method": "PUT",
+        "path": "/api/v1/auth/policy",
+        "body": {
+          "key": "pnp_head_phone_outputs",
+          "value": "<value>",
+          "confirm_weak": "<true when the new value is looser than recommended>"
+        }
+      },
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": true,
+      "secret": false,
+      "risk": "machine",
+      "label": {
+        "en": "Head outputs from a phone",
+        "es": "Salidas del cabezal desde el móvil",
+        "de": "Kopfausgänge vom Telefon",
+        "fr": "Sorties de tête depuis un téléphone",
+        "it": "Uscite della testa dal telefono",
+        "ja": "スマートフォンからのヘッド出力",
+        "zh": "手机控制贴装头输出",
+        "pt": "Saídas da cabeça a partir do telemóvel"
+      },
+      "help": {
+        "en": "A person signed in on a phone may switch outputs of a head on, typing the password again, never while a job runs. Switching off is always open. Needs the head outputs on. Simulator only.",
+        "es": "Una persona con sesión en un móvil puede accionar salidas del cabezal escribiendo otra vez la contraseña, nunca con un trabajo en curso. Apagar está siempre permitido. Requiere las salidas del cabezal activadas. Solo simulador.",
+        "de": "Eine am Telefon angemeldete Person darf Kopfausgänge einschalten, nach erneuter Passworteingabe, nie während eines Auftrags. Ausschalten geht immer. Setzt aktivierte Kopfausgänge voraus. Nur Simulator.",
+        "fr": "Une personne connectée sur un téléphone peut activer des sorties de tête en retapant le mot de passe, jamais pendant un travail. L'arrêt reste toujours possible. Nécessite les sorties de tête activées. Simulateur seulement.",
+        "it": "Una persona connessa da telefono può attivare le uscite della testa riscrivendo la password, mai durante un lavoro. Spegnere è sempre possibile. Richiede le uscite della testa attive. Solo simulatore.",
+        "ja": "スマートフォンでサインインした人が、パスワードを再入力してヘッドの出力をオンにできます。ジョブ実行中は不可。オフはいつでも可能。ヘッド出力の有効化が必要です。シミュレーターのみ。",
+        "zh": "在手机上登录的人员可在再次输入密码后启动贴装头输出，作业运行时不可。关断始终可用。需要先启用贴装头输出。仅模拟器。",
+        "pt": "Uma pessoa com sessão num telemóvel pode acionar saídas da cabeça escrevendo de novo a palavra-passe, nunca com um trabalho em curso. Desligar é sempre permitido. Requer as saídas da cabeça ligadas. Só simulador."
+      },
+      "warning": {
+        "en": "Takes effect at once. A wrong value can stop a job on a real machine or leave it held; try it on the simulator first.",
+        "es": "Se aplica al instante. Un valor erróneo puede detener un trabajo en una máquina real o dejarla retenida; probar antes en el simulador.",
+        "de": "Wirkt sofort. Ein falscher Wert kann einen Auftrag an einer echten Maschine stoppen oder sie angehalten lassen; zuerst im Simulator testen.",
+        "fr": "Prend effet immédiatement. Une mauvaise valeur peut arrêter un travail sur une vraie machine ou la laisser retenue ; essayer d'abord sur le simulateur.",
+        "it": "Ha effetto subito. Un valore sbagliato può fermare un lavoro su una macchina reale o lasciarla bloccata; provare prima sul simulatore.",
+        "ja": "すぐに反映されます。誤った値は実機のジョブを止めたり機械を保留状態にしたりします。先にシミュレーターで試してください。",
+        "zh": "立即生效。错误的值可能使真实机床上的作业中止或停在保持状态；请先在模拟器上试用。",
+        "pt": "Aplica-se de imediato. Um valor errado pode parar um trabalho numa máquina real ou deixá-la retida; experimentar primeiro no simulador."
+      }
+    },
+    {
       "key": "node_versions_enabled",
       "group": "machines",
       "type": "boolean",

@@ -4697,10 +4697,12 @@ paths:
       tags:
         - pnp
       summary: Register a feeder or head node
-      description: "Role admin. Scope `machines:manage` if the token is limited by scopes."
+      description: "Only a person who logged in, with `account_password` (and `code` with the second step on). Role admin. Scope `machines:manage` if the token is limited by scopes."
       x-role: admin
       x-scope: "machines:manage"
       x-error-codes:
+        - account_code_required
+        - account_password_required
         - bad_pnp_node
         - bad_request
         - forbidden
@@ -4708,7 +4710,11 @@ paths:
         - pnp_node_exists
         - pnp_nodes_full
         - pnp_nodes_off
+        - throttled
+        - totp_invalid
+        - totp_used
         - unauthorized
+        - wrong_password
       requestBody:
         required: true
         content:
@@ -4721,6 +4727,7 @@ paths:
               address: "192.168.0.60:80"
               token: the-token-of-the-node
               machine: pnp-1
+              account_password: the password of the login
       responses:
         "201":
           description: Done.
@@ -4738,22 +4745,22 @@ paths:
                 error: bad_request
                 detail: ""
         "401":
-          description: "Refused with `unauthorized`."
+          description: "Refused with `totp_invalid`, `totp_used`, `unauthorized`."
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
-                error: unauthorized
+                error: totp_invalid
                 detail: ""
         "403":
-          description: "Refused with `forbidden`, `forbidden_scope`."
+          description: "Refused with `account_code_required`, `account_password_required`, `forbidden`, `forbidden_scope`, `wrong_password`."
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
-                error: forbidden
+                error: account_code_required
                 detail: ""
         "409":
           description: "Refused with `pnp_node_exists`, `pnp_nodes_full`."
@@ -4772,6 +4779,15 @@ paths:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
                 error: bad_pnp_node
+                detail: ""
+        "429":
+          description: "Refused with `throttled`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: throttled
                 detail: ""
         "501":
           description: "Refused with `pnp_nodes_off`."
@@ -4851,18 +4867,24 @@ paths:
       tags:
         - pnp
       summary: Change a node
-      description: "What is left out stays. A node whose address, token or switch changes starts again from `unknown`. Role admin. Scope `machines:manage` if the token is limited by scopes."
+      description: "What is left out stays. A node whose address, token or switch changes starts again from `unknown`. A change of the address, the token or the machine is for a person who logged in, with `account_password` (and `code` with the second step on). Role admin. Scope `machines:manage` if the token is limited by scopes."
       x-role: admin
       x-scope: "machines:manage"
       x-error-codes:
+        - account_code_required
+        - account_password_required
         - bad_pnp_node
         - bad_request
         - forbidden
         - forbidden_scope
         - pnp_node_exists
         - pnp_nodes_off
+        - throttled
+        - totp_invalid
+        - totp_used
         - unauthorized
         - unknown_pnp_node
+        - wrong_password
       parameters:
         - name: id
           in: path
@@ -4893,22 +4915,22 @@ paths:
                 error: bad_request
                 detail: ""
         "401":
-          description: "Refused with `unauthorized`."
+          description: "Refused with `totp_invalid`, `totp_used`, `unauthorized`."
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
-                error: unauthorized
+                error: totp_invalid
                 detail: ""
         "403":
-          description: "Refused with `forbidden`, `forbidden_scope`."
+          description: "Refused with `account_code_required`, `account_password_required`, `forbidden`, `forbidden_scope`, `wrong_password`."
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
-                error: forbidden
+                error: account_code_required
                 detail: ""
         "404":
           description: "Refused with `unknown_pnp_node`."
@@ -4936,6 +4958,15 @@ paths:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
                 error: bad_pnp_node
+                detail: ""
+        "429":
+          description: "Refused with `throttled`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: throttled
                 detail: ""
         "501":
           description: "Refused with `pnp_nodes_off`."
@@ -5189,7 +5220,7 @@ paths:
       tags:
         - pnp
       summary: Set one actuator of a head node
-      description: "`percent` 0 switches it off and is open to any valid login or token. Switching something on is off until `pnp_head_outputs_enabled`, is for a person (never a token of a program nor a phone), from Studio with the password typed again, on a ready head node with no job on its machine. Simulator only. Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
+      description: "`percent` 0 switches it off and is open to any valid login or token. Switching something on is off until `pnp_head_outputs_enabled`, is for a person (never a token of a program), from Studio with the password typed again, from a phone only with `pnp_head_phone_outputs` on and the password typed again, on a ready head node with no job on its machine. Simulator only. Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
       x-role: operator
       x-scope: "jobs:start"
       x-error-codes:
@@ -5309,7 +5340,7 @@ paths:
       tags:
         - pnp
       summary: "Pulse, prime or stop the paste dispenser of a head node"
-      description: "`stop` is open to any valid login or token. Switching something on is off until `pnp_head_outputs_enabled`, is for a person (never a token of a program nor a phone), from Studio with the password typed again, on a ready head node with no job on its machine. Simulator only. Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
+      description: "`stop` is open to any valid login or token. Switching something on is off until `pnp_head_outputs_enabled`, is for a person (never a token of a program), from Studio with the password typed again, from a phone only with `pnp_head_phone_outputs` on and the password typed again, on a ready head node with no job on its machine. Simulator only. Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
       x-role: operator
       x-scope: "jobs:start"
       x-error-codes:
@@ -5428,7 +5459,7 @@ paths:
       tags:
         - pnp
       summary: Run the check of a head node on itself
-      description: "It opens each valve; the server never runs it by itself. Switching something on is off until `pnp_head_outputs_enabled`, is for a person (never a token of a program nor a phone), from Studio with the password typed again, on a ready head node with no job on its machine. Simulator only. Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
+      description: "It opens each valve; the server never runs it by itself. Switching something on is off until `pnp_head_outputs_enabled`, is for a person (never a token of a program), from Studio with the password typed again, from a phone only with `pnp_head_phone_outputs` on and the password typed again, on a ready head node with no job on its machine. Simulator only. Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
       x-role: operator
       x-scope: "jobs:start"
       x-error-codes:
@@ -13452,6 +13483,7 @@ paths:
         - phone_start_refused
         - plugin_failed
         - pnp_feeder_short
+        - pnp_head_check_missing
         - pnp_node_not_ready
         - printer_disconnected
         - printer_latched
@@ -13518,7 +13550,7 @@ paths:
                 error: unknown_job
                 detail: ""
         "409":
-          description: "Refused with `air_assist_off`, `authorization_required`, `bambu_lan_off`, `enclosure_open`, `focus_not_checked`, `laser_estop_latched`, `machine_alarm`, `machine_busy`, `not_ready`, `pnp_feeder_short`, `pnp_node_not_ready`, `printer_latched`, `stale_authorization`, `update_pending`."
+          description: "Refused with `air_assist_off`, `authorization_required`, `bambu_lan_off`, `enclosure_open`, `focus_not_checked`, `laser_estop_latched`, `machine_alarm`, `machine_busy`, `not_ready`, `pnp_feeder_short`, `pnp_head_check_missing`, `pnp_node_not_ready`, `printer_latched`, `stale_authorization`, `update_pending`."
           content:
             application/json:
               schema:
@@ -21934,10 +21966,18 @@ components:
           description: "A machine of the plugin `pnp`."
         enabled:
           type: boolean
+        account_password:
+          type: string
+          writeOnly: true
+          description: "The password of the login, typed again (a person)."
+        code:
+          type: string
+          description: "The code of the second step or a recovery code, for a person who has it on."
       required:
         - kind
         - name
         - address
+        - account_password
       additionalProperties: false
     PnpNodeChange:
       type: object
@@ -21953,6 +21993,13 @@ components:
           type: string
         enabled:
           type: boolean
+        account_password:
+          type: string
+          writeOnly: true
+          description: "The password of the login, typed again (a person)."
+        code:
+          type: string
+          description: "The code of the second step or a recovery code, for a person who has it on."
       additionalProperties: false
     PnpActuator:
       type: object

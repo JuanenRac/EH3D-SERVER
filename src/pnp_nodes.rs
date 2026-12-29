@@ -540,6 +540,30 @@ impl PnpNodes {
         }
     }
 
+    /// What keeps the head of a machine from counting as checked: the machine has no head node that is switched on, or one of them has not passed the check on
+    /// itself since this server started and since the node was last changed. `None` when every one of them has.
+    pub fn head_check_missing(&self, machine: &str) -> Option<String> {
+        let inner = self.inner.locked();
+        let mut heads = 0;
+        for r in inner.records.values() {
+            if r.machine != machine || !r.enabled || r.kind != "head" {
+                continue;
+            }
+            heads += 1;
+            let passed = inner
+                .checks
+                .get(&r.id)
+                .is_some_and(|c| c["ok"] == true && c["ran"] == true);
+            if !passed {
+                return Some(format!(
+                    "the head node {} has not passed its check: run it first",
+                    r.id
+                ));
+            }
+        }
+        (heads == 0).then(|| "the machine has no head node that could be checked".to_string())
+    }
+
     pub fn remove(&self, id: &str) -> Result<(), NodeError> {
         let mut inner = self.inner.locked();
         let before = inner.records.remove(id).ok_or(NodeError::Unknown)?;

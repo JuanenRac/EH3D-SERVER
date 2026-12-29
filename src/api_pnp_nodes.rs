@@ -4,11 +4,12 @@
 // GPL-3.0-or-later - see LICENSE
 // =============================================================================
 //! The interface of the nodes of the pick-and-place machines, under `/api/v1/pnp/nodes`: register a feeder node or a head node (its address, its token and the machine it
-//! belongs to), read what it said last, ask it now, change it and remove it. The reading never opens a connection (it shows what the poller found); only `poll` does, and
+//! belongs to; a person, who types the password of the login again), read what it said last, ask it now, change it (with the password again to move it: another
+//! address, token or machine) and remove it. The reading never opens a connection (it shows what the poller found); only `poll` does, and
 //! only to the node it names. The token of a node is never shown.
 
-use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::extract::{ConnectInfo, Path, State};
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::Router;
 use serde::Deserialize;
@@ -67,6 +68,11 @@ struct NewNode {
     machine: String,
     #[serde(default = "yes")]
     enabled: bool,
+    /// The password of the login, typed again, and the code of the second step when it is on.
+    #[serde(default)]
+    account_password: Option<String>,
+    #[serde(default)]
+    code: Option<String>,
 }
 
 fn yes() -> bool {
@@ -81,6 +87,9 @@ struct NodeChange {
     token: Option<String>,
     machine: Option<String>,
     enabled: Option<bool>,
+    /// As in [`NewNode`], asked when the address, the token or the machine changes.
+    account_password: Option<String>,
+    code: Option<String>,
 }
 
 async fn list_nodes(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
@@ -119,6 +128,8 @@ async fn get_node(
 
 async fn add_node(
     State(s): State<Shared>,
+    peer: Option<ConnectInfo<std::net::SocketAddr>>,
+    headers: HeaderMap,
     Authed(who, _): Authed,
     ApiJson(body): ApiJson<NewNode>,
 ) -> Result<(StatusCode, axum::Json<Value>), ApiError> {
@@ -126,6 +137,9 @@ async fn add_node(
     crate::api::need_scope(&who, "machines:manage")?;
     on(&s)?;
     machine_exists(&s, &body.machine)?;
+    // the server sends this node orders and takes its word on the head of a machine: the person proves again who they are
+    let ip = crate::api::client_ip(&s, peer, &headers);
+    crate::api_totp::confirm_identity(&s, &who, ip, body.account_password, body.code).await?;
     let record = s.pnp_nodes.add(NodeRecord {
         id: body.id,
         kind: body.kind,
@@ -154,6 +168,8 @@ async fn add_node(
 
 async fn change_node(
     State(s): State<Shared>,
+    peer: Option<ConnectInfo<std::net::SocketAddr>>,
+    headers: HeaderMap,
     Authed(who, _): Authed,
     Path(id): Path<String>,
     ApiJson(body): ApiJson<NodeChange>,
@@ -163,6 +179,18 @@ async fn change_node(
     on(&s)?;
     if let Some(machine) = &body.machine {
         machine_exists(&s, machine)?;
+    }
+    // what a client sends back unchanged asks nothing; the stars that were shown mean "keep the token"
+    let now = s.pnp_nodes.target(&id).ok_or(NodeError::Unknown)?;
+    let moves = body.address.as_ref().is_some_and(|v| *v != now.address)
+        || body.machine.as_ref().is_some_and(|v| *v != now.machine)
+        || body
+            .token
+            .as_ref()
+            .is_some_and(|v| v != crate::pnp_nodes::SECRET_MARK && *v != now.token);
+    if moves {
+        let ip = crate::api::client_ip(&s, peer, &headers);
+        crate::api_totp::confirm_identity(&s, &who, ip, body.account_password, body.code).await?;
     }
     let record = s.pnp_nodes.update(
         &id,

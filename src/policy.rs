@@ -95,6 +95,10 @@ pub struct Hot {
     pub node_update_enabled: bool,
     /// Whether the fabrication routes answer. Read for each request.
     pub fabrication_enabled: bool,
+    /// Whether a job of a pick-and-place machine asks for a passed check of its head. Read at each start.
+    pub pnp_head_check_required: bool,
+    /// Whether a phone may switch outputs of a head on. Read for each order.
+    pub pnp_head_phone_outputs: bool,
 }
 
 /// The keys that can be changed, in the order the policy shows them.
@@ -142,6 +146,8 @@ pub const KEYS: &[&str] = &[
     "hand_motion_enabled",
     "node_update_enabled",
     "fabrication_enabled",
+    "pnp_head_check_required",
+    "pnp_head_phone_outputs",
 ];
 
 /// The keys whose change is kept at once but is read when the server starts (the address cannot be changed under a server that is listening).
@@ -224,6 +230,8 @@ impl Hot {
             hand_motion_enabled: c.hand_motion_enabled,
             node_update_enabled: c.node_update_enabled,
             fabrication_enabled: c.fabrication_enabled,
+            pnp_head_check_required: c.pnp_head_check_required,
+            pnp_head_phone_outputs: c.pnp_head_phone_outputs,
         }
     }
 
@@ -273,6 +281,8 @@ impl Hot {
             "hand_motion_enabled" => json!(self.hand_motion_enabled),
             "node_update_enabled" => json!(self.node_update_enabled),
             "fabrication_enabled" => json!(self.fabrication_enabled),
+            "pnp_head_check_required" => json!(self.pnp_head_check_required),
+            "pnp_head_phone_outputs" => json!(self.pnp_head_phone_outputs),
             _ => return None,
         })
     }
@@ -323,6 +333,7 @@ impl Hot {
             "hand_motion_enabled" => !self.hand_motion_enabled,
             "node_update_enabled" => !self.node_update_enabled,
             "fabrication_enabled" => !self.fabrication_enabled,
+            "pnp_head_phone_outputs" => !self.pnp_head_phone_outputs,
             _ => true,
         }
     }
@@ -345,6 +356,10 @@ impl Hot {
                 self.printer_idle_heat_off_min > before.printer_idle_heat_off_min
             }
             "job_schedule_grace_min" => self.job_schedule_grace_min > before.job_schedule_grace_min,
+            // off by default and not marked as weak while it is off; taking it off again lowers the security
+            "pnp_head_check_required" => {
+                before.pnp_head_check_required && !self.pnp_head_check_required
+            }
             // a switch: it moved to the side that is not the recommended one
             _ => self.value(key) != before.value(key) && !self.is_safe(key),
         }
@@ -402,6 +417,8 @@ impl Hot {
             "hand_motion_enabled" => self.hand_motion_enabled = flag(value, key)?,
             "node_update_enabled" => self.node_update_enabled = flag(value, key)?,
             "fabrication_enabled" => self.fabrication_enabled = flag(value, key)?,
+            "pnp_head_check_required" => self.pnp_head_check_required = flag(value, key)?,
+            "pnp_head_phone_outputs" => self.pnp_head_phone_outputs = flag(value, key)?,
             other => {
                 return Err(PolicyError::Bad(format!(
                     "{other} cannot be changed while the server runs"
