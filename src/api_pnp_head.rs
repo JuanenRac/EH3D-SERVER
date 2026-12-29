@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use crate::api::{ApiError, ApiJson, ApiResult, Authed, Shared};
 use crate::auth::{Identity, Role};
 use crate::pnp_head;
-use crate::pnp_nodes::{NodeError, NodeRecord};
+use crate::pnp_nodes::{self, NodeError, NodeRecord};
 
 pub fn routes() -> Router<Shared> {
     Router::new()
@@ -145,9 +145,9 @@ async fn ask(
     path: &str,
     wait: Duration,
 ) -> Result<Value, ApiError> {
-    let (status, _, body) = crate::head::fetch_wait(&node.address, &node.token, method, path, wait)
+    let (status, body) = pnp_nodes::request(node, method, path, wait)
         .await
-        .map_err(|_| unreachable())?;
+        .ok_or_else(unreachable)?;
     let v: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     match status {
         200 => Ok(v),

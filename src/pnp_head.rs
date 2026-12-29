@@ -9,8 +9,6 @@
 //!
 //! Nothing here has run against a real head, pump or valve: the tests run it against a node in memory that answers the words of the contract.
 
-use std::io::{Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -77,46 +75,14 @@ pub fn parse_selftest(v: &Value) -> Option<Value> {
     }))
 }
 
-/// Whether the node answered an order of switching off with `200`, on a connection of its own, without an async runtime (the stop of every machine runs on threads).
-fn send_off(address: &str, token: &str, path: &str) -> bool {
-    let Ok(host) = crate::head::host_port(address) else {
-        return false;
-    };
-    let Some(peer) = host.to_socket_addrs().ok().and_then(|mut a| a.next()) else {
-        return false;
-    };
-    let Ok(mut stream) = TcpStream::connect_timeout(&peer, OFF_WAIT) else {
-        return false;
-    };
-    let _ = stream.set_read_timeout(Some(OFF_WAIT));
-    let _ = stream.set_write_timeout(Some(OFF_WAIT));
-    if stream
-        .write_all(&crate::head::request_bytes("POST", path, &host, token))
-        .is_err()
-    {
-        return false;
-    }
-    let mut buf = Vec::new();
-    let mut chunk = [0u8; 1024];
-    while buf.len() < 16 * 1024 {
-        if let Some((status, _, _)) = crate::head::parse_head(&buf) {
-            return status == 200;
-        }
-        match stream.read(&mut chunk) {
-            Ok(0) | Err(_) => return false,
-            Ok(n) => buf.extend_from_slice(&chunk[..n]),
-        }
-    }
-    false
-}
-
 /// Asks a head node to stop, to end its dispenser and to switch every actuator off. True only when the node took the stop and every order: an actuator or a dispenser
 /// that is not configured answers its "off" with `200` too. Every order is sent even when one before it failed.
 pub fn switch_all_off(address: &str, token: &str) -> bool {
-    let mut all = send_off(address, token, "/api/stop");
-    all &= send_off(address, token, "/api/dispenser/stop");
+    let off = |path: &str| crate::pnp_nodes::order_now(address, token, path, OFF_WAIT);
+    let mut all = off("/api/stop");
+    all &= off("/api/dispenser/stop");
     for id in 1..=ACTUATORS {
-        all &= send_off(address, token, &format!("/api/actuator?id={id}&percent=0"));
+        all &= off(&format!("/api/actuator?id={id}&percent=0"));
     }
     all
 }

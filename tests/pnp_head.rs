@@ -387,7 +387,9 @@ async fn a_node_that_refuses_is_silent_or_is_not_a_head_switches_nothing() {
     let head = Node::default();
     let at = start_head(head.clone()).await;
     let id = register(&s, &boss, "head", &at, "").await;
-    let feeder = register(&s, &boss, "feeder", &at, "").await;
+    // two nodes cannot share an address: the feeder has its own
+    let feeder_at = start_head(Node::default()).await;
+    let feeder = register(&s, &boss, "feeder", &feeder_at, "").await;
     let person = studio(&s, &boss).await;
     unlock(&s, &person).await;
     refused_all(&s, &person, &feeder, 422, "bad_pnp_node").await;

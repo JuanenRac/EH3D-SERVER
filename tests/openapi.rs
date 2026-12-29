@@ -20,6 +20,7 @@ const ROUTER_FILES: [&str; 21] = [
     "api_schedules.rs",
     "api_tasks.rs",
     "api_pnp_nodes.rs",
+    "api_pnp_head.rs",
     "node_versions.rs",
     "api_printers.rs",
     "api_artifacts.rs",
