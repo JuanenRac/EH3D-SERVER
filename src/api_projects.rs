@@ -29,6 +29,14 @@ pub fn routes() -> Router<Shared> {
         )
         .route("/api/v1/projects/:id/purge", post(purge_project))
         .route("/api/v1/projects/:id/revisions", post(add_revision))
+        .route(
+            "/api/v1/projects/:id/revisions/:number/withdraw",
+            post(withdraw_revision),
+        )
+        .route(
+            "/api/v1/projects/:id/revisions/:number/restore",
+            post(restore_revision),
+        )
         .route("/api/v1/projects/:id/shares", post(share_project))
         .route("/api/v1/projects/:id/shares/:who", delete(unshare_project))
         .route(
@@ -81,6 +89,16 @@ struct Page {
     limit: Option<usize>,
     #[serde(default)]
     offset: usize,
+    /// Show the withdrawn revisions too.
+    #[serde(default)]
+    withdrawn: bool,
+}
+
+/// What `GET /projects/:id` may be asked for.
+#[derive(Deserialize)]
+struct Shown {
+    #[serde(default)]
+    withdrawn: bool,
 }
 
 /// The most projects one page may ask for.
@@ -101,7 +119,7 @@ async fn list_projects(
         .filter(|p| p.access_of(&who).is_some())
         .skip(page.offset)
         .take(page.limit.map_or(usize::MAX, |n| n.clamp(1, MAX_PAGE)))
-        .map(|p| p.view(manager(p, &who)))
+        .map(|p| p.view(manager(p, &who), page.withdrawn))
         .collect();
     Ok(axum::Json(Value::Array(list)))
 }
@@ -110,12 +128,13 @@ async fn get_project(
     State(s): State<Shared>,
     Authed(who, _): Authed,
     Path(id): Path<String>,
+    Query(shown): Query<Shown>,
 ) -> ApiResult {
     crate::api::need(&who, Role::Viewer)?;
     crate::api::need_scope(&who, "projects:read")?;
     let book = s.projects.book.locked();
     let p = book.visible(&id, &who)?;
-    Ok(axum::Json(p.view(manager(p, &who))))
+    Ok(axum::Json(p.view(manager(p, &who), shown.withdrawn)))
 }
 
 #[derive(Deserialize)]
@@ -135,9 +154,9 @@ async fn create_project(
     crate::api::note(&s, "project_create", &who, &[("project", &p.id)]);
     s.publish_scoped(
         audience(&p),
-        json!({ "type": "project", "project": p.view(false) }),
+        json!({ "type": "project", "project": p.view(false, false) }),
     );
-    Ok((StatusCode::CREATED, axum::Json(p.view(true))))
+    Ok((StatusCode::CREATED, axum::Json(p.view(true, false))))
 }
 
 async fn delete_project(
@@ -189,7 +208,7 @@ async fn add_revision(
     crate::api::need(&who, Role::Operator)?;
     crate::api::need_scope(&who, "projects:write")?;
     // the artifact has to be one the caller sees (the store is looked at before the projects: the order of the locks)
-    let (owns, made_for_it) = s
+    let (owns, made_for_it, origin) = s
         .artifacts
         .store
         .locked()
@@ -199,6 +218,7 @@ async fn add_revision(
             (
                 artifact_manager(r, &who),
                 r.origin.project.as_deref() == Some(id.as_str()),
+                r.origin.project.clone().zip(r.origin.revision),
             )
         })
         .ok_or(ProjectError::UnknownArtifact)?;
@@ -220,6 +240,13 @@ async fn add_revision(
                 "only the owner of an artifact or an administrator may add it to a project: it was shared with you for reading",
             ));
         }
+        // a file made for a withdrawn revision is as withdrawn as the file of the revision
+        let origin = origin.as_ref().map(|(p, n)| (p.as_str(), *n));
+        if project.access_of(&asker) == Some(Access::Write)
+            && book.artifact_withdrawn(&artifact, origin)
+        {
+            return Err(ProjectError::RevisionWithdrawn.into());
+        }
         let revision = book.add_revision(&asker, &wanted, &artifact, b.parent)?;
         let people = book
             .get(&wanted)
@@ -239,6 +266,55 @@ async fn add_revision(
         json!({ "type": "revision", "project": id, "revision": revision.view() }),
     );
     Ok((StatusCode::CREATED, axum::Json(revision.view())))
+}
+
+async fn withdraw_revision(
+    State(s): State<Shared>,
+    Authed(who, _): Authed,
+    Path((id, number)): Path<(String, u64)>,
+) -> ApiResult {
+    set_withdrawn(s, who, id, number, true).await
+}
+
+async fn restore_revision(
+    State(s): State<Shared>,
+    Authed(who, _): Authed,
+    Path((id, number)): Path<(String, u64)>,
+) -> ApiResult {
+    set_withdrawn(s, who, id, number, false).await
+}
+
+/// Marks or unmarks a revision; only a change is audited and told.
+async fn set_withdrawn(
+    s: Shared,
+    who: Identity,
+    id: String,
+    number: u64,
+    withdraw: bool,
+) -> ApiResult {
+    crate::api::need(&who, Role::Operator)?;
+    crate::api::need_scope(&who, "projects:write")?;
+    let (asker, wanted) = (who.clone(), id.clone());
+    let (revision, project, changed) = with_book(&s, move |book| {
+        let (revision, changed) = book.set_withdrawn(&asker, &wanted, number, withdraw)?;
+        let project = book.get(&wanted).cloned().ok_or(ProjectError::Unknown)?;
+        Ok((revision, project, changed))
+    })
+    .await?;
+    if changed {
+        let event = if withdraw {
+            "revision_withdraw"
+        } else {
+            "revision_restore"
+        };
+        let n = number.to_string();
+        crate::api::note(&s, event, &who, &[("project", &id), ("revision", &n)]);
+        s.publish_scoped(
+            audience(&project),
+            json!({ "type": "project", "project": project.view(false, false) }),
+        );
+    }
+    Ok(axum::Json(revision.view()))
 }
 
 /// Who a share is for: a user by name, or a program's token by id.
@@ -309,9 +385,9 @@ async fn share_project(
     );
     s.publish_scoped(
         people,
-        json!({ "type": "project", "project": project.view(false) }),
+        json!({ "type": "project", "project": project.view(false, false) }),
     );
-    Ok(axum::Json(project.view(true)))
+    Ok(axum::Json(project.view(true, false)))
 }
 
 async fn unshare_project(
@@ -347,9 +423,9 @@ async fn unshare_project(
     );
     s.publish_scoped(
         audience(&project),
-        json!({ "type": "project", "project": project.view(false) }),
+        json!({ "type": "project", "project": project.view(false, false) }),
     );
-    Ok(axum::Json(project.view(true)))
+    Ok(axum::Json(project.view(true, false)))
 }
 
 // ---- the sharing of an artifact

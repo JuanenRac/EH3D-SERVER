@@ -181,6 +181,9 @@ fn read_input(
                     format!("the {what} is not an artifact you can see"),
                 )
             })?;
+        if s.artifact_withdrawn(&record) {
+            return Err(crate::projects::ProjectError::RevisionWithdrawn.into());
+        }
         if record.size > limit {
             return Err(too_big());
         }

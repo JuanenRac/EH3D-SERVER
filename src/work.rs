@@ -59,6 +59,8 @@ pub enum WError {
     NotInState,
     /// An update that restarts the server is waiting or running: a job prepared or started now would be stopped by the restart.
     UpdatePending,
+    /// The artifact a job names belongs to a withdrawn revision.
+    RevisionWithdrawn,
     Storage,
 }
 
@@ -81,6 +83,7 @@ impl WError {
             WError::MachineBusy => "machine_busy",
             WError::NotInState => "not_in_state",
             WError::UpdatePending => "update_pending",
+            WError::RevisionWithdrawn => "revision_withdrawn",
             WError::Storage => "storage",
         }
     }
@@ -1129,6 +1132,9 @@ impl AppState {
                         "the artifact is not there or you cannot see it".into(),
                     ))
                 })?;
+            if self.artifact_withdrawn(&record) {
+                return Err(Fail::Work(WError::RevisionWithdrawn));
+            }
             if record.size > MAX_ARTIFACT_TEXT {
                 return Err(Fail::Plugin(PluginError::Bad(format!(
                     "the artifact is bigger than {} MiB",

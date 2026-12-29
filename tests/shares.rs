@@ -1253,3 +1253,101 @@ async fn the_tasks_of_a_shared_project_keep_their_owner() {
     let (st, _) = call(&s, Method::GET, &path, Some(&a), None).await;
     assert_eq!(st, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn a_withdrawn_revision_is_hidden_kept_and_starts_nothing_until_restored() {
+    let s = server("withdrawn");
+    let a = admin(&s).await;
+    let (_, ana) = token(&s, &a, "ana", "operator").await;
+    let (_, bob) = token(&s, &a, "bob", "operator").await;
+    let (_, p) = call(
+        &s,
+        Method::POST,
+        "/api/v1/projects",
+        Some(&ana),
+        Some(json!({"name": "board"})),
+    )
+    .await;
+    let pid = p["id"].as_str().unwrap().to_string();
+    let one = put(&s, &ana, "v1", b"first").await;
+    let two = put(&s, &ana, "v2", b"second").await;
+    let id = |v: &Value| v["artifact_id"].as_str().unwrap().to_string();
+    let path = format!("/api/v1/projects/{pid}");
+    let revisions = format!("{path}/revisions");
+    for (artifact, parent) in [(&one, 0), (&two, 1)] {
+        let body = json!({"artifact_id": id(artifact), "parent": parent});
+        let (st, b) = call(&s, Method::POST, &revisions, Some(&ana), Some(body)).await;
+        assert_eq!(st, StatusCode::CREATED, "{b}");
+    }
+    let withdraw = format!("{revisions}/2/withdraw");
+    // somebody who does not see the project hears nothing about it
+    let (st, b) = call(&s, Method::POST, &withdraw, Some(&bob), None).await;
+    assert_eq!(
+        (st, code(&b)),
+        (StatusCode::NOT_FOUND, Some("unknown_project"))
+    );
+    let missing = format!("{revisions}/9/withdraw");
+    let (st, b) = call(&s, Method::POST, &missing, Some(&ana), None).await;
+    assert_eq!(
+        (st, code(&b)),
+        (StatusCode::NOT_FOUND, Some("unknown_revision"))
+    );
+    let (st, r) = call(&s, Method::POST, &withdraw, Some(&ana), None).await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    // who did it is told by name
+    assert_eq!(r["withdrawn"]["by"], r["by"]);
+    assert!(r["withdrawn"]["at"].as_u64().unwrap() > 0);
+    let (_, got) = call(&s, Method::GET, &path, Some(&ana), None).await;
+    assert_eq!(
+        (got["head"].clone(), got["withdrawn_count"].clone()),
+        (json!(1), json!(1))
+    );
+    assert_eq!(got["revisions"].as_array().unwrap().len(), 1);
+    let all = format!("{path}?withdrawn=true");
+    let (_, got) = call(&s, Method::GET, &all, Some(&ana), None).await;
+    assert_eq!(got["revisions"][1]["withdrawn"], r["withdrawn"]);
+    // nothing new from the file, which is still there
+    let task = json!({"kind": "server.selftest", "project": id(&two)});
+    let (st, b) = call(
+        &s,
+        Method::POST,
+        "/api/v1/tasks",
+        Some(&ana),
+        Some(task.clone()),
+    )
+    .await;
+    assert_eq!(
+        (st, code(&b)),
+        (StatusCode::CONFLICT, Some("revision_withdrawn"))
+    );
+    let again = json!({"artifact_id": id(&two), "parent": 1});
+    let (st, b) = call(&s, Method::POST, &revisions, Some(&ana), Some(again)).await;
+    assert_eq!(
+        (st, code(&b)),
+        (StatusCode::CONFLICT, Some("revision_withdrawn"))
+    );
+    let derived = json!({"name": "out", "format": "text/plain",
+        "data_base64": base64::engine::general_purpose::STANDARD.encode(b"made from it"),
+        "inputs": [{"artifact_id": id(&two), "blob_sha256": sha(b"second")}]});
+    let (st, b) = call(
+        &s,
+        Method::POST,
+        "/api/v1/artifacts",
+        Some(&ana),
+        Some(derived),
+    )
+    .await;
+    assert_eq!(
+        (st, code(&b)),
+        (StatusCode::CONFLICT, Some("revision_withdrawn"))
+    );
+    let file = format!("/api/v1/artifacts/{}", id(&two));
+    let (st, bytes) = raw(&s, Method::GET, &file, Some(&ana), None).await;
+    assert_eq!((st, bytes), (StatusCode::OK, b"second".to_vec()));
+    let restore = format!("{revisions}/2/restore");
+    let (st, r) = call(&s, Method::POST, &restore, Some(&ana), None).await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    assert!(r.get("withdrawn").is_none());
+    let (st, b) = call(&s, Method::POST, "/api/v1/tasks", Some(&ana), Some(task)).await;
+    assert!(st.is_success(), "{st} {b}");
+}

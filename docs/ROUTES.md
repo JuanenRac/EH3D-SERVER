@@ -147,6 +147,8 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/projects/:id` | DELETE | operator + `projects:write` | Hide a project |
 | `/api/v1/projects/:id/purge` | POST | admin + `projects:write` | Remove a hidden project for good |
 | `/api/v1/projects/:id/revisions` | POST | operator + `projects:write` | Add a revision |
+| `/api/v1/projects/:id/revisions/:number/restore` | POST | operator + `projects:write` | Restore a withdrawn revision |
+| `/api/v1/projects/:id/revisions/:number/withdraw` | POST | operator + `projects:write` | Withdraw a revision |
 | `/api/v1/projects/:id/shares` | POST | operator + `projects:write` | Share a project with one person or token |
 | `/api/v1/projects/:id/shares/:who` | DELETE | operator + `projects:write` | Take a sharing back |
 | `/api/v1/push/devices` | POST | operator | Register the phone of the person for notices |

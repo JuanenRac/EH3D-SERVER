@@ -283,3 +283,9 @@ These change what an existing client gets; until it follows them, the action fai
 * **Project store** (every client that reads files or exports a project): for a login that is not an administrator, an `.eh3d` with source code answers `403 sources_admin_only`, also to the person who wrote it. Show the words of the code; do not offer a retry. The same holds for reading the files of the branch `code` of the fabrication routes.
 * **Factory package** (Studio): `encrypt` in `export/prepare` needs HTTPS or the computer of the server (`403 https_required_for_passwords`); over plain HTTP offer the package without encryption or tell the person to use the `https://` address.
 
+
+## Withdrawn revisions of a project
+
+* `GET /projects` and `GET /projects/:id` leave the withdrawn revisions out and add `withdrawn_count`; `?withdrawn=true` gives them with `withdrawn: {by, at}`. `head` is the last revision in force: a client that already sends `head` as `parent` needs no change.
+* A client that lists revisions should offer withdraw and restore to the owner and the administrators, hidden by default.
+* Two new codes need their sentence in the eight languages: `revision_withdrawn` (a new revision, task, machine job, slice or artifact made from a withdrawn file) and `unknown_revision`; copy `docs/error-codes.json` and regenerate the client of `docs/openapi.json`.

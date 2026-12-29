@@ -165,6 +165,8 @@ pub enum ArtifactError {
     HashMismatch,
     BadUpload(String),
     InUse,
+    /// An input belongs to a withdrawn revision.
+    Withdrawn,
     Quota,
     Damaged,
     Storage,
@@ -183,6 +185,7 @@ impl ArtifactError {
             ArtifactError::HashMismatch => "hash_mismatch",
             ArtifactError::BadUpload(_) => "bad_upload",
             ArtifactError::InUse => "artifact_in_use",
+            ArtifactError::Withdrawn => "revision_withdrawn",
             ArtifactError::Quota => "quota",
             ArtifactError::Damaged => "blob_damaged",
             ArtifactError::Storage => "storage",
@@ -198,7 +201,8 @@ impl ArtifactError {
             ArtifactError::Unknown | ArtifactError::UnknownUpload => 404,
             ArtifactError::UploadConflict
             | ArtifactError::UploadIncomplete
-            | ArtifactError::InUse => 409,
+            | ArtifactError::InUse
+            | ArtifactError::Withdrawn => 409,
             ArtifactError::Quota => 429,
             ArtifactError::StoreFull => 507,
             ArtifactError::Damaged | ArtifactError::Storage => 500,
@@ -759,6 +763,15 @@ impl AppState {
         )
     }
 
+    /// Whether nothing new may be made from the artifact because its revision was withdrawn. The same order of locks as above.
+    pub fn artifact_withdrawn(&self, record: &ArtifactRecord) -> bool {
+        let origin = record.origin.project.as_deref().zip(record.origin.revision);
+        self.projects
+            .book
+            .locked()
+            .artifact_withdrawn(&record.artifact_id, origin)
+    }
+
     /// An artifact made for a project is seen by everybody who sees the project: only somebody who may write to it may say so. For anybody else the project is left
     /// out of the description.
     fn keep_own_origin(&self, who: &Identity, meta: &mut NewArtifact) {
@@ -791,8 +804,11 @@ impl AppState {
                 let seen = store
                     .get(&i.artifact_id)
                     .filter(|r| self.artifact_visible(r, who))
-                    .is_some_and(|r| r.blob_sha256 == i.blob_sha256);
-                if !seen {
+                    .filter(|r| r.blob_sha256 == i.blob_sha256);
+                if seen.is_some_and(|r| self.artifact_withdrawn(r)) {
+                    return Err(ArtifactError::Withdrawn);
+                }
+                if seen.is_none() {
                     return Err(ArtifactError::Bad(
                         "an input is not an artifact you can see with that hash".into(),
                     ));
