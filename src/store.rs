@@ -77,23 +77,28 @@ fn close_to_others(path: &Path) -> Result<(), String> {
     let tool = PathBuf::from(root).join("System32").join("icacls.exe");
     // an absolute path cannot be taken for an option of the tool
     let full = std::path::absolute(path).map_err(|e| e.to_string())?;
-    let done = std::process::Command::new(tool)
-        .arg(full)
-        .args([
+    // the reset first: a new folder may already carry entries of its own, which taking the inheritance away would leave
+    for args in [
+        &["/reset"][..],
+        &[
             "/inheritance:r",
             "/grant:r",
             "*S-1-3-4:(OI)(CI)F",
             "*S-1-5-18:(OI)(CI)F",
             "*S-1-5-32-544:(OI)(CI)F",
-        ])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .map_err(|e| e.to_string())?;
-    if done.status.success() {
-        Ok(())
-    } else {
-        Err(format!("icacls ended with {}", done.status))
+        ],
+    ] {
+        let done = std::process::Command::new(&tool)
+            .arg(&full)
+            .args(args)
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !done.status.success() {
+            return Err(format!("icacls ended with {}", done.status));
+        }
     }
+    Ok(())
 }
 
 pub fn write_json<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
