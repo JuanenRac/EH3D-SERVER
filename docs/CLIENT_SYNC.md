@@ -48,6 +48,14 @@ One new switch, `node_update_enabled` (group `machines`, `write.via = "policy"`,
 * **The warning**: a node with `certificate_changed` (not null), or a `409 node_certificate_changed`, is shown as a warning with the confirmed fingerprint, the one shown, that nothing was sent, and that the way out, if the change is theirs, is to revoke and register the node again. No button that accepts the new certificate, and no automatic retry.
 * The list and `info` add `scheme`, `certificate_sha256`, `certificate_confirmed` and `certificate_changed` to each node. Two new codes need their sentence in the eight languages: `node_certificate_unconfirmed` and `node_certificate_changed`; copy `docs/error-codes.json` and regenerate the client of `docs/openapi.json` (new route `/node-updates/{id}/certificate`).
 
+### Registering asks for the password, and the warning reaches the phone
+
+**Change of behaviour.** `POST /node-updates` without `account_password` is now refused with `403 account_password_required`.
+
+* **Registering** (Studio): send `account_password` and, with the second step on, `code` in the body of the registration. Ask each time, keep neither.
+* **The notice**: a notification `node.certificate_changed` for the administrators, with `data` = `{"node", "name", "machine"}`; every client that lists notifications (Studio, Android, iOS) shows its own sentence in the eight languages.
+* **The phones**: the push message `data.eh3d` = `node_certificate` (Android and iOS word it; an older app ignores it). The websocket also carries `{"type": "node_certificate_changed"}`.
+
 ## Moving by hand is off by default
 
 A change of behaviour: `jog`, `laser/test-fire` and `hold` answer `409 hand_motion_off` until an administrator switches `hand_motion_enabled` on. `GET /api/v1/auth/motion-unlock` adds `enabled`. Studio shows that it is off and asks for a confirmation each time the panel is unlocked. The phone applications still have to do the same: read `enabled`, say that moving by hand is off on this server (or show the text of `hand_motion_off` in the eight languages) and ask for the confirmation each time the control is armed.
@@ -252,7 +260,7 @@ Nine keys are new in the contract, in the group `network`: the switch `mqtt_publ
 
 One key is new in the contract, in the group `projects`: the switch `fabrication_enabled` (off by default, looser when on, changed with `PUT /auth/policy`). New routes under `/api/v1/apps/{app}/projects/{id}/fabrication` (`docs/FABRICATION.md`) and ten new error codes: `bad_fabrication_file`, `bad_fabrication_signature`, `fabrication_file_exists`, `fabrication_lot_conflict`, `fabrication_off`, `fabrication_other_project`, `fabrication_refused`, `production_by_import`, `unknown_fabrication_branch` and `unknown_fabrication_export`. Pending in the clients:
 
-* **Studio** has no screen yet. It signs on the computer of the owner: the `to_sign` of `export/prepare` is signed there and only the signature and the public key are sent. It sends the key of the factory with the results, offers `accept_unsigned=true` only to an administrator, off by default and after a warning, never offers to force a return of another project, asks a person before `replace=true`, and shows `notes` with `note_warning`.
+* **Studio** signs on the computer of the owner: the `to_sign` of `export/prepare` is signed there and only the signature and the public key are sent. It sends the key of the factory with the results and never sends `accept_unsigned`: results without a signature that verifies are not imported from Studio. It never offers to force a return of another project, sends `replace=true` only when the person ticks it, and shows `note_warning`.
 * **Android and iOS** take the new codes into their copy of `error-codes.json`, their sentences and the lists of their error tests, and the new key into their copy of the settings contract.
 
 ## Account actions ask again: the clients have to follow

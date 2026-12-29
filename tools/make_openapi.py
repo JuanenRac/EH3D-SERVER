@@ -566,8 +566,8 @@ SCHEMAS.update({
                           ["enabled", "nodes", "kinds", "boards", "max_image_bytes", "evidence"]),
     "NewUpdateNode": obj({"id": s("Lowercase letters, digits and hyphens (up to 32); empty: the server gives `<kind>-<n>`."), "name": s(), "kind": {"type": "string", "enum": ["bungard", "aux"]},
                           "board": {"type": "string", "enum": ["s3-eth", "s3-wifi", "p4-eth"]}, "address": s("`host:port` of the panel of the node."), "machine": s("The machine of the node."),
-                          "scheme": {"type": "string", "enum": ["http", "https"], "default": "http"}},
-                         ["name", "kind", "board", "address", "machine"]),
+                          "scheme": {"type": "string", "enum": ["http", "https"], "default": "http"}, **PROOF},
+                         ["name", "kind", "board", "address", "machine", "account_password"]),
     "UpdateNodeCreated": obj({"node": ref("UpdateNode"), "key": s("The key of the node, 64 hex digits. It is in this answer and in no other: paste it at the panel of the node."),
                               "certificate_shown": nullable(s("Over HTTPS, the fingerprint the node showed; null for HTTP or a node that did not answer."))}, ["node", "key", "certificate_shown"]),
     "NodeCertificate": obj({"node": s(), "shown_sha256": s("The fingerprint the node shows now."), "certificate_sha256": nullable(s()), "certificate_confirmed": B, "matches": nullable(B)},
@@ -588,8 +588,8 @@ NU_FIT = NU_NODE + ["firmware_wrong_node", "firmware_not_newer", "machine_busy",
 op("GET", "/node-updates", "node-update", "admin", "List the nodes that may be updated", scope="machines:manage", ok=(200, "UpdateNodeList", "application/json"),
    desc="Never shows a key. `enabled` is the switch node_update_enabled.")
 op("POST", "/node-updates", "node-update", "admin", "Register a node and make its key", scope="machines:manage", body="NewUpdateNode", ok=(201, "UpdateNodeCreated", "application/json"),
-   errors=NU_OFF + ["bad_update_node", "update_node_exists", "forbidden"], desc="Only a person who logged in. The key is shown in this answer only.",
-   example={"name": "Drill node", "kind": "bungard", "board": "s3-eth", "address": "192.168.0.70:80", "machine": "bungard-1"})
+   errors=NU_OFF + ["bad_update_node", "update_node_exists", *PROOF_ERRORS], desc="Only a person who logged in, with `account_password` (and `code` with the second step on). The key is shown in this answer only.",
+   example={"name": "Drill node", "kind": "bungard", "board": "s3-eth", "address": "192.168.0.70:80", "machine": "bungard-1", "account_password": "the password of the login"})
 op("DELETE", "/node-updates/{id}", "node-update", "admin", "Revoke the key of a node and forget it", scope="machines:manage", errors=["unknown_update_node"])
 op("GET", "/node-updates/{id}/info", "node-update", "admin", "Ask a node what it runs", scope="machines:manage", ok=(200, "UpdateNodeInfo", "application/json"), errors=NU_NODE)
 op("GET", "/node-updates/{id}/certificate", "node-update", "admin", "The certificate a node shows over HTTPS", scope="machines:manage", ok=(200, "NodeCertificate", "application/json"), errors=NU_CERT,

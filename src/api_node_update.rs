@@ -4,9 +4,9 @@
 // GPL-3.0-or-later - see LICENSE
 // =============================================================================
 //! The interface of the update of the firmware of the nodes, under `/api/v1/node-updates`: an administrator registers a node (its key is in that answer and in no other),
-//! sends it a signed image, sees what it would change and confirms it, and revokes the key. A token of a program neither registers nor updates. Sending an image, and
-//! confirming the certificate of a node reached over HTTPS, ask again for the password of the login (and the code of the second step). Every step is in the audit,
-//! never with a key.
+//! sends it a signed image, sees what it would change and confirms it, and revokes the key. A token of a program neither registers nor updates. Registering a node,
+//! sending an image, and confirming the certificate of a node reached over HTTPS, ask again for the password of the login (and the code of the second step). A node
+//! that shows another certificate than the confirmed one is told to the administrators, once for each change. Every step is in the audit, never with a key.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -23,6 +23,7 @@ use sha2::{Digest, Sha256};
 
 use crate::api::{ApiError, ApiJson, ApiResult, Authed, Shared};
 use crate::auth::{Identity, Role};
+use crate::feed::{FeedEvent, Visibility};
 use crate::node_update::{self as nu, Info, Staged, Target, UpdateError};
 use crate::sync::Locked;
 
@@ -113,6 +114,11 @@ struct NewTarget {
     /// `http` (when it is not sent) or `https`.
     #[serde(default)]
     scheme: Option<String>,
+    /// The password of the login, typed again, and the code of the second step when it is on.
+    #[serde(default)]
+    account_password: Option<String>,
+    #[serde(default)]
+    code: Option<String>,
 }
 
 fn machine_exists(s: &Shared, machine: &str) -> bool {
@@ -122,6 +128,8 @@ fn machine_exists(s: &Shared, machine: &str) -> bool {
 
 async fn add(
     State(s): State<Shared>,
+    peer: Option<ConnectInfo<SocketAddr>>,
+    headers: HeaderMap,
     Authed(who, _): Authed,
     ApiJson(b): ApiJson<NewTarget>,
 ) -> Result<(StatusCode, axum::Json<Value>), ApiError> {
@@ -132,6 +140,9 @@ async fn add(
             UpdateError::Bad("the machine of a node is a machine of this server".into()).into(),
         );
     }
+    // a new node gets a key that lets it be written: the person proves again who they are
+    let ip = crate::api::client_ip(&s, peer, &headers);
+    crate::api_totp::confirm_identity(&s, &who, ip, b.account_password, b.code).await?;
     let t = s.node_updates.add(Target {
         id: b.id,
         name: b.name,
@@ -180,7 +191,7 @@ fn target(s: &Shared, id: &str) -> Result<Target, UpdateError> {
     s.node_updates.get(id).ok_or(UpdateError::Unknown)
 }
 
-/// Writes the warning of another certificate in the list of nodes and in the audit, once for each certificate.
+/// Writes the warning of another certificate in the list of nodes and in the audit, and tells the administrators, once for each change.
 fn certificate_changed(s: &Shared, who: &Identity, t: &Target, shown: &str) {
     if s.node_updates.certificate_shown(&t.id, Some(shown)) {
         crate::api::note(
@@ -189,7 +200,27 @@ fn certificate_changed(s: &Shared, who: &Identity, t: &Target, shown: &str) {
             who,
             &[("node", &t.id), ("sha256", shown)],
         );
+        notify_certificate_changed(s, t);
     }
+}
+
+/// The notice for the administrators (the list of notifications, the stream and the phones): which node, never a key, an address or a fingerprint.
+fn notify_certificate_changed(s: &Shared, t: &Target) {
+    let kind = "node.certificate_changed";
+    let title = "The certificate of a node changed";
+    let data = json!({"node": t.id, "name": t.name, "machine": t.machine});
+    let owner = Some(crate::work::ADMINS_ONLY.to_string());
+    let id = s.work.notes.locked().add(kind, title, owner, data.clone());
+    s.feed.publish(
+        FeedEvent::new(
+            "notification",
+            Visibility::Owner(crate::work::ADMINS_ONLY.to_string()),
+            json!({ "id": id, "kind": kind, "title": title, "data": data }),
+        )
+        .machine(&t.machine),
+    );
+    // for the phones (src/push.rs); the websocket carries it to everybody, so it names no node
+    s.publish(json!({ "type": "node_certificate_changed" }));
 }
 
 /// Asks a node what it runs; over HTTPS, keeps or lifts the warning about its certificate.
