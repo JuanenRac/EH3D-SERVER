@@ -330,6 +330,31 @@
     "status": 409
   },
   {
+    "code": "bambu_file_not_found",
+    "description": "The printer has no file of that name on its storage.",
+    "status": 404
+  },
+  {
+    "code": "bambu_file_too_large",
+    "description": "The file of the printer is larger than the limit (bambu_files_max_mb of the server); it is refused, never cut.",
+    "status": 413
+  },
+  {
+    "code": "bambu_files_busy",
+    "description": "Another file or list of a printer is being brought now (one at a time); try again when it ends.",
+    "status": 409
+  },
+  {
+    "code": "bambu_files_failed",
+    "description": "The files of the printer could not be read. The detail is one fixed word: bad_code, timeout, link_lost, refused or bad_reply.",
+    "status": 502
+  },
+  {
+    "code": "bambu_files_off",
+    "description": "The files of this printer are not read: the switch bambu_allow_files_read or bambu_read_enabled is off, or the machine is not enabled or its source is not network.",
+    "status": 409
+  },
+  {
     "code": "bambu_heat_too_long",
     "description": "The time asked for a heater is longer than the limit (bambu_write_heat_max_s of the server or heat_max_s of the machine).",
     "status": 422

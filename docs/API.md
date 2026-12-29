@@ -544,6 +544,11 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `bad_upload` | 422 | The declaration of an upload or one of its parts does not fit (hash, empty part, a part past the declared size). |
 | `bambu_certificate_changed` | 502 | The printer shows another certificate than the one the server remembered the first time (the switch bambu_remember_certificate), so nothing was sent to it. When the printer was changed or reset on purpose, an administrator makes the server forget the old one. |
 | `bambu_confirm_required` | 409 | An order to a Bambu Lab printer needs "confirm": true in its body. |
+| `bambu_file_not_found` | 404 | The printer has no file of that name on its storage. |
+| `bambu_file_too_large` | 413 | The file of the printer is larger than the limit (bambu_files_max_mb of the server); it is refused, never cut. |
+| `bambu_files_busy` | 409 | Another file or list of a printer is being brought now (one at a time); try again when it ends. |
+| `bambu_files_failed` | 502 | The files of the printer could not be read. The detail is one fixed word: bad_code, timeout, link_lost, refused or bad_reply. |
+| `bambu_files_off` | 409 | The files of this printer are not read: the switch bambu_allow_files_read or bambu_read_enabled is off, or the machine is not enabled or its source is not network. |
 | `bambu_heat_too_long` | 422 | The time asked for a heater is longer than the limit (bambu_write_heat_max_s of the server or heat_max_s of the machine). |
 | `bambu_lan_off` | 409 | The LAN link to a real Bambu Lab printer is off on this server (the switch bambu_lan_enabled of server.cfg), so only the simulated printer (host sim) is reached. |
 | `bambu_network_pending` | 501 | The source of a machine of the plugin bambu is the real link to a printer, which only reads: orders to a real printer are not built and nothing is sent. |

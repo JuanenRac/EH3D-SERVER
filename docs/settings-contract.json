@@ -5496,6 +5496,216 @@
       }
     },
     {
+      "key": "bambu_allow_files_read",
+      "group": "printer_status",
+      "type": "boolean",
+      "default": false,
+      "apply": "now",
+      "write": {
+        "via": "policy",
+        "method": "PUT",
+        "path": "/api/v1/auth/policy",
+        "body": {
+          "key": "bambu_allow_files_read",
+          "value": "<value>",
+          "confirm_weak": "<true when the new value is looser than recommended>"
+        }
+      },
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": true,
+      "secret": false,
+      "risk": "exposure",
+      "label": {
+        "en": "Read the files of a Bambu printer",
+        "es": "Leer los ficheros de una impresora Bambu",
+        "de": "Dateien eines Bambu-Druckers lesen",
+        "fr": "Lire les fichiers d'une imprimante Bambu",
+        "it": "Leggere i file di una stampante Bambu",
+        "ja": "Bambu プリンターのファイルの読み取り",
+        "zh": "读取 Bambu 打印机的文件",
+        "pt": "Ler os ficheiros de uma impressora Bambu"
+      },
+      "help": {
+        "en": "An operator may list the .3mf files on the storage of a printer and download them. Read only: nothing is uploaded, deleted, renamed or printed. Only to a known certificate.",
+        "es": "Un operador puede listar los ficheros .3mf del almacenamiento de una impresora y descargarlos. Solo lectura: no se sube, borra, renombra ni imprime nada. Solo hacia un certificado conocido.",
+        "de": "Ein Bediener darf die .3mf-Dateien auf dem Speicher eines Druckers auflisten und herunterladen. Nur lesen: Nichts wird hochgeladen, gelöscht, umbenannt oder gedruckt. Nur zu einem bekannten Zertifikat.",
+        "fr": "Un opérateur peut lister les fichiers .3mf du stockage d'une imprimante et les télécharger. Lecture seule : rien n'est envoyé, supprimé, renommé ni imprimé. Uniquement vers un certificat connu.",
+        "it": "Un operatore può elencare i file .3mf nella memoria di una stampante e scaricarli. Sola lettura: nulla viene caricato, cancellato, rinominato o stampato. Solo verso un certificato noto.",
+        "ja": "オペレーターはプリンターのストレージにある .3mf ファイルを一覧表示してダウンロードできます。読み取り専用: アップロード、削除、名前の変更、印刷は行いません。既知の証明書にのみ接続します。",
+        "zh": "操作员可以列出打印机存储中的 .3mf 文件并下载。只读：不上传、不删除、不改名、不打印。仅连接到已知证书。",
+        "pt": "Um operador pode listar os ficheiros .3mf do armazenamento de uma impressora e descarregá-los. Só leitura: nada é enviado, apagado, mudado de nome ou impresso. Apenas para um certificado conhecido."
+      },
+      "warning": {
+        "en": "Takes effect at once. Turning it on makes the server, or a feature of it, reachable from outside or lets it run a program.",
+        "es": "Se aplica al instante. Activarlo hace accesible el servidor, o una función suya, desde fuera o le permite ejecutar un programa.",
+        "de": "Wirkt sofort. Aktiviert, ist der Server oder eine Funktion von außen erreichbar oder führt ein Programm aus.",
+        "fr": "Prend effet immédiatement. Activé, il rend le serveur, ou une fonction, joignable de l'extérieur ou lui fait exécuter un programme.",
+        "it": "Ha effetto subito. Attivandolo il server, o una sua funzione, diventa raggiungibile dall'esterno o può eseguire un programma.",
+        "ja": "すぐに反映されます。有効にすると、サーバーまたはその機能が外部から到達可能になるか、プログラムを実行します。",
+        "zh": "立即生效。开启后，服务器或其某项功能可从外部访问，或会运行外部程序。",
+        "pt": "Aplica-se de imediato. Ativado, torna o servidor, ou uma função dele, acessível a partir do exterior ou deixa-o executar um programa."
+      }
+    },
+    {
+      "key": "bambu_files_max_mb",
+      "group": "printer_status",
+      "type": "integer",
+      "min": 1,
+      "max": 512,
+      "default": 100,
+      "unit": "megabytes",
+      "apply": "restart",
+      "write": {
+        "via": "api",
+        "method": "PUT",
+        "path": "/api/v1/settings/values",
+        "body": {
+          "key": "bambu_files_max_mb",
+          "value": "<value>"
+        },
+        "file": "server.cfg",
+        "mode": "tighten_only",
+        "stricter": "lower"
+      },
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "capacity",
+      "label": {
+        "en": "Largest Bambu file (MB)",
+        "es": "Fichero Bambu más grande (MB)",
+        "de": "Größte Bambu-Datei (MB)",
+        "fr": "Plus grand fichier Bambu (Mo)",
+        "it": "File Bambu più grande (MB)",
+        "ja": "Bambu の最大ファイル (MB)",
+        "zh": "Bambu 文件大小上限 (MB)",
+        "pt": "Maior ficheiro da Bambu (MB)"
+      },
+      "help": {
+        "en": "The most a file brought from a printer may weigh (1 to 512); a larger one is refused, never cut.",
+        "es": "Lo máximo que puede pesar un fichero traído de una impresora (1 a 512); uno mayor se rechaza, nunca se recorta.",
+        "de": "Höchstgröße einer vom Drucker geholten Datei (1 bis 512); eine größere wird abgelehnt, nie gekürzt.",
+        "fr": "Taille maximale d'un fichier rapatrié d'une imprimante (1 à 512) ; un fichier plus grand est refusé, jamais tronqué.",
+        "it": "Peso massimo di un file preso da una stampante (da 1 a 512); uno più grande viene rifiutato, mai troncato.",
+        "ja": "プリンターから取得するファイルの最大サイズ (1〜512)。超える場合は拒否し、切り詰めません。",
+        "zh": "从打印机取回的文件最大大小（1 至 512）；超过则拒绝，绝不截断。",
+        "pt": "O máximo que um ficheiro trazido de uma impressora pode pesar (1 a 512); um maior é recusado, nunca cortado."
+      },
+      "warning": {
+        "en": "Changed from a client only to a stricter (lower) value, or in server.cfg to any value; it takes effect after the server restarts. A value too low refuses honest work; one too high spends memory or disk.",
+        "es": "Se cambia desde un cliente solo a un valor más estricto (más bajo), o en server.cfg a cualquiera; se aplica tras reiniciar el servidor. Un valor demasiado bajo rechaza trabajo legítimo; uno demasiado alto consume memoria o disco.",
+        "de": "Wird aus einem Programm nur auf einen strengeren (niedrigeren) Wert geändert, in server.cfg auf jeden; wirkt nach einem Neustart des Servers. Ein zu niedriger Wert weist rechtmäßige Arbeit ab, ein zu hoher verbraucht Speicher oder Platte.",
+        "fr": "Modifié depuis un client seulement vers une valeur plus stricte (plus basse), ou dans server.cfg vers n'importe laquelle ; effectif après le redémarrage du serveur. Une valeur trop basse refuse du travail légitime ; trop haute, elle consomme mémoire ou disque.",
+        "it": "Si cambia da un client solo verso un valore più restrittivo (più basso), o in server.cfg verso uno qualsiasi; ha effetto dopo il riavvio del server. Un valore troppo basso rifiuta lavoro legittimo; troppo alto consuma memoria o disco.",
+        "ja": "クライアントからはより厳しい（低い）値にのみ変更でき、server.cfg では任意の値に変更できます。サーバーの再起動後に反映されます。低すぎると正当な作業が拒否され、高すぎるとメモリやディスクを消費します。",
+        "zh": "客户端只能改为更严格（更低）的值，在 server.cfg 中可改为任意值；服务器重启后生效。过低会拒绝正常工作，过高会占用内存或磁盘。",
+        "pt": "Altera-se num cliente apenas para um valor mais restritivo (mais baixo), ou em server.cfg para qualquer um; aplica-se após reiniciar o servidor. Um valor demasiado baixo recusa trabalho legítimo; demasiado alto gasta memória ou disco."
+      }
+    },
+    {
+      "key": "bambu_files_port",
+      "group": "printers",
+      "type": "integer",
+      "min": 1,
+      "max": 65535,
+      "default": 990,
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "none",
+      "label": {
+        "en": "Port of the printer files",
+        "es": "Puerto de los ficheros de la impresora",
+        "de": "Port der Druckerdateien",
+        "fr": "Port des fichiers de l'imprimante",
+        "it": "Porta dei file della stampante",
+        "ja": "プリンターのファイル用ポート",
+        "zh": "打印机文件端口",
+        "pt": "Porta dos ficheiros da impressora"
+      },
+      "help": {
+        "en": "TCP port of the file service of a Bambu printer (990).",
+        "es": "Puerto TCP del servicio de ficheros de una impresora Bambu (990).",
+        "de": "TCP-Port des Dateidienstes eines Bambu-Druckers (990).",
+        "fr": "Port TCP du service de fichiers d'une imprimante Bambu (990).",
+        "it": "Porta TCP del servizio file di una stampante Bambu (990).",
+        "ja": "Bambu プリンターのファイルサービスの TCP ポート (990)。",
+        "zh": "Bambu 打印机文件服务的 TCP 端口（990）。",
+        "pt": "Porta TCP do serviço de ficheiros de uma impressora Bambu (990)."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor."
+      }
+    },
+    {
+      "key": "bambu_files_timeout_s",
+      "group": "printers",
+      "type": "integer",
+      "min": 5,
+      "max": 600,
+      "default": 120,
+      "unit": "seconds",
+      "apply": "restart",
+      "write": {
+        "via": "file",
+        "method": null,
+        "path": null,
+        "file": "server.cfg"
+      },
+      "role": null,
+      "scope": null,
+      "confirm_when_looser": false,
+      "secret": false,
+      "risk": "none",
+      "label": {
+        "en": "File transfer time limit",
+        "es": "Tiempo límite de transferencia de ficheros",
+        "de": "Zeitlimit der Dateiübertragung",
+        "fr": "Délai du transfert de fichiers",
+        "it": "Tempo limite del trasferimento di file",
+        "ja": "ファイル転送のタイムアウト",
+        "zh": "文件传输超时",
+        "pt": "Tempo limite da transferência de ficheiros"
+      },
+      "help": {
+        "en": "Seconds a whole list or file may take (5 to 600).",
+        "es": "Segundos que puede tardar una lista o un fichero entero (5 a 600).",
+        "de": "Sekunden für eine ganze Liste oder Datei (5 bis 600).",
+        "fr": "Secondes accordées à une liste ou à un fichier entier (5 à 600).",
+        "it": "Secondi consentiti a un elenco o a un file intero (da 5 a 600).",
+        "ja": "一覧またはファイル全体にかけられる秒数 (5〜600)。",
+        "zh": "整个列表或文件传输允许的秒数（5 至 600）。",
+        "pt": "Segundos que uma lista ou um ficheiro inteiro podem demorar (5 a 600)."
+      },
+      "warning": {
+        "en": "Set in server.cfg; it takes effect after the server restarts.",
+        "es": "Se fija en server.cfg; se aplica tras reiniciar el servidor.",
+        "de": "Wird in server.cfg gesetzt und wirkt nach einem Neustart des Servers.",
+        "fr": "Défini dans server.cfg ; effectif après le redémarrage du serveur.",
+        "it": "Si imposta in server.cfg; ha effetto dopo il riavvio del server.",
+        "ja": "server.cfg で設定し、サーバーの再起動後に反映されます。",
+        "zh": "在 server.cfg 中设置；服务器重启后生效。",
+        "pt": "Define-se em server.cfg; aplica-se após reiniciar o servidor."
+      }
+    },
+    {
       "key": "bambu_read_enabled",
       "group": "printer_status",
       "type": "boolean",

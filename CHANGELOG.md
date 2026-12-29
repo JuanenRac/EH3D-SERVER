@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **The `.3mf` files on the storage of a Bambu Lab printer can be listed and downloaded, read only** (off by default, `bambu_allow_files_read`; tried only against a printer made by the tests, never on a real one): `GET /work/machines/{id}/bambu/files` and `.../files/{name}` for an operator. The server cannot upload, delete, rename or print. The certificate of the printer has to be known (pinned or remembered), names from the printer are not trusted, and the list, each file and the whole transfer have limits (`bambu_files_port`, `bambu_files_max_mb`, `bambu_files_timeout_s`). Five new error codes; the clients have no screen for it yet (`docs/CLIENT_SYNC.md`).
+
 ## [0.4.7] - HTTPS to the nodes and fresh proof before sensitive actions
 
 ### Changed

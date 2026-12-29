@@ -286,6 +286,7 @@ PATH_PARAMS = {
     "sha": "The SHA-256 of the bytes, 64 lower-case hexadecimal digits.",
     "component": "What is uploaded or updated: `server`, `studio` or (only to upload it) `android`.",
     "file": "The name of one file of a release.",
+    "printer_file": "The name of a `.3mf` file on the storage of a printer, as the list gives it.",
     "who": "The name of a user, or `token:<id>`.",
     "catalog": "The name of a catalog (`materials`, `tools`, `machine-profiles`, `footprints`, `symbols` or `components`).",
     "item": "The name of an item of the catalog (the value of its `id`, or of its `name` for footprints and symbols).",
@@ -1268,6 +1269,15 @@ op("POST", "/work/machines/{id}/bambu/forget-certificate", "work", "admin", "For
    errors=MACHINE_ERR + ["not_supported", "bad_plugin_request", "bambu_confirm_required", "plugin_failed"], **MOP, body="MachineOperation",
    desc="Only for a machine of the `bambu` plugin. With the switch `bambu_remember_certificate`, the certificate a real printer shows the first time is kept and another one is refused (`502 bambu_certificate_changed` on the state route). When the printer was changed or reset on purpose, this forgets the kept one; the next one it shows is remembered. The body must say `\"confirm\": true`. `forgotten` is false when there was none.",
    example={"confirm": True})
+BAMBU_FILES_ERR = MACHINE_ERR + ["not_supported", "bambu_files_off", "bambu_files_busy", "bambu_files_failed", "bambu_lan_off", "bambu_source", "bambu_certificate_changed", "bad_plugin_request"]
+BAMBU_FILES_DESC = (" Read only: the server cannot upload, delete or rename a file, or start a print. Off until the switch `bambu_allow_files_read` is on; it also needs `bambu_read_enabled`, "
+                    "`bambu_lan_enabled`, a machine that is enabled with the source `network` and a known certificate (the fingerprint of the entry, or the remembered one). "
+                    "One list or file at a time in the whole server. Tried only against a printer made by the tests, never against a real one.")
+op("GET", "/work/machines/{id}/bambu/files", "work", "operator", "List the .3mf files of a Bambu Lab printer", scope="machines:view", errors=BAMBU_FILES_ERR, **MOP,
+   desc="Only for a machine of the `bambu` plugin. The answer has `files` (`name`, `bytes`), `skipped` (lines of the printer that are not offered) and `max_bytes`." + BAMBU_FILES_DESC)
+op("GET", "/work/machines/{id}/bambu/files/{printer_file}", "work", "operator", "Download one .3mf file of a Bambu Lab printer", scope="machines:view",
+   ok=(200, BINARY, "application/octet-stream"), ok_desc="The bytes of the file.", errors=BAMBU_FILES_ERR + ["bambu_file_not_found", "bambu_file_too_large"],
+   desc="Only for a machine of the `bambu` plugin. The name is a plain name, with no folder." + BAMBU_FILES_DESC)
 op("POST", "/work/farm/jobs", "work", "operator", "Share a print among the free 3D printers", scope="jobs:prepare", body="FarmJobRequest", ok=(201, "FarmJobs", "application/json"),
    errors=["farm_no_free_printer", "unknown_machine", "bad_plugin_request", "bad_app", "queue_full", "bad_gcode", "no_work", "too_big", "out_of_travel", "temperature_over_limit", "program_over_limit", "not_supported"],
    desc="Each copy goes to the first free 3D printer that accepts it (not running, not latched and with no job waiting) and WAITS in its queue for a person to start it with `POST /work/jobs/{id}/start`; the server starts nothing by itself here (a printer with `auto_start_queue` set starts its own queue, as it always does). A printer that refuses the job because of the limits of its model is skipped and told in `tried`. `409 farm_no_free_printer` when no copy could be placed.",
