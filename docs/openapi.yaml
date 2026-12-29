@@ -16290,6 +16290,222 @@ paths:
               example:
                 error: plugin_failed
                 detail: ""
+  "/work/machines/{id}/bambu/files":
+    get:
+      operationId: get_work_machines_id_bambu_files
+      tags:
+        - work
+      summary: List the .3mf files of a Bambu Lab printer
+      description: "Only for a machine of the `bambu` plugin. The answer has `files` (`name`, `bytes`), `skipped` (lines of the printer that are not offered) and `max_bytes`. Read only: the server cannot upload, delete or rename a file, or start a print. Off until the switch `bambu_allow_files_read` is on; it also needs `bambu_read_enabled`, `bambu_lan_enabled`, a machine that is enabled with the source `network` and a known certificate (the fingerprint of the entry, or the remembered one). One list or file at a time in the whole server. Tried only against a printer made by the tests, never against a real one. Role operator or higher. Scope `machines:view` if the token is limited by scopes."
+      x-role: operator
+      x-scope: "machines:view"
+      x-error-codes:
+        - bad_plugin_request
+        - bambu_certificate_changed
+        - bambu_files_busy
+        - bambu_files_failed
+        - bambu_files_off
+        - bambu_lan_off
+        - bambu_source
+        - forbidden
+        - forbidden_scope
+        - not_supported
+        - unauthorized
+        - unknown_machine
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says)."
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/MachineOperation"
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `forbidden`, `forbidden_scope`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: forbidden
+                detail: ""
+        "404":
+          description: "Refused with `unknown_machine`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unknown_machine
+                detail: ""
+        "409":
+          description: "Refused with `bambu_files_busy`, `bambu_files_off`, `bambu_lan_off`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bambu_files_busy
+                detail: ""
+        "422":
+          description: "Refused with `bad_plugin_request`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bad_plugin_request
+                detail: ""
+        "501":
+          description: "Refused with `not_supported`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: not_supported
+                detail: ""
+        "502":
+          description: "Refused with `bambu_certificate_changed`, `bambu_files_failed`, `bambu_source`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bambu_certificate_changed
+                detail: ""
+  "/work/machines/{id}/bambu/files/{printer_file}":
+    get:
+      operationId: get_work_machines_id_bambu_files_printer_file
+      tags:
+        - work
+      summary: Download one .3mf file of a Bambu Lab printer
+      description: "Only for a machine of the `bambu` plugin. The name is a plain name, with no folder. Read only: the server cannot upload, delete or rename a file, or start a print. Off until the switch `bambu_allow_files_read` is on; it also needs `bambu_read_enabled`, `bambu_lan_enabled`, a machine that is enabled with the source `network` and a known certificate (the fingerprint of the entry, or the remembered one). One list or file at a time in the whole server. Tried only against a printer made by the tests, never against a real one. Role operator or higher. Scope `machines:view` if the token is limited by scopes."
+      x-role: operator
+      x-scope: "machines:view"
+      x-error-codes:
+        - bad_plugin_request
+        - bambu_certificate_changed
+        - bambu_file_not_found
+        - bambu_file_too_large
+        - bambu_files_busy
+        - bambu_files_failed
+        - bambu_files_off
+        - bambu_lan_off
+        - bambu_source
+        - forbidden
+        - forbidden_scope
+        - not_supported
+        - unauthorized
+        - unknown_machine
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says)."
+          schema:
+            type: string
+        - name: printer_file
+          in: path
+          required: true
+          description: "The name of a `.3mf` file on the storage of a printer, as the list gives it."
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The bytes of the file.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "401":
+          description: "Refused with `unauthorized`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: unauthorized
+                detail: ""
+        "403":
+          description: "Refused with `forbidden`, `forbidden_scope`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: forbidden
+                detail: ""
+        "404":
+          description: "Refused with `bambu_file_not_found`, `unknown_machine`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bambu_file_not_found
+                detail: ""
+        "409":
+          description: "Refused with `bambu_files_busy`, `bambu_files_off`, `bambu_lan_off`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bambu_files_busy
+                detail: ""
+        "413":
+          description: "Refused with `bambu_file_too_large`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bambu_file_too_large
+                detail: ""
+        "422":
+          description: "Refused with `bad_plugin_request`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bad_plugin_request
+                detail: ""
+        "501":
+          description: "Refused with `not_supported`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: not_supported
+                detail: ""
+        "502":
+          description: "Refused with `bambu_certificate_changed`, `bambu_files_failed`, `bambu_source`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: bambu_certificate_changed
+                detail: ""
   "/work/farm/jobs":
     post:
       operationId: post_work_farm_jobs

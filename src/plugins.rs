@@ -257,6 +257,20 @@ pub trait MachinePlugin: Send + Sync {
         ))
     }
 
+    /// Brings one file of the storage of the machine itself into memory, read only (`GET .../bambu/files/{name}`): the answer is bytes, so it is not an
+    /// [`operation`](MachinePlugin::operation). The role and the scope were checked by the route. `by` is the name of the caller.
+    fn machine_file(
+        &self,
+        _st: &Arc<AppState>,
+        _machine: &str,
+        _name: &str,
+        _by: &str,
+    ) -> PluginResult<Vec<u8>> {
+        Err(PluginError::NotSupported(
+            "the machine has no such operation",
+        ))
+    }
+
     /// Whether the next queued job of a machine that is free starts by itself. `false` unless the machine was set to (a safety switch, off by default).
     fn auto_start(&self, _st: &Arc<AppState>, _machine: &str) -> bool {
         false

@@ -36,6 +36,7 @@ pub mod auth;
 pub mod backup;
 pub mod bambu;
 pub mod bambu_command;
+pub mod bambu_files;
 pub mod bambu_mqtt;
 pub mod bambu_net;
 pub mod bambu_source;

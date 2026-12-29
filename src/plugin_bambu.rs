@@ -22,7 +22,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
@@ -34,6 +34,7 @@ use crate::bambu_command::{
     CommandSink, Group, HeatLimits, Heater, Order, Refusal, SimulatedSink, HARD_BED_MAX_C,
     HARD_HEAT_MAX_S, HARD_NOZZLE_MAX_C,
 };
+use crate::bambu_files::{self, FilesError, Target};
 use crate::bambu_net::{CertificateStore, Memory, NetTarget, NetworkSource, CERTIFICATES_FILE};
 use crate::bambu_source::{
     drain, valid_capture_name, AccessBook, CaptureLimits, CaptureSource, MessageSource,
@@ -52,9 +53,13 @@ use crate::sync::Locked;
 /// The route with which an administrator makes the server forget the certificate it remembered for a printer.
 const FORGET_ROUTE: &str = "bambu/forget-certificate";
 
-/// The routes the plugin adds under `/api/v1/work/machines/{id}/`: one read.
+/// The route of the list of the files of the printer; `{name}` under it brings one (`src/api_work.rs`).
+const FILES_ROUTE: &str = "bambu/files";
+
+/// The routes the plugin adds under `/api/v1/work/machines/{id}/`.
 const ROUTES: &[MachineRoute] = &[
     MachineRoute::new("GET", "state", "viewer", "machines:view"),
+    MachineRoute::new("GET", FILES_ROUTE, "operator", "machines:view"),
     MachineRoute::new("POST", "bambu/light", "operator", "jobs:start"),
     MachineRoute::new("POST", "bambu/fan", "operator", "jobs:start"),
     MachineRoute::new("POST", "bambu/temperature", "operator", "jobs:start"),
@@ -837,6 +842,29 @@ pub struct BambuPlugin {
     engine: BambuEngine,
     orders: Arc<Orders>,
     certificates: Arc<CertificateStore>,
+    /// Set while a list or a file of a printer is being brought: one at a time in the whole server.
+    files_busy: AtomicBool,
+}
+
+/// Holds [`BambuPlugin::files_busy`] and frees it however the transfer ends.
+struct FilesTurn<'a>(&'a AtomicBool);
+
+impl<'a> FilesTurn<'a> {
+    fn take(busy: &'a AtomicBool) -> PluginResult<Self> {
+        if busy.swap(true, Ordering::SeqCst) {
+            return Err(PluginError::Coded(
+                "bambu_files_busy",
+                "another list or file of a printer is being brought now".into(),
+            ));
+        }
+        Ok(Self(busy))
+    }
+}
+
+impl Drop for FilesTurn<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
 }
 
 impl BambuPlugin {
@@ -939,6 +967,90 @@ impl BambuPlugin {
             timeout: Duration::from_secs(st.cfg.bambu_lan_timeout_s),
             memory,
         })
+    }
+
+    /// What reading the files of the printer of a machine needs, and whether its certificate is the remembered one. Every switch has to say yes, and the certificate has to
+    /// be known: there is no first use and no unchecked certificate here.
+    fn files_target(&self, st: &Arc<AppState>, machine: &str) -> PluginResult<(Target, bool)> {
+        let cfg = Self::config(st, machine)?;
+        let hot = st.policy.get();
+        if !hot.bambu_allow_files_read
+            || !hot.bambu_read_enabled
+            || !cfg.enabled
+            || cfg.source != SourceKind::Network
+        {
+            return Err(PluginError::Coded(
+                "bambu_files_off",
+                "the files of this printer are not read: it needs the switches bambu_allow_files_read and bambu_read_enabled and a machine that is enabled with the source network".into(),
+            ));
+        }
+        if !hot.bambu_lan_enabled {
+            return Err(PluginError::Coded(
+                "bambu_lan_off",
+                "the LAN link to a real printer is off on this server (the switch bambu_lan_enabled of the security page)".into(),
+            ));
+        }
+        let book = AccessBook::from_env()
+            .map_err(|e| PluginError::Coded("bambu_source", e.word().to_string()))?;
+        let access = book.get(machine).ok_or_else(|| {
+            PluginError::Coded(
+                "bambu_source",
+                "the private file of the printers has no entry for this machine".into(),
+            )
+        })?;
+        let (fingerprint, remembered) = match access.fingerprint() {
+            Some(pin) => (Some(pin.to_string()), false),
+            None if hot.bambu_remember_certificate => (self.certificates.get(machine), true),
+            None => (None, false),
+        };
+        let fingerprint = fingerprint.ok_or_else(|| {
+            PluginError::Coded(
+                "bambu_source",
+                "the files are read only with a known certificate: give its fingerprint in the entry of this machine, or turn on the switch bambu_remember_certificate and read the state of the printer first".into(),
+            )
+        })?;
+        Ok((
+            Target {
+                host: access.host().to_string(),
+                port: st.cfg.bambu_files_port,
+                access_code: access.access_code().to_string(),
+                fingerprint,
+                step: Duration::from_secs(st.cfg.bambu_lan_timeout_s),
+                total: Duration::from_secs(st.cfg.bambu_files_timeout_s),
+            },
+            remembered,
+        ))
+    }
+
+    /// The list of the files, or one of them: the gate, the turn, the transfer and the line of the audit, done or refused.
+    fn files<T>(
+        &self,
+        st: &Arc<AppState>,
+        machine: &str,
+        by: &str,
+        what: &str,
+        transfer: impl FnOnce(&Target) -> Result<T, FilesError>,
+    ) -> PluginResult<T> {
+        let done = self
+            .files_target(st, machine)
+            .and_then(|(target, remembered)| {
+                let _turn = FilesTurn::take(&self.files_busy)?;
+                transfer(&target).map_err(|e| files_refusal(e, remembered))
+            });
+        let result = match &done {
+            Ok(_) => "done",
+            Err(e) => e.code(),
+        };
+        st.audit.event(
+            "bambu_files",
+            &[
+                ("machine", machine),
+                ("by", by),
+                ("what", what),
+                ("result", result),
+            ],
+        );
+        done
     }
 
     /// The limits in force over the heaters of a machine: nothing a machine says raises one of the server.
@@ -1070,6 +1182,32 @@ impl BambuPlugin {
                 ))
             }
         }
+    }
+}
+
+/// The refusal of the API for a transfer that did not happen; `remembered` says where the certificate that was not shown came from.
+fn files_refusal(e: FilesError, remembered: bool) -> PluginError {
+    match e {
+        FilesError::BadName => PluginError::Bad(
+            "not a plain name of a .3mf file (no folder, at most 128 bytes)".into(),
+        ),
+        FilesError::NotFound => PluginError::Coded(
+            "bambu_file_not_found",
+            "the printer has no file of that name".into(),
+        ),
+        FilesError::TooLarge => PluginError::Coded(
+            "bambu_file_too_large",
+            "it is larger than the server brings (bambu_files_max_mb)".into(),
+        ),
+        FilesError::Untrusted if remembered => PluginError::Coded(
+            "bambu_certificate_changed",
+            "the printer shows another certificate than the one that was remembered, so nothing was sent to it".into(),
+        ),
+        FilesError::Untrusted => PluginError::Coded(
+            "bambu_source",
+            "the printer shows another certificate than the one of its entry, so nothing was sent to it".into(),
+        ),
+        other => PluginError::Coded("bambu_files_failed", other.word().to_string()),
     }
 }
 
@@ -1219,6 +1357,20 @@ impl MachinePlugin for BambuPlugin {
         if route == FORGET_ROUTE {
             return self.forget_certificate(st, machine, body, by);
         }
+        if route == FILES_ROUTE {
+            let listing = self.files(st, machine, by, "list", bambu_files::list)?;
+            let files: Vec<Value> = listing
+                .files
+                .iter()
+                .map(|f| json!({"name": f.name, "bytes": f.bytes}))
+                .collect();
+            return Ok(json!({
+                "machine": machine,
+                "files": files,
+                "skipped": listing.skipped,
+                "max_bytes": st.cfg.bambu_files_max_mb * 1024 * 1024,
+            }));
+        }
         if route != "state" {
             return self.order(st, machine, route, body, by);
         }
@@ -1259,6 +1411,19 @@ impl MachinePlugin for BambuPlugin {
             answer["writes"] = json!("limited");
         }
         Ok(answer)
+    }
+
+    fn machine_file(
+        &self,
+        st: &Arc<AppState>,
+        machine: &str,
+        name: &str,
+        by: &str,
+    ) -> PluginResult<Vec<u8>> {
+        let max = st.cfg.bambu_files_max_mb * 1024 * 1024;
+        self.files(st, machine, by, "read", |target| {
+            bambu_files::read(target, name, max)
+        })
     }
 
     fn prepare(
@@ -1783,8 +1948,8 @@ mod tests {
         assert!(plugin
             .routes()
             .iter()
-            .all(|r| (r.method == "GET") == (r.path == "state")));
-        assert_eq!(plugin.routes().len(), 6);
+            .all(|r| (r.method == "GET") == ["state", FILES_ROUTE].contains(&r.path)));
+        assert_eq!(plugin.routes().len(), 7);
         assert!(plugin.manages_machines());
         for (key, _) in SETTINGS_HELP {
             assert!(

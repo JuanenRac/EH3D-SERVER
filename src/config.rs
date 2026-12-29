@@ -70,6 +70,15 @@ pub struct ServerConfig {
     pub bambu_lan_port: u16,
     /// How long, in seconds, the connection to a Bambu Lab printer and each of its answers may take (1 to 60).
     pub bambu_lan_timeout_s: u64,
+    /// Whether the machines of the plugin `bambu` may list the `.3mf` files on the storage of their printer and read one (nothing is uploaded, deleted, renamed or
+    /// started). Off by default: with it off those routes answer 409. It is a switch of the security page and takes effect at once.
+    pub bambu_allow_files_read: bool,
+    /// The port of the FTP over TLS of a Bambu Lab printer in LAN mode (1 to 65535).
+    pub bambu_files_port: u16,
+    /// The largest file of a printer that is read, in megabytes (1 to 512): a longer one is refused, never cut. A client can only lower it.
+    pub bambu_files_max_mb: u64,
+    /// The most time, in seconds, that the whole list or the whole read of a file may take (5 to 600); each wait also has `bambu_lan_timeout_s`.
+    pub bambu_files_timeout_s: u64,
     /// Whether the server keeps a list of 3D printers, reads their state (never anything else) and shows it (`/api/v1/printers`). Off by default: with it off the routes
     /// answer 501 and the server opens no connection to any printer. A Bambu Lab printer on the LAN also needs `bambu_lan_enabled`. Read when the server starts.
     pub printers_enabled: bool,
@@ -471,6 +480,10 @@ impl Default for ServerConfig {
             bambu_lan_enabled: false,
             bambu_lan_port: 8883,
             bambu_lan_timeout_s: 5,
+            bambu_allow_files_read: false,
+            bambu_files_port: 990,
+            bambu_files_max_mb: 100,
+            bambu_files_timeout_s: 120,
             printers_enabled: false,
             printers_max: 8,
             printer_poll_s: 5,
@@ -973,6 +986,16 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
             }
             "bambu_lan_timeout_s" => {
                 c.bambu_lan_timeout_s = number(&key, value, 1, 60).map_err(at)?
+            }
+            "bambu_allow_files_read" => c.bambu_allow_files_read = flag(&key, value).map_err(at)?,
+            "bambu_files_port" => {
+                c.bambu_files_port = number(&key, value, 1, 65_535).map_err(at)? as u16
+            }
+            "bambu_files_max_mb" => {
+                c.bambu_files_max_mb = number(&key, value, 1, 512).map_err(at)?
+            }
+            "bambu_files_timeout_s" => {
+                c.bambu_files_timeout_s = number(&key, value, 5, 600).map_err(at)?
             }
             "printers_enabled" => c.printers_enabled = flag(&key, value).map_err(at)?,
             "printers_max" => c.printers_max = number(&key, value, 1, 64).map_err(at)? as u32,

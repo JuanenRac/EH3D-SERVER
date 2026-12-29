@@ -6,6 +6,7 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- **The `.3mf` files on the storage of a Bambu Lab printer can be listed and downloaded, read only** (off by default, `bambu_allow_files_read`; tried only against a printer made by the tests, never on a real one): `GET /work/machines/{id}/bambu/files` and `.../files/{name}` for an operator. The server cannot upload, delete, rename or print. The certificate of the printer has to be known (pinned or remembered), names from the printer are not trusted, and the list, each file and the whole transfer have limits (`bambu_files_port`, `bambu_files_max_mb`, `bambu_files_timeout_s`). Five new error codes; the clients have no screen for it yet (`docs/CLIENT_SYNC.md`).
 - **A revision of a project can be withdrawn without deleting its file**, and restored (`POST /projects/{id}/revisions/{number}/withdraw` and `/restore`, for the owner and the administrators). It keeps who did it and when, is left out unless `?withdrawn=true` is given, and `head` goes back to the last revision in force. While withdrawn, no new revision, task, machine job, slice or derived artifact can be made from its file (`409 revision_withdrawn`). Both are audited. What was already queued is not touched. No client has a button for it yet. Two new error codes, `revision_withdrawn` and `unknown_revision`. Tried only in the tests.
 
 ## [0.4.7] - HTTPS to the nodes and fresh proof before sensitive actions

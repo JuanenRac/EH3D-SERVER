@@ -258,6 +258,9 @@ fn the_numbers_of_the_logins_and_the_passwords_have_their_ranges() {
 fn the_numbers_of_the_printer_and_the_nodes_have_their_ranges() {
     bounds("bambu_lan_port", 1, 65_535);
     bounds("bambu_lan_timeout_s", 1, 60);
+    bounds("bambu_files_port", 1, 65_535);
+    bounds("bambu_files_max_mb", 1, 512);
+    bounds("bambu_files_timeout_s", 5, 600);
     bounds("printers_max", 1, 64);
     bounds("printer_poll_s", 1, 3_600);
     bounds("printer_stale_s", 5, 3_600);

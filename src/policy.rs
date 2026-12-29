@@ -54,6 +54,8 @@ pub struct Hot {
     pub bambu_read_enabled: bool,
     /// Whether the certificate a real Bambu Lab printer shows the first time is remembered and required from then on.
     pub bambu_remember_certificate: bool,
+    /// Whether the files on the storage of a Bambu Lab printer may be listed and read (never written).
+    pub bambu_allow_files_read: bool,
     /// Whether the list of the printers also shows the machines of the plugins that are printers.
     pub printers_machines_view: bool,
     /// The general switch of the orders to a Bambu Lab printer and the switch of each group; off, the routes of the orders answer 409.
@@ -113,6 +115,7 @@ pub const KEYS: &[&str] = &[
     "bambu_lan_enabled",
     "bambu_read_enabled",
     "bambu_remember_certificate",
+    "bambu_allow_files_read",
     "printers_machines_view",
     "bambu_write_enabled",
     "bambu_write_light_fan_enabled",
@@ -194,6 +197,7 @@ impl Hot {
             bambu_lan_enabled: c.bambu_lan_enabled,
             bambu_read_enabled: c.bambu_read_enabled,
             bambu_remember_certificate: c.bambu_remember_certificate,
+            bambu_allow_files_read: c.bambu_allow_files_read,
             printers_machines_view: c.printers_machines_view,
             bambu_write_enabled: c.bambu_write_enabled,
             bambu_write_light_fan_enabled: c.bambu_write_light_fan_enabled,
@@ -242,6 +246,7 @@ impl Hot {
             "bambu_lan_enabled" => json!(self.bambu_lan_enabled),
             "bambu_read_enabled" => json!(self.bambu_read_enabled),
             "bambu_remember_certificate" => json!(self.bambu_remember_certificate),
+            "bambu_allow_files_read" => json!(self.bambu_allow_files_read),
             "printers_machines_view" => json!(self.printers_machines_view),
             "bambu_write_enabled" => json!(self.bambu_write_enabled),
             "bambu_write_light_fan_enabled" => json!(self.bambu_write_light_fan_enabled),
@@ -291,6 +296,7 @@ impl Hot {
             "bambu_lan_enabled" => !self.bambu_lan_enabled,
             "bambu_read_enabled" => !self.bambu_read_enabled,
             "bambu_remember_certificate" => !self.bambu_remember_certificate,
+            "bambu_allow_files_read" => !self.bambu_allow_files_read,
             "printers_machines_view" => !self.printers_machines_view,
             "bambu_write_enabled" => !self.bambu_write_enabled,
             "bambu_write_light_fan_enabled" => !self.bambu_write_light_fan_enabled,
@@ -363,6 +369,7 @@ impl Hot {
             "bambu_lan_enabled" => self.bambu_lan_enabled = flag(value, key)?,
             "bambu_read_enabled" => self.bambu_read_enabled = flag(value, key)?,
             "bambu_remember_certificate" => self.bambu_remember_certificate = flag(value, key)?,
+            "bambu_allow_files_read" => self.bambu_allow_files_read = flag(value, key)?,
             "printers_machines_view" => self.printers_machines_view = flag(value, key)?,
             "bambu_write_enabled" => self.bambu_write_enabled = flag(value, key)?,
             "bambu_write_light_fan_enabled" => {
@@ -590,6 +597,7 @@ mod tests {
             "bambu_lan_enabled",
             "bambu_read_enabled",
             "bambu_remember_certificate",
+            "bambu_allow_files_read",
             "printers_machines_view",
             "persist_sessions",
         ] {

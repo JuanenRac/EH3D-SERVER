@@ -783,6 +783,11 @@ async fn policy(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
             h.is_safe("bambu_remember_certificate"),
         ),
         switch(
+            "bambu_allow_files_read",
+            json!(h.bambu_allow_files_read),
+            h.is_safe("bambu_allow_files_read"),
+        ),
+        switch(
             "printers_machines_view",
             json!(h.printers_machines_view),
             h.is_safe("printers_machines_view"),
