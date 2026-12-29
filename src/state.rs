@@ -250,7 +250,7 @@ pub fn apply_policy(auth: &mut Auth, hot: &crate::policy::Hot) {
 
 impl AppState {
     pub fn open(cfg: ServerConfig) -> io::Result<Arc<AppState>> {
-        std::fs::create_dir_all(&cfg.data_dir)?;
+        crate::store::create_data_dir(&cfg.data_dir)?;
         // a restore that waits is put in place before anything of the data folder is read
         let restored = crate::backup::apply_pending(&cfg.data_dir)?;
         let mut auth = Auth::open(&cfg.data_dir, cfg.session_hours)?;

@@ -11,7 +11,7 @@
 //!
 //! Nothing here has run against a real node: the tests run it against servers in memory that answer the words of the contract.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -617,15 +617,40 @@ pub struct Staged {
     pub at: Instant,
 }
 
+/// The machines an update has, and those a job of the queue is starting on right now: one lock for both, so that neither slips in between the look and the act of the other.
+#[derive(Default)]
+struct Holds {
+    updating: HashSet<String>,
+    starting: HashMap<String, usize>,
+}
+
 /// Holds the machine of a node while its firmware is being sent: no job starts on it until this is dropped.
 pub struct Updating<'a> {
-    set: &'a Mutex<HashSet<String>>,
+    holds: &'a Mutex<Holds>,
     machine: String,
+}
+
+/// Held while a job of the queue starts on a machine: no update takes the machine until this is dropped.
+pub struct Starting<'a> {
+    holds: &'a Mutex<Holds>,
+    machine: String,
+}
+
+impl Drop for Starting<'_> {
+    fn drop(&mut self) {
+        let mut holds = self.holds.locked();
+        if let Some(n) = holds.starting.get_mut(&self.machine) {
+            *n -= 1;
+            if *n == 0 {
+                holds.starting.remove(&self.machine);
+            }
+        }
+    }
 }
 
 impl Drop for Updating<'_> {
     fn drop(&mut self) {
-        self.set.locked().remove(&self.machine);
+        self.holds.locked().updating.remove(&self.machine);
     }
 }
 
@@ -634,7 +659,7 @@ pub struct NodeUpdates {
     path: PathBuf,
     targets: Mutex<BTreeMap<String, Target>>,
     staged: Mutex<Option<Staged>>,
-    updating: Mutex<HashSet<String>>,
+    holds: Mutex<Holds>,
     release_key: Mutex<[u8; 32]>,
 }
 
@@ -680,7 +705,7 @@ impl NodeUpdates {
             path,
             targets: Mutex::new(list.into_iter().map(|t| (t.id.clone(), t)).collect()),
             staged: Mutex::new(None),
-            updating: Mutex::new(HashSet::new()),
+            holds: Mutex::new(Holds::default()),
             release_key: Mutex::new(RELEASE_KEY),
         })
     }
@@ -813,20 +838,34 @@ impl NodeUpdates {
         *self.staged.locked() = None;
     }
 
-    /// Takes the machine of a node for an update; refused while another update has it.
+    /// Takes the machine of a node for an update; refused while another update has it or a job is starting on it.
     pub fn hold(&self, machine: &str) -> Result<Updating<'_>, UpdateError> {
-        if !self.updating.locked().insert(machine.to_string()) {
+        let mut holds = self.holds.locked();
+        if holds.starting.contains_key(machine) || !holds.updating.insert(machine.to_string()) {
             return Err(UpdateError::MachineBusy);
         }
         Ok(Updating {
-            set: &self.updating,
+            holds: &self.holds,
+            machine: machine.to_string(),
+        })
+    }
+
+    /// Marks a machine while a job starts on it; refused while an update has it. Keep the guard until the job counts as running.
+    pub fn starting(&self, machine: &str) -> Result<Starting<'_>, UpdateError> {
+        let mut holds = self.holds.locked();
+        if holds.updating.contains(machine) {
+            return Err(UpdateError::MachineBusy);
+        }
+        *holds.starting.entry(machine.to_string()).or_insert(0) += 1;
+        Ok(Starting {
+            holds: &self.holds,
             machine: machine.to_string(),
         })
     }
 
     /// Whether a node of this machine is being updated (no job starts on it).
     pub fn updating(&self, machine: &str) -> bool {
-        self.updating.locked().contains(machine)
+        self.holds.locked().updating.contains(machine)
     }
 }
 
@@ -846,6 +885,22 @@ mod tests {
             out.push(0);
         }
         out
+    }
+
+    #[test]
+    fn an_update_and_a_starting_job_never_have_the_same_machine() {
+        let nodes = NodeUpdates::open(&std::env::temp_dir().join("eh3d-no-such-folder")).unwrap();
+        let first = nodes.starting("m1").unwrap();
+        let second = nodes.starting("m1").unwrap();
+        assert!(nodes.hold("m1").is_err());
+        drop(first);
+        assert!(nodes.hold("m1").is_err(), "one job is still starting");
+        drop(second);
+        let held = nodes.hold("m1").unwrap();
+        assert!(nodes.starting("m1").is_err());
+        assert!(nodes.starting("m2").is_ok());
+        drop(held);
+        assert!(nodes.starting("m1").is_ok());
     }
 
     #[test]

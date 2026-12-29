@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Security
+
+- **On Windows a data folder that the server creates is closed to other accounts** (its owner, the system and the administrators keep access). A folder that already exists is not changed; `docs/DEPLOY.md` tells how to close it. Tried only in the tests.
+
 ### Changed
 
 - **Registering a pick-and-place node, or changing its address, token or machine, asks for the password of the login again** (`account_password`, and `code` with the second step on), as the firmware update of the nodes does. A token of a program can no longer do either, and a client that does not send the password gets `403 account_password_required`; a change of the name or of the switch of a node asks nothing.
@@ -12,6 +16,10 @@ All notable changes to this project are documented here.
 
 - **A passed check of the head can be asked for before a pick-and-place job** (`pnp_head_check_required`, off by default, the security page): a start by hand or by the queue answers `409 pnp_head_check_missing` until every head node of the machine passed its check since the server started. Turning it off asks for the password. Tried only in the tests.
 - **Phones may switch outputs of a head on, if the server allows it** (`pnp_head_phone_outputs`, off by default): with the password typed again, never while a job runs on the machine; switching off stays open to everybody and a token of a program still switches nothing on. The phone applications have no screen for it yet (`docs/CLIENT_SYNC.md`). Tried only in the tests.
+
+### Fixed
+
+- **The queue no longer starts a job by itself on a machine whose node is being updated**, and a start by hand and an update can no longer cross each other: the job stays queued until the update ends. Tried only on the simulator.
 
 ## [0.4.8] - Server: paste dispenser and head check, PNP process records, laser vector shape and M7
 

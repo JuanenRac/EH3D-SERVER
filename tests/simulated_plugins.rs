@@ -1818,6 +1818,47 @@ async fn a_pick_and_place_machine_has_routes_for_its_feeders_and_takes_a_dry_run
 }
 
 #[tokio::test]
+async fn the_queue_starts_nothing_on_a_machine_whose_node_is_being_updated() {
+    let s = common::server("sim-printer-updating");
+    let boss = admin(&s).await;
+    let operator = user(&s, &boss, "oper1", "operator").await;
+    make_machine(
+        &s,
+        &boss,
+        "u1",
+        "printer3d",
+        json!({"model": "bambu_a1", "sim_rate": 0, "step_ms": 20, "auto_start_queue": true}),
+    )
+    .await;
+    let held = s.state.node_updates.hold("u1").unwrap();
+    let (status, job) = call(
+        &s,
+        Method::POST,
+        "/api/v1/work/jobs",
+        Some(&operator),
+        Some(json!({"machine": "u1", "request": {"kind": "print", "text": "G28\nG1 X10 Y10 F600\n"}, "name": "part"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{job}");
+    let id = job["id"].as_str().unwrap().to_string();
+    let path = format!("/api/v1/work/jobs/{id}");
+    for _ in 0..3 {
+        s.state.work_refresh_all();
+    }
+    let (_, now) = call(&s, Method::GET, &path, Some(&operator), None).await;
+    assert_eq!(now["state"], "queued", "{now}");
+    let (status, body) = act(&s, &operator, &id, "start").await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::CONFLICT, Some("machine_busy"))
+    );
+    drop(held);
+    s.state.work_refresh_all();
+    let (_, now) = call(&s, Method::GET, &path, Some(&operator), None).await;
+    assert_ne!(now["state"], "queued", "{now}");
+}
+
+#[tokio::test]
 async fn a_held_job_is_checked_and_waits_for_a_person_even_when_the_queue_starts_by_itself() {
     let s = common::server("sim-printer-hold");
     let boss = admin(&s).await;

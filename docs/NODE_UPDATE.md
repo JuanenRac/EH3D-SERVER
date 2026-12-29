@@ -12,7 +12,7 @@ The server can send a signed firmware image to the drilling nodes (EH3D-NODE-BUN
 
 `DELETE /api/v1/node-updates/{id}` revokes: the server forgets the key. Switch the updates off at the node or give it a new key too.
 
-A token of a program neither registers a node nor updates one. While an image is being sent no job starts on the machine of the node. Every step is written in the audit (`node_update_add`, `node_update_checked`, `node_update_refused`, `node_update_send`, `node_update_result`, `node_update_revoke`, `node_update_certificate_confirmed`, `node_update_certificate_changed`), never with a key. The key is kept in `node-update.json` of the data folder (readable only by the account of the server, inside the encrypted backup) and no answer or log shows it after the registration.
+A token of a program neither registers a node nor updates one. While an image is being sent no job starts on the machine of the node. Every step is written in the audit (`node_update_add`, `node_update_checked`, `node_update_refused`, `node_update_send`, `node_update_result`, `node_update_revoke`, `node_update_certificate_confirmed`, `node_update_certificate_changed`), never with a key. The key is kept in `node-update.json` of the data folder (readable only by the account of the server on Linux; on Windows it has the permissions of the data folder, see `docs/DEPLOY.md`; inside the encrypted backup) and no answer or log shows it after the registration.
 
 ## HTTP or HTTPS
 
