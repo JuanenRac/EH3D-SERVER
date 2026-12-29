@@ -232,6 +232,10 @@ laser_grbl_jobs = false
 # places are left whole. A bridge only takes burning away and the program still goes through every limit; a request that asks for tabs or a perforation is refused while this is off.
 # A tab asked of an open path is cut whole and counted in the view of the job. Off by default. Tried on the simulator only, not on a machine.
 laser_vector_bridges = false
+# A vector job of a laser machine may ask for the width of the beam in a cut (`kerf_mm`, `kerf_side`) and for a fill with lines in an engraving (`hatch_spacing_mm`, `hatch_angle_deg`,
+# `hatch_cross`, `overscan_mm`). Only the path of the head changes and the program still goes through every limit; a request that asks for them is refused while this is off.
+# Off by default. Tried on the simulator only, not on a machine.
+laser_vector_shape = false
 # A person may change the power and the speed of a laser job that runs or is held, in percent of what the job was planned with (POST /api/v1/work/machines/<id>/laser/adjust).
 # The server decides: the power never goes over laser_live_adjust_power_max_pct (100 to 200; 100 lets it only lower the power) nor over the limit of the machine (power_limit_pct),
 # and the speed never goes under laser_live_adjust_speed_min_pct (10 to 100; 100 lets it only raise the speed, because a slower head burns more) nor over the feed limit of the machine

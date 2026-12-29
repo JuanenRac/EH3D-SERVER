@@ -65,6 +65,7 @@ impl LaserPlugin {
         let mut cfg = LaserConfig::from_settings(&settings).map_err(PluginError::Bad)?;
         // the switches of the server, not settings of the machine
         cfg.vector_bridges = st.cfg.laser_vector_bridges;
+        cfg.vector_shape = st.cfg.laser_vector_shape;
         cfg.live_adjust = st.cfg.laser_live_adjust;
         cfg.live_power_max = st.cfg.laser_live_adjust_power_max_pct as f64;
         cfg.live_speed_min = st.cfg.laser_live_adjust_speed_min_pct as f64;
@@ -263,6 +264,7 @@ impl MachinePlugin for LaserPlugin {
                     }
                     map.insert("live_adjust".into(), live);
                     map.insert("vector_bridges".into(), json!(cfg.vector_bridges));
+                    map.insert("vector_shape".into(), json!(cfg.vector_shape));
                     map.insert(
                         "grbl_jobs".into(),
                         self.links

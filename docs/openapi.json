@@ -88,6 +88,10 @@
     {
       "name": "work",
       "description": "Plugins and their machines, the generic queue of jobs with its history, the stream of events and the notifications."
+    },
+    {
+      "name": "records",
+      "description": "What the pick-and-place and the laser programs keep on the server: the process of a board and the results of material tests. Records only."
     }
   ],
   "paths": {
@@ -29154,6 +29158,784 @@
           }
         }
       }
+    },
+    "/pnp/processes": {
+      "get": {
+        "operationId": "get_pnp_processes",
+        "tags": [
+          "records"
+        ],
+        "summary": "List the processes of the pick-and-place boards",
+        "description": "Role viewer or higher. Scope `machines:view` if the token is limited by scopes.",
+        "x-role": "viewer",
+        "x-scope": "machines:view",
+        "x-error-codes": [
+          "forbidden_scope",
+          "unauthorized"
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden_scope",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_pnp_processes",
+        "tags": [
+          "records"
+        ],
+        "summary": "Keep the process of a board",
+        "description": "The phases done come first, at most one is going and the rest are pending. 500 processes at the most. A record only: nothing moves. Role operator or higher. Scope `jobs:prepare` if the token is limited by scopes.",
+        "x-role": "operator",
+        "x-scope": "jobs:prepare",
+        "x-error-codes": [
+          "bad_record",
+          "bad_request",
+          "forbidden",
+          "forbidden_scope",
+          "storage",
+          "too_big",
+          "unauthorized"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProcessInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Process"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused with `bad_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused with `bad_record`, `too_big`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_record",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused with `storage`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "storage",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pnp/processes/{id}": {
+      "get": {
+        "operationId": "get_pnp_processes_id",
+        "tags": [
+          "records"
+        ],
+        "summary": "Read the process of a board",
+        "description": "Role viewer or higher. Scope `machines:view` if the token is limited by scopes.",
+        "x-role": "viewer",
+        "x-scope": "machines:view",
+        "x-error-codes": [
+          "forbidden_scope",
+          "unauthorized",
+          "unknown_record"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Process"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden_scope",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused with `unknown_record`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unknown_record",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "put_pnp_processes_id",
+        "tags": [
+          "records"
+        ],
+        "summary": "Change the process of a board",
+        "description": "`revision` is the one that was read, else `409 record_conflict`. A phase that has begun keeps its name, its tasks and its load-out, and its state never goes back. Role operator or higher. Scope `jobs:prepare` if the token is limited by scopes.",
+        "x-role": "operator",
+        "x-scope": "jobs:prepare",
+        "x-error-codes": [
+          "bad_record",
+          "bad_request",
+          "forbidden",
+          "forbidden_scope",
+          "record_conflict",
+          "storage",
+          "unauthorized",
+          "unknown_record"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProcessInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Process"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused with `bad_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused with `unknown_record`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unknown_record",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `record_conflict`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "record_conflict",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused with `bad_record`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_record",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused with `storage`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "storage",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_pnp_processes_id",
+        "tags": [
+          "records"
+        ],
+        "summary": "Remove the process of a board",
+        "description": "Role operator or higher. Scope `jobs:prepare` if the token is limited by scopes.",
+        "x-role": "operator",
+        "x-scope": "jobs:prepare",
+        "x-error-codes": [
+          "forbidden",
+          "forbidden_scope",
+          "storage",
+          "unauthorized",
+          "unknown_record"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                },
+                "example": {
+                  "ok": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused with `unknown_record`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unknown_record",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused with `storage`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "storage",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/laser/material-tests": {
+      "get": {
+        "operationId": "get_laser_material_tests",
+        "tags": [
+          "records"
+        ],
+        "summary": "List the results of the material tests of a laser, the newest first",
+        "description": "Role viewer or higher. Scope `machines:view` if the token is limited by scopes.",
+        "x-role": "viewer",
+        "x-scope": "machines:view",
+        "x-error-codes": [
+          "forbidden_scope",
+          "unauthorized"
+        ],
+        "parameters": [
+          {
+            "name": "material",
+            "in": "query",
+            "required": false,
+            "description": "Only the results of this material, in any letter case.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaterialTestList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden_scope",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_laser_material_tests",
+        "tags": [
+          "records"
+        ],
+        "summary": "Keep the result of a material test",
+        "description": "2000 results at the most. A record only: it changes no limit of a machine. Role operator or higher. Scope `jobs:prepare` if the token is limited by scopes.",
+        "x-role": "operator",
+        "x-scope": "jobs:prepare",
+        "x-error-codes": [
+          "bad_record",
+          "bad_request",
+          "forbidden",
+          "forbidden_scope",
+          "storage",
+          "too_big",
+          "unauthorized"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MaterialInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaterialTest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused with `bad_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused with `bad_record`, `too_big`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_record",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused with `storage`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "storage",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/laser/material-tests/{id}": {
+      "delete": {
+        "operationId": "delete_laser_material_tests_id",
+        "tags": [
+          "records"
+        ],
+        "summary": "Remove the result of a material test",
+        "description": "Role operator or higher. Scope `jobs:prepare` if the token is limited by scopes.",
+        "x-role": "operator",
+        "x-scope": "jobs:prepare",
+        "x-error-codes": [
+          "forbidden",
+          "forbidden_scope",
+          "storage",
+          "unauthorized",
+          "unknown_record"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                },
+                "example": {
+                  "ok": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused with `unknown_record`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unknown_record",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused with `storage`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "storage",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -37352,6 +38134,393 @@
           "kind",
           "project"
         ]
+      },
+      "ProcessInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "job": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "phases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 48
+                },
+                "tasks": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "maxItems": 16
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "going",
+                    "done"
+                  ]
+                },
+                "loadout": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "name",
+                "tasks",
+                "state"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 16
+          },
+          "revision": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "phases"
+        ],
+        "additionalProperties": false,
+        "description": "`revision` is the one that was read: needed to change a process."
+      },
+      "Process": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "job": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "phases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 48
+                },
+                "tasks": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "maxItems": 16
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "going",
+                    "done"
+                  ]
+                },
+                "loadout": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 64
+                }
+              },
+              "required": [
+                "name",
+                "tasks",
+                "state"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 16
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "by": {
+            "type": "string"
+          },
+          "created": {
+            "type": "integer"
+          },
+          "updated": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "revision",
+          "phases",
+          "by",
+          "created",
+          "updated"
+        ],
+        "additionalProperties": false
+      },
+      "ProcessList": {
+        "type": "object",
+        "properties": {
+          "processes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Process"
+            }
+          }
+        },
+        "required": [
+          "processes"
+        ],
+        "additionalProperties": false
+      },
+      "MaterialInput": {
+        "type": "object",
+        "properties": {
+          "material": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "thickness_mm": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "power_speed",
+              "interval",
+              "kerf",
+              "cut"
+            ]
+          },
+          "power_pct": {
+            "type": "number"
+          },
+          "speed_mm_min": {
+            "type": "number"
+          },
+          "passes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "interval_mm": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kerf_mm": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "machine": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "material",
+          "kind",
+          "power_pct",
+          "speed_mm_min",
+          "passes"
+        ],
+        "additionalProperties": false
+      },
+      "MaterialTest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "material": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "thickness_mm": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "power_speed",
+              "interval",
+              "kerf",
+              "cut"
+            ]
+          },
+          "power_pct": {
+            "type": "number"
+          },
+          "speed_mm_min": {
+            "type": "number"
+          },
+          "passes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "interval_mm": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kerf_mm": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "machine": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "by": {
+            "type": "string"
+          },
+          "created": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "material",
+          "kind",
+          "power_pct",
+          "speed_mm_min",
+          "passes",
+          "by",
+          "created"
+        ],
+        "additionalProperties": false
+      },
+      "MaterialTestList": {
+        "type": "object",
+        "properties": {
+          "tests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MaterialTest"
+            }
+          }
+        },
+        "required": [
+          "tests"
+        ],
+        "additionalProperties": false
       }
     }
   },
