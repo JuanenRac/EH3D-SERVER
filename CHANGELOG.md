@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- The workflows build against the newest released versions of the shared libraries of the suite.
+
 ## [0.4.9] - Server: security fixes, head check setting, phone head outputs and passwords for PnP nodes
 
 ### Security
