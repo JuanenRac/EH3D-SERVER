@@ -194,6 +194,9 @@ pub struct ServerConfig {
     /// A vector job of a laser machine may ask for tabs and a perforation in its cut operations (`tabs`, `tab_width_mm`, `perf_cut_mm`, `perf_gap_mm`). They only take burning
     /// away, but a job that asks for them is refused while this is off, as it always was. Off by default. Not tried on a real machine.
     pub laser_vector_bridges: bool,
+    /// A vector job of a laser machine may ask for the width of the beam in its cuts (`kerf_mm`, `kerf_side`) and for a hatch in its engravings (`hatch_spacing_mm` and
+    /// the members with it). The program goes through every limit; a job that asks for them is refused while this is off. Off by default. Not tried on a real machine.
+    pub laser_vector_shape: bool,
     /// A person may change the power and the speed of a laser job that runs or is held (`POST /work/machines/{id}/laser/adjust`), in percent of what the job was planned with.
     /// Off by default. Not tried on a real machine.
     pub laser_live_adjust: bool,
@@ -534,6 +537,7 @@ impl Default for ServerConfig {
             grbl_laser_pause_confirm: true,
             laser_grbl_jobs: false,
             laser_vector_bridges: false,
+            laser_vector_shape: false,
             laser_live_adjust: false,
             laser_live_adjust_power_max_pct: 100,
             laser_live_adjust_speed_min_pct: 100,
@@ -774,6 +778,7 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
             }
             "laser_grbl_jobs" => c.laser_grbl_jobs = flag(&key, value).map_err(at)?,
             "laser_vector_bridges" => c.laser_vector_bridges = flag(&key, value).map_err(at)?,
+            "laser_vector_shape" => c.laser_vector_shape = flag(&key, value).map_err(at)?,
             "laser_live_adjust" => c.laser_live_adjust = flag(&key, value).map_err(at)?,
             "laser_live_adjust_power_max_pct" => {
                 c.laser_live_adjust_power_max_pct = number(&key, value, 100, 200).map_err(at)?
@@ -1454,7 +1459,12 @@ mod tests {
         // the tabs and the perforation of a vector job, and the adjustment of a job that runs, are off unless the file says so, and the adjustment only lowers the power
         // and only raises the speed by default
         let d = parse("").unwrap();
-        assert!(!d.laser_vector_bridges && !d.laser_live_adjust);
+        assert!(!d.laser_vector_bridges && !d.laser_live_adjust && !d.laser_vector_shape);
+        assert!(
+            parse("laser_vector_shape = true\n")
+                .unwrap()
+                .laser_vector_shape
+        );
         assert_eq!(
             (
                 d.laser_live_adjust_power_max_pct,

@@ -315,6 +315,7 @@ TAGS = [
     ("catalogs", "Shared catalogs the applications read: materials, tools, machine profiles, footprints, symbols and components."),
     ("slice", "Slicing a mesh into G-code inside the limits of a printer profile (off until the switch slice_enabled is on)."),    ("maintenance", "The health of the computer, the support bundle and the encrypted backup of the data folder (administrators)."),
     ("work", "Plugins and their machines, the generic queue of jobs with its history, the stream of events and the notifications."),
+    ("records", "What the pick-and-place and the laser programs keep on the server: the process of a board and the results of material tests. Records only."),
 ]
 SECURITY_BEARER = [{"bearerAuth": []}]
 SECURITY_OPEN = [{"bearerAuth": []}, {"ticketAuth": []}]
@@ -1514,6 +1515,38 @@ op("POST", "/apps/pcb/jobs", "work", "operator", "Run the design program on a bo
    desc="Runs the installed program (`design_program`) with `design_run` on, no shell and an empty environment, in a folder of its own, with a time and an output limit. The job is in the queue "
         "(plugin `phoenix`) and ends `done` or `failed`; the report is written to the project as `reports/<kind>.json`. The token also needs `projects:write`. Without the setting: `501 design_run_unavailable`.",
    example={"kind": "check", "project": "p-0190", "file": "board.json", "options": {}})
+
+# -- the records of the pick-and-place processes and of the material tests of a laser (src/records.rs); records only, nothing moves a machine
+PHASE = obj({"name": s(maxLength=48), "tasks": arr(S, minItems=1, maxItems=16), "state": {"type": "string", "enum": ["pending", "going", "done"]},
+             "loadout": arr(S, maxItems=64)}, ["name", "tasks", "state"])
+PROCESS_PROPS = {"name": s(maxLength=80), "job": nullable(s(maxLength=80)), "phases": arr(PHASE, minItems=1, maxItems=16)}
+MATERIAL_PROPS = {"material": s(maxLength=80), "thickness_mm": nullable(N), "kind": {"type": "string", "enum": ["power_speed", "interval", "kerf", "cut"]},
+                  "power_pct": N, "speed_mm_min": N, "passes": {"type": "integer", "minimum": 1, "maximum": 100}, "interval_mm": nullable(N), "kerf_mm": nullable(N),
+                  "machine": nullable(s(maxLength=80)), "note": nullable(s(maxLength=500))}
+SCHEMAS.update({
+    "ProcessInput": obj({**PROCESS_PROPS, "revision": nullable(I)}, ["name", "phases"], description="`revision` is the one that was read: needed to change a process."),
+    "Process": obj({"id": S, **PROCESS_PROPS, "revision": I, "by": S, "created": I, "updated": I}, ["id", "name", "revision", "phases", "by", "created", "updated"]),
+    "ProcessList": obj({"processes": arr(ref("Process"))}, ["processes"]),
+    "MaterialInput": obj(MATERIAL_PROPS, ["material", "kind", "power_pct", "speed_mm_min", "passes"]),
+    "MaterialTest": obj({"id": S, **MATERIAL_PROPS, "by": S, "created": I}, ["id", "material", "kind", "power_pct", "speed_mm_min", "passes", "by", "created"]),
+    "MaterialTestList": obj({"tests": arr(ref("MaterialTest"))}, ["tests"]),
+})
+RECORD_READ = dict(scope="machines:view")
+RECORD_WRITE = dict(scope="jobs:prepare")
+op("GET", "/pnp/processes", "records", "viewer", "List the processes of the pick-and-place boards", ok=(200, "ProcessList", "application/json"), **RECORD_READ)
+op("POST", "/pnp/processes", "records", "operator", "Keep the process of a board", body="ProcessInput", ok=(201, "Process", "application/json"),
+   errors=["bad_record", "too_big", "storage"], **RECORD_WRITE,
+   desc="The phases done come first, at most one is going and the rest are pending. 500 processes at the most. A record only: nothing moves.")
+op("GET", "/pnp/processes/{id}", "records", "viewer", "Read the process of a board", ok=(200, "Process", "application/json"), errors=["unknown_record"], **RECORD_READ)
+op("PUT", "/pnp/processes/{id}", "records", "operator", "Change the process of a board", body="ProcessInput", ok=(200, "Process", "application/json"),
+   errors=["bad_record", "unknown_record", "record_conflict", "storage"], **RECORD_WRITE,
+   desc="`revision` is the one that was read, else `409 record_conflict`. A phase that has begun keeps its name, its tasks and its load-out, and its state never goes back.")
+op("DELETE", "/pnp/processes/{id}", "records", "operator", "Remove the process of a board", errors=["unknown_record", "storage"], **RECORD_WRITE)
+op("GET", "/laser/material-tests", "records", "viewer", "List the results of the material tests of a laser, the newest first", ok=(200, "MaterialTestList", "application/json"),
+   query=[q("material", S, "Only the results of this material, in any letter case.")], **RECORD_READ)
+op("POST", "/laser/material-tests", "records", "operator", "Keep the result of a material test", body="MaterialInput", ok=(201, "MaterialTest", "application/json"),
+   errors=["bad_record", "too_big", "storage"], **RECORD_WRITE, desc="2000 results at the most. A record only: it changes no limit of a machine.")
+op("DELETE", "/laser/material-tests/{id}", "records", "operator", "Remove the result of a material test", errors=["unknown_record", "storage"], **RECORD_WRITE)
 
 # ---------------------------------------------------------------------------------------------------------------------------------------
 # Building the document

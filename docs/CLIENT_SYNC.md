@@ -240,6 +240,14 @@ Four keys are new in the contract (`laser_vector_bridges`, `laser_live_adjust`, 
 * the screen of a running laser job offers the adjustment only when `detail.live_adjust.enabled` is true, draws its sliders inside `detail.live_adjust.bounds` (`power_pct` and `speed_pct`, each with `min` and `max`) and sends `POST /work/machines/{id}/laser/adjust` with whole percents; whatever a client lets a person type, the server decides (`422 laser_adjust_limit`) and the client shows the values the answer gives (`power_pct`, `speed_pct`, `was`, `bounds`);
 * a client never sends a value above the bounds, and its own ceiling for raising a value can only be lower than the one of the server.
 
+## Kerf, hatch, sub-layers and the records of PNP and LASER
+
+One key is new in the contract (`laser_vector_shape`, `write.via = "file"`, in the group `machines`) and three codes in `docs/error-codes.json` (`bad_record` 422, `record_conflict` 409, `unknown_record` 404), each with its sentence in the eight languages of a client. New routes `GET|POST /api/v1/pnp/processes`, `GET|PUT|DELETE /api/v1/pnp/processes/{id}`, `GET|POST /api/v1/laser/material-tests` and `DELETE /api/v1/laser/material-tests/{id}` (`docs/API.md`). Then:
+
+* an operation carries `kerf_mm`, `kerf_side` (mode `cut`), `hatch_spacing_mm`, `hatch_angle_deg`, `hatch_cross` and `overscan_mm` (mode `engrave`) only while `detail.vector_shape` of the machine is true; the client reads `view.shape` of the job and keeps its note that the server ignores them while it is false;
+* a sub-layer is sent as one more operation on its layer, with any server;
+* a client that changes a process sends the `revision` it read and, on `409 record_conflict`, reads it again and shows both, never writing over the other one by itself.
+
 ## Scheduled jobs
 
 Two keys are new in the contract, in the group `machines`: the switch `job_schedule_enabled` (off by default, looser when on) and `job_schedule_grace_min` (minutes, 5 by default), both changed with `PUT /auth/policy`. New routes `GET|POST /api/v1/work/schedules` and `DELETE /api/v1/work/schedules/{id}`, new error codes `schedule_off`, `bad_schedule_time` and `unknown_schedule`, and new kinds of notification `schedule.queued`, `schedule.missed` and `schedule.failed` (`docs/API.md`). Studio has them; the phone applications do not yet, and no notice is sent to a phone.
