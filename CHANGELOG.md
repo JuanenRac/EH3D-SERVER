@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.4.8] - Server: paste dispenser and head check, PNP process records, laser vector shape and M7
+
 ### Changed
 
 - **Registering a node to update asks for the password of the login again** (and the code of the second step), as sending an image does: `POST /node-updates` without `account_password` answers `403 account_password_required`. Clients have to follow (`docs/CLIENT_SYNC.md`).
