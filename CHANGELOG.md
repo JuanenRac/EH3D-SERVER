@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.4.9] - Server: security fixes, head check setting, phone head outputs and passwords for PnP nodes
+
 ### Security
 
 - **On Windows a data folder that the server creates is closed to other accounts** (its owner, the system and the administrators keep access). A folder that already exists is not changed; `docs/DEPLOY.md` tells how to close it. Tried only in the tests.
