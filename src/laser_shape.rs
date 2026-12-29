@@ -305,8 +305,8 @@ pub fn hatch_lines(
         let y = y_of(k);
         let back = |x: f64| (x * cos - y * sin, x * sin + y * cos);
         let runs: Vec<(Pt, Pt)> = xs
-            .chunks_exact(2)
-            .filter(|c| c[1] - c[0] > 1e-9)
+            .chunks(2)
+            .filter(|c| c.len() == 2 && c[1] - c[0] > 1e-9)
             .map(|c| (back(c[0]), back(c[1])))
             .collect();
         if !runs.is_empty() {
