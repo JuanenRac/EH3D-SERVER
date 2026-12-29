@@ -522,9 +522,9 @@ SCHEMAS.update({
     "NewPnpNode": obj({
         "id": s("Lowercase letters, digits and hyphens (up to 32); empty: the server gives `<kind>-<n>`."), "kind": {"type": "string", "enum": ["feeder", "head"]},
         "name": s(), "address": s("`host:port` of the node."), "token": s("The token of the node (no spaces); it is kept and never shown."),
-        "machine": s("A machine of the plugin `pnp`."), "enabled": B,
-    }, ["kind", "name", "address"]),
-    "PnpNodeChange": obj({"name": s(), "address": s(), "token": s("`********` keeps the token."), "machine": s(), "enabled": B}),
+        "machine": s("A machine of the plugin `pnp`."), "enabled": B, **PROOF,
+    }, ["kind", "name", "address", "account_password"]),
+    "PnpNodeChange": obj({"name": s(), "address": s(), "token": s("`********` keeps the token."), "machine": s(), "enabled": B, **PROOF}),
     "PnpActuator": obj({"id": I, "configured": B, "mode": {"type": "string", "enum": ["onoff", "pwm"]}, "percent": I, "timed_out": B}, ["id", "configured", "mode", "percent", "timed_out"]),
     "PnpDispenser": obj({"configured": B, "phase": {"type": "string", "enum": ["idle", "pulsing", "retracting", "priming"]}, "busy": B, "pulses": I}, ["configured", "phase", "busy", "pulses"]),
     "PnpHeadOutputs": obj({"actuators": arr(ref("PnpActuator")), "dispenser": ref("PnpDispenser"), "evidence": S, "simulator_only": B}, ["actuators", "dispenser", "evidence", "simulator_only"]),
@@ -558,17 +558,17 @@ PNP_OFF = ["pnp_nodes_off"]
 op("GET", "/pnp/nodes", "pnp", "viewer", "List the nodes of the pick-and-place machines", scope="machines:view", ok=(200, "PnpNodeList", "application/json"), errors=PNP_OFF,
    desc="What the poller found last; no connection is opened by this request.")
 op("POST", "/pnp/nodes", "pnp", "admin", "Register a feeder or head node", scope="machines:manage", body="NewPnpNode", ok=(201, "PnpNode", "application/json"),
-   errors=PNP_OFF + ["bad_pnp_node", "pnp_node_exists", "pnp_nodes_full"],
-   example={"kind": "feeder", "name": "Feeders left", "address": "192.168.0.60:80", "token": "the-token-of-the-node", "machine": "pnp-1"})
+   errors=PNP_OFF + ["bad_pnp_node", "pnp_node_exists", "pnp_nodes_full", *PROOF_ERRORS], desc="Only a person who logged in, with `account_password` (and `code` with the second step on).",
+   example={"kind": "feeder", "name": "Feeders left", "address": "192.168.0.60:80", "token": "the-token-of-the-node", "machine": "pnp-1", "account_password": "the password of the login"})
 op("GET", "/pnp/nodes/{id}", "pnp", "viewer", "Read a node with what it said last", scope="machines:view", ok=(200, "PnpNode", "application/json"), errors=PNP_OFF + ["unknown_pnp_node"])
 op("PUT", "/pnp/nodes/{id}", "pnp", "admin", "Change a node", scope="machines:manage", body="PnpNodeChange", ok=(200, "PnpNode", "application/json"),
-   errors=PNP_OFF + ["unknown_pnp_node", "bad_pnp_node", "pnp_node_exists"], desc="What is left out stays. A node whose address, token or switch changes starts again from `unknown`.")
+   errors=PNP_OFF + ["unknown_pnp_node", "bad_pnp_node", "pnp_node_exists", *PROOF_ERRORS], desc="What is left out stays. A node whose address, token or switch changes starts again from `unknown`. A change of the address, the token or the machine is for a person who logged in, with `account_password` (and `code` with the second step on).")
 op("DELETE", "/pnp/nodes/{id}", "pnp", "admin", "Remove a node", scope="machines:manage", errors=PNP_OFF + ["unknown_pnp_node"])
 op("POST", "/pnp/nodes/{id}/poll", "pnp", "operator", "Ask a node now", scope="jobs:prepare", ok=(200, "PnpNode", "application/json"), errors=PNP_OFF + ["unknown_pnp_node", "pnp_node_disabled"],
    desc="Asks the node for its status and then for a read that needs its token, and gives the node as the server sees it (the poller does the same on a timer).")
 HEAD_ERR = ["pnp_nodes_off", "unknown_pnp_node", "bad_pnp_node", "pnp_node_disabled", "pnp_node_refused", "pnp_node_unreachable"]
 HEAD_ON_ERR = HEAD_ERR + ["pnp_head_outputs_off", "forbidden", "phone_start_refused", "motion_locked", "pnp_node_busy", "pnp_node_not_ready"]
-HEAD_ON = " Switching something on is off until `pnp_head_outputs_enabled`, is for a person (never a token of a program nor a phone), from Studio with the password typed again, on a ready head node with no job on its machine. Simulator only."
+HEAD_ON = " Switching something on is off until `pnp_head_outputs_enabled`, is for a person (never a token of a program), from Studio with the password typed again, from a phone only with `pnp_head_phone_outputs` on and the password typed again, on a ready head node with no job on its machine. Simulator only."
 op("GET", "/pnp/nodes/{id}/outputs", "pnp", "viewer", "Read the actuators and the paste dispenser of a head node", scope="machines:view", ok=(200, "PnpHeadOutputs", "application/json"),
    errors=HEAD_ERR + ["pnp_head_outputs_off"], desc="Read from the node at the moment. Off until `pnp_head_outputs_enabled`. Simulator only.")
 op("POST", "/pnp/nodes/{id}/actuator", "pnp", "operator", "Set one actuator of a head node", scope="jobs:start", body="PnpActuatorOrder", ok=(200, "PnpActuatorAnswer", "application/json"),
@@ -1173,7 +1173,7 @@ op("POST", "/work/jobs/{id}/authorize", "work", "operator", "Authorize the hash 
    desc="A person says that what the job will do is what they were shown: the body is the `toolpath_sha256` of the job. The server records who authorised which hash. A hash that is not the job's is `409 stale_authorization`. A token of the `phoenix` or `cam` template can never hold the scope `jobs:authorize`.",
    example={"toolpath_sha256": "3b1f0000000000000000000000000000000000000000000000000000000000aa"})
 op("POST", "/work/jobs/{id}/start", "work", "operator", "Start a queued job", scope="jobs:start", body="WorkJobHash", body_required=False, ok=(200, "WorkJob", "application/json"),
-   errors=WJOB_ERR + ["not_ready", "stale_authorization", "authorization_required", "pnp_node_not_ready", "bad_request", "machine_busy", "unknown_machine", "bad_plugin_request", "laser_estop_latched", "pnp_feeder_short", "machine_alarm", "printer_latched",
+   errors=WJOB_ERR + ["not_ready", "stale_authorization", "authorization_required", "pnp_node_not_ready", "pnp_head_check_missing", "bad_request", "machine_busy", "unknown_machine", "bad_plugin_request", "laser_estop_latched", "pnp_feeder_short", "machine_alarm", "printer_latched",
                                                     "printer_disconnected", "printer_untrusted", "bambu_lan_off", "enclosure_open", "air_assist_off", "focus_not_checked", "phone_start_refused", "update_pending"],
    desc="One job at a time on a machine, and none while an update of the server waits or runs (`409 update_pending`). A queue does not start by itself unless the machine is set to (`auto_start_queue` of a `printer3d` machine, off by default).")
 op("POST", "/work/jobs/{id}/pause", "work", "operator", "Hold a running job", scope="jobs:start", ok=(200, "WorkJob", "application/json"),

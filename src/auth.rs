@@ -1368,6 +1368,18 @@ impl Auth {
         }
     }
 
+    /// As [`Auth::use_motion`], for an order that needs the password typed whatever the login is (a phone switching an output on): true only when this login has
+    /// an unlock that still lasts, which then lasts `secs` from now.
+    pub fn use_typed_unlock(&mut self, token: &str, now: u64, secs: u64) -> bool {
+        match self.sessions.get_mut(&sha(token)) {
+            Some(s) if s.motion_until > now => {
+                s.motion_until = now + secs;
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// The login of `token` may not move a machine again until its password is typed.
     pub fn lock_motion(&mut self, token: &str) {
         if let Some(s) = self.sessions.get_mut(&sha(token)) {

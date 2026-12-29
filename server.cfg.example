@@ -185,6 +185,14 @@ bambu_write_heat_max_s = 1800
 pnp_nodes_enabled = false
 # Pass on to a head node the orders of its paste dispenser, its generic actuators and its check on itself (which opens the valves). Off: nothing is switched on through the server. Simulator only.
 pnp_head_outputs_enabled = false
+
+# A job of a pick-and-place machine starts only when every head node of the machine has passed its check on itself since the server started (off by default).
+# Also a switch of the security page; taking it off there asks for the password.
+pnp_head_check_required = false
+
+# A login of a phone may switch outputs of a head on, typing the password again, never while a job runs (off by default; needs pnp_head_outputs_enabled).
+# Also a switch of the security page.
+pnp_head_phone_outputs = false
 # The most nodes in the list (1 to 200).
 pnp_nodes_max = 32
 # Every how many seconds each node is asked (1 to 3600), how long a node may be quiet before it is silent and not ready (2 to 3600, never less than two polls) and how long a request may take (1 to 30).

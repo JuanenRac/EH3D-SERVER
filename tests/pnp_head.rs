@@ -30,6 +30,8 @@ struct Head {
     check_cut: bool,
     /// A firmware that does not know the check.
     old_firmware: bool,
+    /// The check runs to its end and finds a fault.
+    check_fails: bool,
     /// Every order with the token that is not a read of the status: `METHOD path`.
     orders: Vec<String>,
 }
@@ -96,6 +98,10 @@ fn answer(h: &mut Head, method: &str, path: &str, authorised: bool) -> (u16, Val
         "/api/selftest" if h.check_cut => (
             409,
             json!({"ok": false, "why": "stopped", "ran": true, "checks": []}),
+        ),
+        "/api/selftest" if h.check_fails => (
+            200,
+            json!({"ok": false, "why": "failed", "ran": true, "checks": []}),
         ),
         "/api/selftest" => (
             200,
@@ -200,7 +206,7 @@ async fn register(s: &Server, boss: &str, kind: &str, address: &str, machine: &s
         Method::POST,
         "/api/v1/pnp/nodes",
         Some(boss),
-        Some(json!({"kind": kind, "name": kind, "address": address, "token": TOKEN, "machine": machine})),
+        Some(json!({"kind": kind, "name": kind, "address": address, "token": TOKEN, "machine": machine, "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{v}");
@@ -512,4 +518,161 @@ async fn the_stop_of_every_machine_switches_the_outputs_of_the_heads_off() {
     head.lock().unwrap().mute = true;
     let m = stop_all(&s, &boss, &id).await;
     assert_eq!(m["outcome"], "not_reached", "{m}");
+}
+
+async fn switch(
+    s: &Server,
+    token: &str,
+    key: &str,
+    value: bool,
+    password: Option<&str>,
+) -> (u16, Value) {
+    let mut body = json!({"key": key, "value": value, "confirm_weak": true});
+    if let Some(password) = password {
+        body["account_password"] = json!(password);
+    }
+    let (status, v) = call(
+        s,
+        Method::PUT,
+        "/api/v1/auth/policy",
+        Some(token),
+        Some(body),
+    )
+    .await;
+    (status.as_u16(), v)
+}
+
+/// A pick-and-place machine with a job that is queued on it; the path that starts the job.
+async fn queued_job(s: &Server, boss: &str, machine: &str) -> String {
+    let (status, v) = call(
+        s,
+        Method::POST,
+        "/api/v1/work/machines",
+        Some(boss),
+        Some(json!({"id": machine, "name": machine, "plugin": "pnp", "settings": {"sim_rate": 0}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{v}");
+    let (status, job) = call(
+        s,
+        Method::POST,
+        "/api/v1/work/jobs",
+        Some(boss),
+        Some(json!({"machine": machine, "name": "feeders", "request": {"kind": "load_feeders", "feeders": [{"slot": 1, "part": "A", "count": 10}]}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{job}");
+    format!("/api/v1/work/jobs/{}/start", job["id"].as_str().unwrap())
+}
+
+async fn start(s: &Server, token: &str, path: &str) -> (u16, Value) {
+    let (status, v) = call(s, Method::POST, path, Some(token), None).await;
+    (status.as_u16(), v)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn with_the_switch_on_a_pick_and_place_job_waits_for_a_passed_check_of_the_head() {
+    let s = nodes_on("pnph-required", true);
+    let boss = admin(&s).await;
+    let first = queued_job(&s, &boss, "p1").await;
+    let lone = queued_job(&s, &boss, "p2").await;
+    let head = Node::default();
+    let id = register(&s, &boss, "head", &start_head(head.clone()).await, "p1").await;
+    let person = studio(&s, &boss).await;
+    unlock(&s, &person).await;
+    let (status, v) = post(&s, &boss, &id, "poll", None).await;
+    assert_eq!(status, 200, "{v}");
+
+    // turning it on asks for no password
+    let (status, v) = switch(&s, &boss, "pnp_head_check_required", true, None).await;
+    assert_eq!(status, 200, "{v}");
+    for path in [&first, &lone] {
+        let (status, v) = start(&s, &person, path).await;
+        assert_eq!(
+            (status, v["error"].as_str()),
+            (409, Some("pnp_head_check_missing")),
+            "{v}"
+        );
+    }
+    // a check that finds a fault does not count
+    head.lock().unwrap().check_fails = true;
+    let (status, v) = post(&s, &person, &id, "selftest", None).await;
+    assert_eq!(status, 200, "{v}");
+    let (status, v) = start(&s, &person, &first).await;
+    assert_eq!(
+        v["error"].as_str(),
+        Some("pnp_head_check_missing"),
+        "{status} {v}"
+    );
+    head.lock().unwrap().check_fails = false;
+    let (status, v) = post(&s, &person, &id, "selftest", None).await;
+    assert_eq!(status, 200, "{v}");
+    let (status, v) = start(&s, &person, &first).await;
+    assert_eq!(status, 200, "{v}");
+
+    // taking it off asks for the password
+    let (status, v) = switch(&s, &boss, "pnp_head_check_required", false, None).await;
+    assert_eq!(
+        (status, v["error"].as_str()),
+        (403, Some("account_password_required")),
+        "{v}"
+    );
+    let (status, v) = switch(
+        &s,
+        &boss,
+        "pnp_head_check_required",
+        false,
+        Some("una-clave-larga"),
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    let (status, v) = start(&s, &person, &lone).await;
+    assert_eq!(status, 200, "{v}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_switches_outputs_on_only_with_the_switch_and_the_password() {
+    let s = nodes_on("pnph-phone", true);
+    let boss = admin(&s).await;
+    let head = Node::default();
+    let id = register(&s, &boss, "head", &start_head(head.clone()).await, "").await;
+    add_user(&s, &boss, "oper1", "operator").await;
+    let phone = login(&s, "oper1", "android").await;
+    unlock(&s, &phone).await;
+    refused_all(&s, &phone, &id, 403, "phone_start_refused").await;
+
+    let (status, v) = switch(&s, &boss, "pnp_head_phone_outputs", true, None).await;
+    assert_eq!(
+        (status, v["error"].as_str()),
+        (403, Some("account_password_required")),
+        "{v}"
+    );
+    let (status, v) = switch(
+        &s,
+        &boss,
+        "pnp_head_phone_outputs",
+        true,
+        Some("una-clave-larga"),
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+
+    // a login of a phone that has not typed its password again switches nothing on
+    let other = login(&s, "oper1", "android").await;
+    refused_all(&s, &other, &id, 403, "motion_locked").await;
+    let program = scoped_token(&s, &boss, "operator", &["jobs:start"]).await;
+    refused_all(&s, &program, &id, 403, "forbidden").await;
+    assert!(orders(&head).is_empty(), "{:?}", orders(&head));
+    let order = Some(json!({"actuator": 1, "percent": 40}));
+    let (status, v) = post(&s, &phone, &id, "actuator", order).await;
+    assert_eq!(status, 200, "{v}");
+    for (what, body) in off_orders() {
+        let (status, v) = post(&s, &other, &id, what, body).await;
+        assert_eq!(status, 200, "{what}: {v}");
+    }
+
+    // closing it asks nothing and closes at once
+    let (status, v) = switch(&s, &boss, "pnp_head_phone_outputs", false, None).await;
+    assert_eq!(status, 200, "{v}");
+    refused_all(&s, &phone, &id, 403, "phone_start_refused").await;
 }

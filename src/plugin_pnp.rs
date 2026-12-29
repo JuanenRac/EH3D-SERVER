@@ -159,6 +159,11 @@ impl MachinePlugin for PnpPlugin {
                 format!("the node {node} is {health}"),
             ));
         }
+        if st.policy.get().pnp_head_check_required {
+            if let Some(why) = st.pnp_nodes.head_check_missing(machine) {
+                return Err(PluginError::Coded("pnp_head_check_missing", why));
+            }
+        }
         self.engine.start(machine, native_id)
     }
 

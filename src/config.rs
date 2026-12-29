@@ -136,6 +136,10 @@ pub struct ServerConfig {
     /// Whether the server passes on to a head node the orders of its paste dispenser, its generic actuators and its check on itself (`/api/v1/pnp/nodes/{id}/…`). Off by
     /// default: with it off nothing is switched on through the server. Read when the server starts.
     pub pnp_head_outputs_enabled: bool,
+    /// Whether a job of a pick-and-place machine starts only after the head node of the machine passed its check on itself (switch `pnp_head_check_required`).
+    pub pnp_head_check_required: bool,
+    /// Whether a login of a phone may switch outputs of a head on, with the password typed again (switch `pnp_head_phone_outputs`).
+    pub pnp_head_phone_outputs: bool,
     /// Whether the server reads the version of the firmware of the nodes and tells which need a look (`/api/v1/nodes/versions`). Off by default; read only: the server never
     /// updates a node. Read when the server starts.
     pub node_versions_enabled: bool,
@@ -515,6 +519,8 @@ impl Default for ServerConfig {
             pnp_node_silence_s: 20,
             pnp_node_timeout_s: 3,
             pnp_head_outputs_enabled: false,
+            pnp_head_check_required: false,
+            pnp_head_phone_outputs: false,
             node_versions_enabled: false,
             node_version_feeder: String::new(),
             node_version_head: String::new(),
@@ -1058,6 +1064,10 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
             "pnp_node_silence_s" => {
                 c.pnp_node_silence_s = number(&key, value, 2, 3_600).map_err(at)?
             }
+            "pnp_head_check_required" => {
+                c.pnp_head_check_required = flag(&key, value).map_err(at)?
+            }
+            "pnp_head_phone_outputs" => c.pnp_head_phone_outputs = flag(&key, value).map_err(at)?,
             "pnp_head_outputs_enabled" => {
                 c.pnp_head_outputs_enabled = flag(&key, value).map_err(at)?
             }

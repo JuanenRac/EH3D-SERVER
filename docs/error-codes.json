@@ -830,6 +830,11 @@
     "status": 409
   },
   {
+    "code": "pnp_head_check_missing",
+    "description": "The server asks for a passed check of the head before a pick-and-place job (pnp_head_check_required), and this machine has none.",
+    "status": 409
+  },
+  {
     "code": "pnp_head_outputs_off",
     "description": "The dispenser, the actuators and the check of a head node are switched off on this server (pnp_head_outputs_enabled).",
     "status": 501

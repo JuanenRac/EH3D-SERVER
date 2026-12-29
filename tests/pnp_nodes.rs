@@ -193,7 +193,8 @@ fn nodes_on(name: &str) -> Server {
     })
 }
 
-async fn register(s: &Server, boss: &str, body: Value) -> Value {
+async fn register(s: &Server, boss: &str, mut body: Value) -> Value {
+    body["account_password"] = json!("una-clave-larga");
     let (status, v) = call(s, Method::POST, "/api/v1/pnp/nodes", Some(boss), Some(body)).await;
     assert_eq!(status, StatusCode::CREATED, "{v}");
     v
@@ -519,7 +520,7 @@ async fn the_roles_and_the_scopes_of_the_routes_and_the_audit_without_the_token(
         Method::POST,
         "/api/v1/pnp/nodes",
         Some(&boss),
-        Some(json!({"kind": "robot", "name": "r", "address": "127.0.0.1:2"})),
+        Some(json!({"kind": "robot", "name": "r", "address": "127.0.0.1:2", "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(
@@ -544,7 +545,7 @@ async fn the_roles_and_the_scopes_of_the_routes_and_the_audit_without_the_token(
         Method::POST,
         "/api/v1/pnp/nodes",
         Some(&boss),
-        Some(json!({"kind": "head", "name": "h", "address": "127.0.0.1:9"})),
+        Some(json!({"kind": "head", "name": "h", "address": "127.0.0.1:9", "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(
@@ -702,7 +703,7 @@ async fn a_node_that_refuses_the_token_says_something_that_is_not_its_contract_o
         Method::PUT,
         "/api/v1/pnp/nodes/head-1",
         Some(&boss),
-        Some(json!({"token": "right-token"})),
+        Some(json!({"token": "right-token", "account_password": "una-clave-larga"})),
     )
     .await;
     assert_eq!(poll(&s, &boss, "head-1").await["health"], "ok");
@@ -1102,4 +1103,63 @@ async fn with_a_fixed_seed_the_health_follows_the_node_through_a_made_up_life() 
             );
         }
     }
+}
+
+#[tokio::test]
+async fn registering_or_moving_a_node_asks_for_the_password_of_the_login_again() {
+    let s = nodes_on("pnpn-proof");
+    let boss = admin(&s).await;
+    let mut body =
+        json!({"kind": "head", "name": "Head", "address": "127.0.0.1:9", "token": "tok"});
+    let add = "/api/v1/pnp/nodes";
+    let node = "/api/v1/pnp/nodes/head-1";
+    let program = common::scoped_token(&s, &boss, "admin", &["machines:manage"]).await;
+    let (status, v) = call(&s, Method::POST, add, Some(&boss), Some(body.clone())).await;
+    assert_eq!(
+        (status, v["error"].clone()),
+        (StatusCode::FORBIDDEN, json!("account_password_required")),
+        "{v}"
+    );
+    body["account_password"] = json!("not-the-password");
+    let (status, v) = call(&s, Method::POST, add, Some(&boss), Some(body.clone())).await;
+    assert!(status.is_client_error(), "{v}");
+    body["account_password"] = json!("una-clave-larga");
+    let (status, v) = call(&s, Method::POST, add, Some(&program), Some(body.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{v}");
+    register(&s, &boss, body).await;
+
+    // what moves the node asks again; the name, the switch and what is sent back unchanged do not
+    for change in [
+        json!({"address": "127.0.0.1:10"}),
+        json!({"token": "another"}),
+    ] {
+        let (status, v) = call(&s, Method::PUT, node, Some(&boss), Some(change.clone())).await;
+        assert_eq!(
+            (status, v["error"].clone()),
+            (StatusCode::FORBIDDEN, json!("account_password_required")),
+            "{change}: {v}"
+        );
+    }
+    make_machine(&s, &boss, "p1").await;
+    let (status, v) = call(
+        &s,
+        Method::PUT,
+        node,
+        Some(&boss),
+        Some(json!({"machine": "p1"})),
+    )
+    .await;
+    assert_eq!(
+        (status, v["error"].clone()),
+        (StatusCode::FORBIDDEN, json!("account_password_required")),
+        "{v}"
+    );
+    let same = json!({"name": "Renamed", "address": "127.0.0.1:9", "token": "********", "machine": "", "enabled": false});
+    let (status, v) = call(&s, Method::PUT, node, Some(&boss), Some(same)).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    let moved =
+        json!({"address": "127.0.0.1:10", "machine": "p1", "account_password": "una-clave-larga"});
+    let (status, v) = call(&s, Method::PUT, node, Some(&boss), Some(moved)).await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    assert_eq!(v["address"], "127.0.0.1:10", "{v}");
 }

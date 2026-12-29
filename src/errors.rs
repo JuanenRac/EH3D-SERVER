@@ -178,6 +178,7 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("phone_start_refused", 403, "A phone sets no CNC, laser or Bungard machine going: its CNC and laser files wait held, its Bungard jobs are prepared only, and a person starts them at Studio or at a panel. With auth_start_needs_station on a login that was not made at a registered station counts as a phone, whatever application it names, and such a login switches no heater or fan of a printer on and starts no job of a 3D printer; switching off and stopping stay open."),
     ("plugin_failed", 502, "The plugin or the machine behind it failed while doing this."),
     ("pnp_feeder_short", 409, "A part of the placement job is in no feeder of the pick-and-place machine, or the feeders hold fewer than the job needs while the machine requires the stock."),
+    ("pnp_head_check_missing", 409, "The server asks for a passed check of the head before a pick-and-place job (pnp_head_check_required), and this machine has none."),
     ("pnp_head_outputs_off", 501, "The dispenser, the actuators and the check of a head node are switched off on this server (pnp_head_outputs_enabled)."),
     ("pnp_node_busy", 409, "A job runs on the machine of this head node, so nothing else is switched on."),
     ("pnp_node_disabled", 409,"The node of the pick-and-place machine is switched off, so it is not asked."),

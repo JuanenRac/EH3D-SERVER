@@ -146,6 +146,8 @@ Four more switches open the few orders a machine of the plugin `bambu` may send,
 
 `node_update_enabled` (off by default, takes effect at once) opens the update of the firmware of the drilling nodes from the server.
 
+`pnp_head_check_required` (off by default, takes effect at once) makes a pick-and-place job start only after the head of its machine passed its check; turning it on asks nothing, turning it off asks for the password of the login. `pnp_head_phone_outputs` (off by default, takes effect at once) lets a login of a phone switch outputs of a head on with the password typed again; turning it on is a looser value (`confirm_weak` and the password).
+
 `tokens_manage_accounts` (off by default, takes effect at once) lets a token of a program with the administrator's scopes make users and tokens, rotate tokens, set passwords, enable users and raise roles (see "Two-step sign-in", "Asked again on the accounts"). Only a person switches it on, with the confirmation of a looser value and the password of the login again.
 
 `hand_motion_enabled` (off by default, takes effect at once) opens the jog of a CNC machine and the test fire of a laser; turning it on needs the confirmation of a looser value.

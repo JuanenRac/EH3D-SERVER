@@ -6,9 +6,9 @@
 //! The paste dispenser, the generic actuators and the check of a head node, under `/api/v1/pnp/nodes/:id`.
 //!
 //! Whatever switches something on (an actuator above 0, a pulse or a priming, the check, which opens the valves) needs all of this: the switch
-//! `pnp_head_outputs_enabled` of `server.cfg` (off by default), a person and never a token of a program, the role `operator` and the scope `jobs:start`, a login that
-//! is not one of a phone, from Studio the password typed again (`POST /api/v1/auth/motion-unlock`), a head node that is ready when asked now, and no job running on
-//! the machine the node belongs to. Switching off and stopping are open to any valid login or token, with the switch on or off: they only make the machine safer.
+//! `pnp_head_outputs_enabled` of `server.cfg` (off by default), a person and never a token of a program, the role `operator` and the scope `jobs:start`, from Studio
+//! the password typed again (`POST /api/v1/auth/motion-unlock`), a head node that is ready when asked now, and no job running on the machine the node belongs to. A
+//! phone is refused unless the switch `pnp_head_phone_outputs` is on (off by default), and then it always types the password again. Switching off and stopping are open to any valid login or token, with the switch on or off: they only make the machine safer.
 
 use std::time::Duration;
 
@@ -79,15 +79,20 @@ async fn may_switch_on(
             "a person switches the outputs of a head on, never a token of a program",
         ));
     }
-    if crate::api_work::from_a_phone(s, who, token) {
+    let phone = crate::api_work::from_a_phone(s, who, token);
+    if phone && !s.policy.get().pnp_head_phone_outputs {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "phone_start_refused",
-            "a phone switches no output of a head on: a person does it at Studio or at a panel; switching off and stopping stay open",
+            "a phone switches no output of a head on unless the server allows it (pnp_head_phone_outputs); switching off and stopping stay open",
         ));
     }
     let node = head_node(s, id)?;
-    crate::api_work::need_motion(s, token)?;
+    if phone {
+        crate::api_work::need_typed_unlock(s, token)?;
+    } else {
+        crate::api_work::need_motion(s, token)?;
+    }
     if !node.machine.is_empty() && crate::stop_all::active_job(s, &node.machine).is_some() {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
