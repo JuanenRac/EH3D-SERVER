@@ -5,8 +5,8 @@
 // =============================================================================
 //! Notices on a phone through Firebase Cloud Messaging (HTTP v1), off unless `push_enabled` is on.
 //!
-//! A message carries no text and no name: only which of three things happened (`waiting`, `failed`, `finished`). The app words the notice in its own language and
-//! asks this server for the rest, so nothing about a machine or a file passes through Google. The server needs the service account file of the owner's own Firebase
+//! A message carries no text and no name: only which of four things happened (`waiting`, `failed`, `finished` of a job, or `node_certificate`: a node shows another
+//! certificate, told to the administrators only). The app words the notice in its own language and asks this server for the rest, so nothing about a machine or a file passes through Google. The server needs the service account file of the owner's own Firebase
 //! project (`push_service_account_file`); that file stays on this computer and its contents are never logged or answered.
 
 use std::collections::HashMap;
@@ -113,6 +113,23 @@ pub fn notice_for(before: Option<&str>, after: &str) -> Option<&'static str> {
         "waiting_operator" => Some("waiting"),
         "failed" if was_active || before == Some("ready") => Some("failed"),
         "done" | "cancelled" if was_active => Some("finished"),
+        _ => None,
+    }
+}
+
+/// The notice an event of the server asks for, with the least role whose phones get it. `seen` holds the last state of each job.
+pub fn event_notice(
+    seen: &mut HashMap<String, String>,
+    value: &Value,
+) -> Option<(&'static str, Role)> {
+    match value["type"].as_str()? {
+        "job" => {
+            let id = value["job"]["id"].as_str()?;
+            let after = value["job"]["state"].as_str()?;
+            let before = seen.insert(id.to_string(), after.to_string());
+            notice_for(before.as_deref(), after).map(|event| (event, Role::Operator))
+        }
+        "node_certificate_changed" => Some(("node_certificate", Role::Admin)),
         _ => None,
     }
 }
@@ -290,18 +307,18 @@ fn short(e: &ureq::Error) -> String {
     }
 }
 
-/// Sends a notice to every phone whose person may still run jobs, and forgets the phones Firebase no longer knows.
-pub fn deliver(state: &Shared, sender: &mut Sender, event: &str, now: u64) {
-    let operators: Vec<String> = state
+/// Sends a notice to every phone whose person still has the role `least`, and forgets the phones Firebase no longer knows.
+pub fn deliver(state: &Shared, sender: &mut Sender, event: &str, least: Role, now: u64) {
+    let told: Vec<String> = state
         .auth
         .locked()
         .users()
         .into_iter()
-        .filter(|(_, role, disabled)| !disabled && *role >= Role::Operator)
+        .filter(|(_, role, disabled)| !disabled && *role >= least)
         .map(|(name, _, _)| name)
         .collect();
     for device in state.push_devices.all() {
-        if !operators.contains(&device.user) {
+        if !told.contains(&device.user) {
             continue;
         }
         match sender.send(&device.token, event, now) {
@@ -314,7 +331,7 @@ pub fn deliver(state: &Shared, sender: &mut Sender, event: &str, now: u64) {
     }
 }
 
-/// Follows the events of the jobs and sends the notices. The switch is read for each one, so turning it off stops them at once.
+/// Follows the events of the jobs and of the certificates of the nodes, and sends the notices. The switch is read for each one, so turning it off stops them at once.
 pub fn spawn(state: Shared) -> std::thread::JoinHandle<()> {
     let mut events = state.events.subscribe();
     std::thread::spawn(move || {
@@ -330,15 +347,7 @@ pub fn spawn(state: Shared) -> std::thread::JoinHandle<()> {
             let Ok(value) = serde_json::from_str::<Value>(&text) else {
                 continue;
             };
-            let (Some("job"), Some(id), Some(after)) = (
-                value["type"].as_str(),
-                value["job"]["id"].as_str(),
-                value["job"]["state"].as_str(),
-            ) else {
-                continue;
-            };
-            let before = seen.insert(id.to_string(), after.to_string());
-            let Some(event) = notice_for(before.as_deref(), after) else {
+            let Some((event, least)) = event_notice(&mut seen, &value) else {
                 continue;
             };
             if !state.policy.get().push_enabled || state.push_devices.all().is_empty() {
@@ -356,7 +365,7 @@ pub fn spawn(state: Shared) -> std::thread::JoinHandle<()> {
                 }
             }
             if let Some(sender) = sender.as_mut() {
-                deliver(&state, sender, event, crate::jobs::now());
+                deliver(&state, sender, event, least, crate::jobs::now());
             }
         }
     })
@@ -389,6 +398,22 @@ mod tests {
         assert_eq!(notice_for(None, "done"), None);
         assert_eq!(notice_for(Some("done"), "done"), None);
         assert_eq!(notice_for(Some("ready"), "running"), None);
+    }
+
+    #[test]
+    fn a_changed_certificate_of_a_node_is_told_to_the_administrators_only() {
+        let mut seen = HashMap::new();
+        assert_eq!(
+            event_notice(&mut seen, &json!({"type": "node_certificate_changed"})),
+            Some(("node_certificate", Role::Admin))
+        );
+        assert_eq!(event_notice(&mut seen, &json!({"type": "pnp_node"})), None);
+        let job = |state: &str| json!({"type": "job", "job": {"id": "j1", "state": state}});
+        assert_eq!(event_notice(&mut seen, &job("running")), None);
+        assert_eq!(
+            event_notice(&mut seen, &job("done")),
+            Some(("finished", Role::Operator))
+        );
     }
 
     #[test]

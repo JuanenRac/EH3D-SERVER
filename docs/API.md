@@ -733,11 +733,11 @@ With `mqtt_publish_enabled` on (off by default) the server publishes its state o
 
 ## Notices on a phone
 
-With `push_enabled` on (off by default) the server sends the registered phones a message through Firebase Cloud Messaging when a job starts waiting for the operator, fails, or ends after running. The message carries no name and no text, only `data.eh3d` = `waiting`, `failed` or `finished`: the app words the notice and asks this server for the rest. The server needs the service account file of your own Firebase project (`push_service_account_file`); it holds a private key and stays on the server.
+With `push_enabled` on (off by default) the server sends the registered phones a message through Firebase Cloud Messaging when a job starts waiting for the operator, fails, or ends after running, and, to the phones of the administrators only, when a node reached over HTTPS shows another certificate than the confirmed one (once for each change, noticed when the server next talks to the node). The message carries no name and no text, only `data.eh3d` = `waiting`, `failed`, `finished` or `node_certificate`: the app words the notice and asks this server for the rest. The server needs the service account file of your own Firebase project (`push_service_account_file`); it holds a private key and stays on the server.
 
 | Request | Who | What |
 |---|---|---|
 | `POST /api/v1/push/devices` `{"token": "..."}` | a person, operator or administrator | Registers the phone; answers `{"registered": true, "enabled": <push_enabled>}`. At most 100 phones, and 5 for each person (a sixth of the same person is refused with 400). |
 | `DELETE /api/v1/push/devices` `{"token": "..."}` | the same | Takes it away; answers `{"removed": true or false}`. |
 
-A phone gets notices while the account that registered it may run jobs. A phone Firebase no longer knows is forgotten.
+A phone gets notices while the account that registered it may run jobs (`node_certificate`: while it is an administrator). A phone Firebase no longer knows is forgotten. The websocket also carries `{"type": "node_certificate_changed"}`, which names no node.

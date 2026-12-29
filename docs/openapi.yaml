@@ -5128,17 +5128,23 @@ paths:
       tags:
         - node-update
       summary: Register a node and make its key
-      description: "Only a person who logged in. The key is shown in this answer only. Role admin. Scope `machines:manage` if the token is limited by scopes."
+      description: "Only a person who logged in, with `account_password` (and `code` with the second step on). The key is shown in this answer only. Role admin. Scope `machines:manage` if the token is limited by scopes."
       x-role: admin
       x-scope: "machines:manage"
       x-error-codes:
+        - account_code_required
+        - account_password_required
         - bad_request
         - bad_update_node
         - forbidden
         - forbidden_scope
         - node_update_off
+        - throttled
+        - totp_invalid
+        - totp_used
         - unauthorized
         - update_node_exists
+        - wrong_password
       requestBody:
         required: true
         content:
@@ -5151,6 +5157,7 @@ paths:
               board: s3-eth
               address: "192.168.0.70:80"
               machine: bungard-1
+              account_password: the password of the login
       responses:
         "201":
           description: Done.
@@ -5168,22 +5175,22 @@ paths:
                 error: bad_request
                 detail: ""
         "401":
-          description: "Refused with `unauthorized`."
+          description: "Refused with `totp_invalid`, `totp_used`, `unauthorized`."
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
-                error: unauthorized
+                error: totp_invalid
                 detail: ""
         "403":
-          description: "Refused with `forbidden`, `forbidden_scope`."
+          description: "Refused with `account_code_required`, `account_password_required`, `forbidden`, `forbidden_scope`, `wrong_password`."
           content:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
-                error: forbidden
+                error: account_code_required
                 detail: ""
         "409":
           description: "Refused with `node_update_off`, `update_node_exists`."
@@ -5202,6 +5209,15 @@ paths:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
                 error: bad_update_node
+                detail: ""
+        "429":
+          description: "Refused with `throttled`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: throttled
                 detail: ""
   "/node-updates/{id}":
     delete:
@@ -20973,12 +20989,20 @@ components:
             - http
             - https
           default: http
+        account_password:
+          type: string
+          writeOnly: true
+          description: "The password of the login, typed again (a person)."
+        code:
+          type: string
+          description: "The code of the second step or a recovery code, for a person who has it on."
       required:
         - name
         - kind
         - board
         - address
         - machine
+        - account_password
       additionalProperties: false
     UpdateNodeCreated:
       type: object

@@ -4,8 +4,14 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- **Registering a node to update asks for the password of the login again** (and the code of the second step), as sending an image does: `POST /node-updates` without `account_password` answers `403 account_password_required`. Clients have to follow (`docs/CLIENT_SYNC.md`).
+- **Docs:** `docs/CLIENT_SYNC.md` no longer says that Studio offers `accept_unsigned`; it never sends it.
+
 ### Added
 
+- **The administrators are told when the certificate of a node changes**, once for each change: a notification `node.certificate_changed` and, with `push_enabled` on, a message `node_certificate` to their phones. It carries no key, address or fingerprint, and the confirmed certificate is still never replaced. The change is noticed when the server next talks to the node. Tried only in the tests.
 - **A revision of a project can be withdrawn without deleting its file**, and restored (`POST /projects/{id}/revisions/{number}/withdraw` and `/restore`, for the owner and the administrators). It keeps who did it and when, is left out unless `?withdrawn=true` is given, and `head` goes back to the last revision in force. While withdrawn, no new revision, task, machine job, slice or derived artifact can be made from its file (`409 revision_withdrawn`). Both are audited. What was already queued is not touched. No client has a button for it yet. Two new error codes, `revision_withdrawn` and `unknown_revision`. Tried only in the tests.
 
 ## [0.4.7] - HTTPS to the nodes and fresh proof before sensitive actions

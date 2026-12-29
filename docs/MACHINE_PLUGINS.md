@@ -406,7 +406,7 @@ The first one is `hello` (no `id`): `{"last_id", "resumed", "resync", "clients"}
 
 ## The notifications
 
-A job that ends, fails, is held by the machine or waits at a dialog of the operator makes a notification for the person who asked for it: `GET /notifications` (`?unread=true`; the administrators see all), `POST /notifications/read` with `{"ids": [...]}` or `{"all": true}`. The `title` is in English; a client shows its own text for the `kind`. They are kept in memory, the last `notifications_keep`. The stream carries a `notification` event at the same moment, so an application can show it without polling.
+A node that shows another certificate than the confirmed one (`docs/NODE_UPDATE.md`) makes a notification `node.certificate_changed` for the administrators only, with `data` = `{"node", "name", "machine"}`, once for each change. A job that ends, fails, is held by the machine or waits at a dialog of the operator makes a notification for the person who asked for it: `GET /notifications` (`?unread=true`; the administrators see all), `POST /notifications/read` with `{"ids": [...]}` or `{"all": true}`. The `title` is in English; a client shows its own text for the `kind`. They are kept in memory, the last `notifications_keep`. The stream carries a `notification` event at the same moment, so an application can show it without polling.
 
 ## Roles, scopes and audit
 
