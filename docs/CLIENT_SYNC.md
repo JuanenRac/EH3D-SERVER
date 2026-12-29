@@ -179,6 +179,15 @@ Three keys are new in the contract: `bambu_read_enabled` (a switch of the securi
 
 **The real link of a `bambu` machine reads now.** `capabilities.network` and `detail.network` are `read_only` (`off` in the detail while `bambu_lan_enabled` is off). With `source: network` the state route answers `409 bambu_lan_off` or `502 bambu_source` where it answered `501 bambu_network_pending`, its `evidence` is `network` and `read.source_error` may be `bambu-link-lost`, `bambu-link-untrusted` or `bambu-link-refused`. Orders to such a machine are still `501 bambu_network_pending`: a client keeps its order controls hidden unless `detail.open_groups` names the group.
 
+### What the clients take from the files of a Bambu Lab printer
+
+A new switch of the security page, `bambu_allow_files_read` (`write.via = "policy"`, off by default, `risk: exposure`), three settings (`bambu_files_max_mb`, `tighten_only`, `stricter: lower`; `bambu_files_port` and `bambu_files_timeout_s`, of the file `server.cfg` only), five new codes (`bambu_files_off`, `bambu_files_busy`, `bambu_files_failed`, `bambu_file_not_found`, `bambu_file_too_large`) and two new routes for an operator with `machines:view`. A client that wants the files:
+
+* offers them only for a machine whose detail says `source: network`, and shows the sentence of the code when the answer is `409 bambu_files_off` or `409 bambu_lan_off`;
+* lists with `GET /work/machines/{id}/bambu/files` (`files` with `name` and `bytes`, `skipped`, `max_bytes`) and downloads with `GET /work/machines/{id}/bambu/files/{name}`, the name percent-encoded, as bytes (`application/octet-stream`);
+* treats a name as text of an unknown origin: it never uses it as a path on the computer of the person without cleaning it;
+* offers no upload, delete, rename or print: the server has none.
+
 ### What the clients take from the one list of the printers
 
 One new switch of the security page, `printers_machines_view` (off by default), and one new code, `printer_is_machine`. With the switch on, `GET /api/v1/printers` adds `origin` (`list` or `machine`) to every entry and `machine` to the ones of a machine. A client tells two printers apart by origin and id together (the same id may be in both), says which ones are machines and offers neither editing nor removing them. An entry without `origin` is one of the list.

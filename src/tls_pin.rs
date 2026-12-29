@@ -202,67 +202,114 @@ fn connect_with(
     unchecked: bool,
     timeout: Duration,
 ) -> Result<PinnedStream, PinError> {
-    let pinned = match pinned {
-        None => None,
-        Some(text) => Some(
-            crate::bambu::normalize_fingerprint(text)
-                .ok_or(PinError::Untrusted(TrustError::Malformed))?,
-        ),
-    };
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let shown = Arc::new(Mutex::new(None));
-    let verifier = Arc::new(PinVerifier {
-        pinned: pinned.clone(),
-        unchecked,
-        shown: shown.clone(),
-        algorithms: provider.signature_verification_algorithms,
-    });
-    let config = ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .map_err(|e| PinError::Down(format!("TLS cannot be set up: {e}")))?
-        .dangerous()
-        .with_custom_certificate_verifier(verifier)
-        .with_no_client_auth();
-    let mut connection = ClientConnection::new(Arc::new(config), server_name(host)?)
-        .map_err(|e| PinError::Down(format!("TLS cannot be set up: {e}")))?;
-    let mut socket = TcpStream::connect_timeout(&address(host, port)?, timeout)
+    let dialer = Dialer::new(host, port, pinned, unchecked)?;
+    let socket = TcpStream::connect_timeout(&address(host, port)?, timeout)
         .map_err(|e| PinError::Down(format!("{host}:{port} does not answer: {}", io_text(&e))))?;
-    let _ = socket.set_read_timeout(Some(timeout));
-    let _ = socket.set_write_timeout(Some(timeout));
-    let _ = socket.set_nodelay(true);
-    // the whole handshake has one limit of time
-    let until = Instant::now() + timeout;
-    while connection.is_handshaking() {
-        let mut bounded = Bounded {
-            sock: &mut socket,
-            until,
+    dialer.secure(socket, timeout)
+}
+
+/// The TLS settings of the connections to one server, kept so that a second connection to it (the data connection of an FTP transfer) is judged by the same pin and may
+/// take up the session of the first one, as some servers require.
+pub(crate) struct Dialer {
+    config: Arc<ClientConfig>,
+    name: ServerName<'static>,
+    /// `host:port`, for the words of a failure.
+    place: String,
+    pinned: Option<String>,
+    unchecked: bool,
+    shown: Arc<Mutex<Option<String>>>,
+}
+
+impl Dialer {
+    /// Nothing is opened here; a malformed pin is refused.
+    pub(crate) fn new(
+        host: &str,
+        port: u16,
+        pinned: Option<&str>,
+        unchecked: bool,
+    ) -> Result<Dialer, PinError> {
+        let pinned = match pinned {
+            None => None,
+            Some(text) => Some(
+                crate::bambu::normalize_fingerprint(text)
+                    .ok_or(PinError::Untrusted(TrustError::Malformed))?,
+            ),
         };
-        if let Err(e) = connection.complete_io(&mut bounded) {
-            // a certificate that was shown and is not the pinned one is a refusal of trust and not of the network
-            let seen = shown.locked().clone();
-            if let Some(seen) = seen.filter(|_| !unchecked) {
-                if let Err(why) = trust_check(pinned.as_deref(), &seen) {
-                    return Err(PinError::Untrusted(why));
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let shown = Arc::new(Mutex::new(None));
+        let verifier = Arc::new(PinVerifier {
+            pinned: pinned.clone(),
+            unchecked,
+            shown: shown.clone(),
+            algorithms: provider.signature_verification_algorithms,
+        });
+        let config = ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .map_err(|e| PinError::Down(format!("TLS cannot be set up: {e}")))?
+            .dangerous()
+            .with_custom_certificate_verifier(verifier)
+            .with_no_client_auth();
+        Ok(Dialer {
+            config: Arc::new(config),
+            name: server_name(host)?,
+            place: format!("{host}:{port}"),
+            pinned,
+            unchecked,
+            shown,
+        })
+    }
+
+    /// The handshake over a socket that is already connected to the server.
+    pub(crate) fn secure(
+        &self,
+        mut socket: TcpStream,
+        timeout: Duration,
+    ) -> Result<PinnedStream, PinError> {
+        let mut connection = ClientConnection::new(self.config.clone(), self.name.clone())
+            .map_err(|e| PinError::Down(format!("TLS cannot be set up: {e}")))?;
+        let _ = socket.set_read_timeout(Some(timeout));
+        let _ = socket.set_write_timeout(Some(timeout));
+        let _ = socket.set_nodelay(true);
+        // the whole handshake has one limit of time
+        let until = Instant::now() + timeout;
+        while connection.is_handshaking() {
+            let mut bounded = Bounded {
+                sock: &mut socket,
+                until,
+            };
+            if let Err(e) = connection.complete_io(&mut bounded) {
+                // a certificate that was shown and is not the pinned one is a refusal of trust and not of the network
+                let seen = self.shown.locked().clone();
+                if let Some(seen) = seen.filter(|_| !self.unchecked) {
+                    if let Err(why) = trust_check(self.pinned.as_deref(), &seen) {
+                        return Err(PinError::Untrusted(why));
+                    }
                 }
+                return Err(PinError::Down(format!(
+                    "the TLS handshake with {} failed: {}",
+                    self.place,
+                    io_text(&e)
+                )));
             }
-            return Err(PinError::Down(format!(
-                "the TLS handshake with {host}:{port} failed: {}",
-                io_text(&e)
-            )));
         }
+        // the certificate of this connection (that of the first handshake when the session was taken up again)
+        let fingerprint = connection
+            .peer_certificates()
+            .and_then(|chain| chain.first())
+            .map(|der| hex::encode(Sha256::digest(der.as_ref())))
+            .ok_or_else(|| {
+                PinError::Down("the server finished the handshake with no certificate".into())
+            })?;
+        // the handshake only finishes when the verifier said yes; the pin is checked once more here so that a change of the verifier alone cannot let a connection through
+        if !self.unchecked {
+            trust_check(self.pinned.as_deref(), &fingerprint).map_err(PinError::Untrusted)?;
+        }
+        let _ = socket.set_read_timeout(Some(timeout));
+        Ok(PinnedStream {
+            stream: StreamOwned::new(connection, socket),
+            fingerprint,
+        })
     }
-    let fingerprint = shown.locked().clone().ok_or_else(|| {
-        PinError::Down("the server finished the handshake with no certificate".into())
-    })?;
-    // the handshake only finishes when the verifier said yes; the pin is checked once more here so that a change of the verifier alone cannot let a connection through
-    if !unchecked {
-        trust_check(pinned.as_deref(), &fingerprint).map_err(PinError::Untrusted)?;
-    }
-    let _ = socket.set_read_timeout(Some(timeout));
-    Ok(PinnedStream {
-        stream: StreamOwned::new(connection, socket),
-        fingerprint,
-    })
 }
 
 #[cfg(test)]

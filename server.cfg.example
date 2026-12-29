@@ -90,6 +90,13 @@ bambu_lan_enabled = false
 # The port of the MQTT broker of the printer and how long, in seconds, a connection and each answer may take (1 to 60).
 bambu_lan_port = 8883
 bambu_lan_timeout_s = 5
+# Let the machines of the plugin bambu list the .3mf files on the storage of their printer and read one over FTP over TLS. Read only: nothing is uploaded, deleted, renamed or
+# started. It needs bambu_read_enabled, bambu_lan_enabled, a machine with enabled = true and source = network, and a pinned certificate. Off by default. A switch of the security page of Studio.
+bambu_allow_files_read = false
+# The port of the FTP over TLS of the printer, the largest file that is read in megabytes (1 to 512; a client can only lower it) and the most seconds of one list or read (5 to 600).
+bambu_files_port = 990
+bambu_files_max_mb = 100
+bambu_files_timeout_s = 120
 # ---- notices on a phone (docs/API.md) ----
 # Send the registered phones a notice through Firebase Cloud Messaging when a job waits for the operator, fails or ends. The notice carries no name, only which of the three happened. Off by default.
 push_enabled = false

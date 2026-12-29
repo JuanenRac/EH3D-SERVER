@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use axum::extract::{Path, Query, State};
 use axum::http::request::Parts;
-use axum::http::StatusCode;
+use axum::http::{header, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -104,6 +104,11 @@ pub fn routes() -> Router<Shared> {
         .route(
             "/api/v1/work/machines/:id/bambu/forget-certificate",
             post(op_bambu_forget),
+        )
+        .route("/api/v1/work/machines/:id/bambu/files", get(op_bambu_files))
+        .route(
+            "/api/v1/work/machines/:id/bambu/files/:printer_file",
+            get(bambu_file),
         )
         .route("/api/v1/work/machines/:id/tools", get(op_tools))
         .route(
@@ -676,6 +681,60 @@ macro_rules! machine_op {
     };
 }
 
+/// One file of the storage of a machine, as bytes: the role and the scope are those of the list (`GET .../bambu/files`), and the plugin checks its switches.
+async fn bambu_file(
+    State(s): State<Shared>,
+    Authed(who, _): Authed,
+    Path((id, name)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    let (state, wanted) = (s.clone(), id.clone());
+    let plugin = run(move || {
+        state
+            .work_find(&wanted)
+            .ok_or(Fail::Work(WError::UnknownMachine))
+    })
+    .await?;
+    let spec = plugin
+        .routes()
+        .iter()
+        .find(|r| r.method == "GET" && r.path == "bambu/files")
+        .ok_or(PluginError::NotSupported(
+            "this kind of machine has no such operation",
+        ))?;
+    crate::api::need(&who, role_of(spec.role))?;
+    crate::api::need_scope(&who, spec.scope)?;
+    // the name came from the path: what goes into the header of the answer is held to plain characters
+    let shown: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || " ._-".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let (state, by) = (s.clone(), who.name.clone());
+    let bytes = run(move || {
+        plugin
+            .machine_file(&state, &id, &name, &by)
+            .map_err(Fail::Plugin)
+    })
+    .await?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/octet-stream".to_string()),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{shown}\""),
+            ),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct HoldAsk {
@@ -817,6 +876,7 @@ machine_op!(op_bambu_fan, "POST", "bambu/fan");
 machine_op!(op_bambu_temperature, "POST", "bambu/temperature");
 machine_op!(op_bambu_print, "POST", "bambu/print");
 machine_op!(op_bambu_forget, "POST", "bambu/forget-certificate");
+machine_op!(op_bambu_files, "GET", "bambu/files");
 machine_op!(op_tools, "GET", "tools");
 machine_op!(op_feeders, "GET", "feeders");
 machine_op!(op_set_feeder, "PUT", "feeders");

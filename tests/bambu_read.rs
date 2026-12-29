@@ -1021,6 +1021,10 @@ fn the_contract_has_the_switch_off_and_the_limits_that_can_only_be_made_stricter
     assert_eq!(
         bambu,
         [
+            "bambu_allow_files_read",
+            "bambu_files_max_mb",
+            "bambu_files_port",
+            "bambu_files_timeout_s",
             "bambu_lan_enabled",
             "bambu_lan_port",
             "bambu_lan_timeout_s",
