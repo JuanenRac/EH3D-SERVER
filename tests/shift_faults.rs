@@ -415,8 +415,8 @@ async fn a_stop_that_arrives_while_the_run_is_being_started_is_not_lost() {
     let stopped_by = s.state.jobs.locked().get(&id).unwrap().stopped_by.clone();
     assert_eq!(stopped_by, "operator", "the stop was not written down");
     assert_eq!(
-        s.state.stop_machine("m1", "operator").as_deref(),
-        Some(id.as_str()),
+        s.state.stop_machine("m1", "operator"),
+        Some((id.clone(), true)),
         "the stop of the machine did not find the job"
     );
 }

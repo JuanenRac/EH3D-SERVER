@@ -42,6 +42,23 @@ impl CncPlugin {
     }
 }
 
+impl CncPlugin {
+    /// The emergency stop of the machine and how it ended, for `POST /stop-all` and for the route of the machine.
+    fn stop_now(&self, st: &Arc<AppState>, machine: &str, cfg: &CncConfig) -> Halt {
+        let job = active_job(st, machine);
+        let done = self.engine.emergency_stop(machine, cfg);
+        if let Some(id) = &job {
+            st.work_refresh_one(id);
+        }
+        let halt = if self.engine.busy(machine) {
+            Halt::new(asked::EMERGENCY_STOP, outcome::ASKED)
+        } else {
+            Halt::new(asked::EMERGENCY_STOP, outcome::STOPPED).read_from(evidence::SIMULATOR)
+        };
+        halt.of_job(job).latch(done["latched"] == true)
+    }
+}
+
 impl MachinePlugin for CncPlugin {
     fn kind(&self) -> &'static str {
         "cnc"
@@ -178,19 +195,9 @@ impl MachinePlugin for CncPlugin {
     }
 
     fn halt(&self, st: &Arc<AppState>, machine: &str, _who: &Identity) -> Halt {
-        let job = active_job(st, machine);
         // settings that cannot be read never keep the machine from being stopped and latched
         let cfg = Self::config(st, machine).unwrap_or_default();
-        let done = self.engine.emergency_stop(machine, &cfg);
-        if let Some(id) = &job {
-            st.work_refresh_one(id);
-        }
-        let halt = if self.engine.busy(machine) {
-            Halt::new(asked::EMERGENCY_STOP, outcome::ASKED)
-        } else {
-            Halt::new(asked::EMERGENCY_STOP, outcome::STOPPED).read_from(evidence::SIMULATOR)
-        };
-        halt.of_job(job).latch(done["latched"] == true)
+        self.stop_now(st, machine, &cfg)
     }
 
     fn unanswered(&self, _st: &Arc<AppState>, machine: &str, job: Option<String>) -> Halt {
@@ -211,7 +218,7 @@ impl MachinePlugin for CncPlugin {
         match route {
             "position" => Ok(self.engine.position(machine)),
             "jog" => self.engine.jog(machine, &cfg, body),
-            "emergency-stop" => Ok(self.engine.emergency_stop(machine, &cfg)),
+            "emergency-stop" => Ok(self.stop_now(st, machine, &cfg).answer(json!({}))),
             "release" => Ok(self.engine.release(machine)),
             _ => Err(PluginError::NotSupported(
                 "the machine has no such operation",

@@ -1014,15 +1014,15 @@ impl AppState {
     }
 
     /// The stop of a machine: the job that is active on it, if any, is stopped at once (a GRBL machine gets the real-time hold and reset on the port; a
-    /// node gets its drivers switched off). The id of the job, or `None` when the machine had no job of this server.
-    pub fn stop_machine(&self, machine: &str, by: &str) -> Option<String> {
+    /// node gets its drivers switched off). The id of the job and whether the order could be applied to it, or `None` when the machine had no job of this server.
+    pub fn stop_machine(&self, machine: &str, by: &str) -> Option<(String, bool)> {
         let id = self
             .jobs
             .locked()
             .active_on(machine)
             .map(|j| j.id.clone())?;
-        self.cancel_job(&id, by);
-        Some(id)
+        let taken = self.cancel_job(&id, by);
+        Some((id, taken))
     }
 
     /// Stops every running job: for the end of the server, which never leaves a machine moving on its own.

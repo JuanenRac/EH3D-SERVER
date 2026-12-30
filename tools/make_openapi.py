@@ -184,7 +184,14 @@ SCHEMAS: dict[str, dict] = {
     }, ["id", "request"], extra=True),
     "Answer": obj({"question": s("The `pause.question` of the job being answered. Optional unless the setting `answer_needs_question` is on.")}),
     "ResumeFrom": obj({"skip": I, "skip_tools": arr(I), "restore_outputs": B, "name": s()}),
-    "StopResult": obj({"ok": B, "stopped": B, "job": nullable(S)}, ["ok", "stopped"]),
+    "StopResult": obj({
+        "ok": {**B, "description": "A stop order left for the machine: `outcome` is `stopped` or `asked`. False means that nothing was sent or delivered."},
+        "stopped": {**B, "description": "`outcome` is `stopped`: something read back says that the machine stands."},
+        "asked": {"type": "string", "enum": ["none", "emergency_stop", "stop_job"]},
+        "outcome": {"type": "string", "enum": ["stopped", "idle", "asked", "not_reached", "refused", "error", "no_answer"]},
+        "evidence": {"type": "string", "enum": ["none", "controller", "printer", "simulator"]},
+        "job": nullable(S), "latched": nullable(B), "detail": s("What is wrong or not known, in English."),
+    }, ["ok", "stopped", "asked", "outcome", "evidence", "job", "latched", "detail"], extra=True, description="The answer of the stop of one machine, with the words of a machine of `StopAllReport`. A laser adds `stopped_job`, `estop_latched` and `controller`, a 3D printer `printer_reached`."),
     "StopAllReport": obj({
         "at_unix": I, "hardware_emergency_stop": {**B, "description": "Always false: this is a stop by software."},
         "needs_attention": {**B, "description": "Some machine is neither `stopped` nor `idle`: look at it."},
@@ -437,7 +444,7 @@ op("GET", "/machines/{id}/spindle", "machines", "viewer", "Read the spindle and 
 op("PUT", "/machines/{id}/spindle", "machines", "admin", "Set the spindle, its switch and its limits", scope="machines:manage", body="SpindleChange", ok=(200, "Spindle", "application/json"),
    errors=MACHINE_ERR + ["bad_spindle"], desc="`guard` is `reject` (the default) or `warn`. Nothing changes when a value cannot be used.")
 op("POST", "/machines/{id}/stop", "machines", "any", "Stop the machine now", ok=(200, "StopResult", "application/json"), errors=MACHINE_ERR,
-   desc="The stop button: ends the job that is active on the machine without naming it. Every login may stop, a viewer or a phone included, with no scope. `stopped` is false when this server has no job on the machine.")
+   desc="The stop button: ends the job that is active on the machine without naming it. Every login may stop, a viewer or a phone included, with no scope. The order leaves at once and the answer waits a moment for the machine to confirm it: only `outcome: stopped` says that it stands; `asked` means that the order went out without a confirmation (the job, `GET /jobs/{id}`, tells later what is known); `idle` means that this server has no job on the machine and sent nothing.")
 op("POST", "/stop-all", "machines", "any", "Stop every machine now, by software", ok=(200, "StopAllReport", "application/json"),
    desc="Every machine of every plugin that can move or heat is asked to stop, each on its own, so one that fails does not hold the others back: the emergency stop for `cnc`, `laser` and `printer3d` (which latch as their own route does), the stop of the active job for the rest, the stop order of a Bambu printer only when its switches allow it. The answer says for each machine what was asked and how it ended. `stopped` is only said with something read back (`evidence`); an order that went out without a confirmation is `asked`. What the server only reads is listed as `refused`. Every login may ask it, a viewer or a phone included, with no scope. **This is not a hardware emergency stop**: use the button of the machine when there is danger.")
 op("GET", "/fleet", "machines", "viewer", "Every machine at once, grouped by station", scope="machines:view", ok=(200, "Fleet", "application/json"))
@@ -1226,8 +1233,8 @@ op("POST", "/work/machines/{id}/hold/{hold}/beat", "work", "any", "Keep a hold-t
    desc="The hold lives `phone_deadman_ms` longer. Only the login that took it beats it.")
 op("DELETE", "/work/machines/{id}/hold/{hold}", "work", "any", "Let a hold-to-run go", ok=(200, "MachineOperation", "application/json"), errors=["hold_required"],
    desc="The finger left the button: the hold ends and, when a move it allowed may still be going, the machine is stopped (`stopped`).")
-op("POST", "/work/machines/{id}/emergency-stop", "work", "any", "Stop a CNC machine or a 3D printer at once and latch it", errors=MACHINE_ERR + ["not_supported", "printer_disconnected"], **MOP,
-   desc="The job that runs ends at once, the spindle or the heaters go off and the machine is latched (`machine_alarm`, `printer_latched`) until an administrator releases it. It needs no body and does not wait for the queue.")
+op("POST", "/work/machines/{id}/emergency-stop", "work", "any", "Stop a CNC machine, a laser or a 3D printer at once and latch it", errors=MACHINE_ERR + ["not_supported", "printer_disconnected"], ok=(200, "StopResult", "application/json"),
+   desc="The job that runs ends at once, the spindle, the beam or the heaters go off and the machine is latched (`machine_alarm`, `laser_estop_latched`, `printer_latched`) until an administrator releases it. It needs no body and does not wait for the queue. Read `outcome`, not the status code: only `stopped` says that the machine stands, `asked` that the order went out unconfirmed, `not_reached` or `error` that it did not arrive or may not have.")
 op("POST", "/work/machines/{id}/release", "work", "admin", "Release the latch of an emergency stop of a CNC machine or a 3D printer", scope="machines:manage", errors=MACHINE_ERR + ["not_supported"], **MOP,
    desc="Only an administrator. A 3D printer is told to start again from the emergency stop; if it cannot be reached it is released all the same and the answer says it was not reset.")
 op("POST", "/work/machines/{id}/laser/test-fire", "work", "operator", "Fire a laser machine for a moment, to focus", scope="jobs:start", body="TestFireRequest",

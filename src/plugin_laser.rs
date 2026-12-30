@@ -15,7 +15,7 @@ use serde_json::{json, Map, Value};
 
 use crate::auth::Identity;
 use crate::laser::{LaserConfig, LaserEngine, MAX_LINES, SETTINGS_HELP};
-use crate::laser_grbl::{override_steps, RealJob, RealState, RESET_OVERRIDES};
+use crate::laser_grbl::{override_steps, RealJob, RealState, Refused, RESET_OVERRIDES};
 use crate::plugins::{
     work_machine_ids, work_machine_settings, MachineInfo, MachinePlugin, MachineRoute, PluginError,
     PluginResult, PluginStatus, Prepared, WorkState,
@@ -169,6 +169,8 @@ impl LaserPlugin {
         if let Some(id) = &job {
             let _ = self.engine.stop(id);
         }
+        // whatever the settings say now, a job that waits for the link must not be sent after a stop
+        self.links.stop_job(machine);
         let (sent, detail) = if cfg.grbl_link {
             self.links.emergency_stop(machine, cfg)
         } else {
@@ -192,6 +194,39 @@ impl LaserPlugin {
             "estop_latched": self.engine.latched(machine),
             "controller": { "sent": sent, "detail": detail },
         })
+    }
+}
+
+impl LaserPlugin {
+    /// The emergency stop of the machine and how it ended, for `POST /stop-all` and for the route of the machine. With a controller, the bytes that went out confirm
+    /// nothing: `asked`, never `stopped`.
+    fn stop_now(&self, st: &Arc<AppState>, machine: &str, by: &str) -> (Halt, Value) {
+        let job = active_job(st, machine);
+        // the stop never fails on the settings: a machine whose settings cannot be read still has its job stopped
+        let read = self.config(st, machine);
+        let readable = read.is_ok();
+        let cfg = read.unwrap_or_default();
+        let done = self.emergency_stop(st, machine, &cfg, by);
+        if let Some(id) = &job {
+            st.work_refresh_one(id);
+        }
+        // any login reads this answer and the words of the link could name the address of the controller: they stay in the audit
+        let halt = if done["controller"]["sent"] == true {
+            Halt::new(asked::EMERGENCY_STOP, outcome::ASKED)
+                .saying("the stop was sent to the controller")
+        } else if !readable {
+            Halt::new(asked::EMERGENCY_STOP, outcome::ERROR).saying(
+                "the settings of the machine cannot be read: it is not known that its controller was told",
+            )
+        } else if cfg.grbl_link {
+            Halt::new(asked::EMERGENCY_STOP, outcome::NOT_REACHED)
+                .saying("the controller could not be reached: look at the machine")
+        } else if self.engine.busy(machine) {
+            Halt::new(asked::EMERGENCY_STOP, outcome::ASKED)
+        } else {
+            Halt::new(asked::EMERGENCY_STOP, outcome::STOPPED).read_from(evidence::SIMULATOR)
+        };
+        (halt.of_job(job).latch(self.engine.latched(machine)), done)
     }
 }
 
@@ -315,20 +350,27 @@ impl MachinePlugin for LaserPlugin {
         if !Self::real(st, &cfg) {
             return self.engine.start(machine, native_id);
         }
-        // the job goes to the real controller: the link sends it at its next turn and the engine follows the lines it answers
-        if self.engine.busy(machine) {
-            return Err(PluginError::Busy);
-        }
-        let lines = self.engine.take_real(native_id)?;
+        // the job goes to the real controller: the link sends it at its next turn and the engine follows the lines it answers. The engine takes it first: it is who
+        // looks at the latch of an emergency stop, and nothing is handed to the link before it said yes
+        let lines = self.engine.start_real(machine, native_id)?;
         if cfg.live_adjust {
             // an override left on the controller from before must not change the power of this job: it starts at 100 percent (nothing is lost when the link is not up yet)
             let _ = self.links.send_realtime(machine, &RESET_OVERRIDES);
         }
         let total = lines.len().to_string();
-        self.links
-            .submit(machine, RealJob::new(native_id, by, lines))
-            .map_err(|_| PluginError::Busy)?;
-        self.engine.start(machine, native_id)?;
+        // asked again with the jobs of the link in hand: a stop that arrived meanwhile has either latched the machine by now or finds the job there
+        let handed = self
+            .links
+            .submit_if(machine, RealJob::new(native_id, by, lines), || {
+                self.engine.may_send(native_id)
+            });
+        if let Err(why) = handed {
+            self.engine.not_sent(native_id);
+            return Err(match why {
+                Refused::Busy => PluginError::Busy,
+                Refused::Stopped => crate::laser::estop_latched(),
+            });
+        }
         st.audit.event(
             "laser_grbl_job",
             &[
@@ -398,31 +440,7 @@ impl MachinePlugin for LaserPlugin {
 
     /// The emergency stop of the machine. With a controller, the bytes that went out confirm nothing: `asked`, never `stopped`.
     fn halt(&self, st: &Arc<AppState>, machine: &str, who: &Identity) -> Halt {
-        let job = active_job(st, machine);
-        let read = self.config(st, machine);
-        let readable = read.is_ok();
-        let cfg = read.unwrap_or_default();
-        let done = self.emergency_stop(st, machine, &cfg, &who.name);
-        if let Some(id) = &job {
-            st.work_refresh_one(id);
-        }
-        // any login reads this answer and the words of the link could name the address of the controller: they stay in the audit
-        let halt = if done["controller"]["sent"] == true {
-            Halt::new(asked::EMERGENCY_STOP, outcome::ASKED)
-                .saying("the stop was sent to the controller")
-        } else if !readable {
-            Halt::new(asked::EMERGENCY_STOP, outcome::ERROR).saying(
-                "the settings of the machine cannot be read: it is not known that its controller was told",
-            )
-        } else if cfg.grbl_link {
-            Halt::new(asked::EMERGENCY_STOP, outcome::NOT_REACHED)
-                .saying("the controller could not be reached: look at the machine")
-        } else if self.engine.busy(machine) {
-            Halt::new(asked::EMERGENCY_STOP, outcome::ASKED)
-        } else {
-            Halt::new(asked::EMERGENCY_STOP, outcome::STOPPED).read_from(evidence::SIMULATOR)
-        };
-        halt.of_job(job).latch(self.engine.latched(machine))
+        self.stop_now(st, machine, &who.name).0
     }
 
     fn unanswered(&self, _st: &Arc<AppState>, machine: &str, job: Option<String>) -> Halt {
@@ -440,9 +458,9 @@ impl MachinePlugin for LaserPlugin {
         by: &str,
     ) -> PluginResult<Value> {
         if route == "emergency-stop" {
-            // the stop never fails on the settings: a machine whose settings cannot be read still has its job stopped
-            let cfg = self.config(st, machine).unwrap_or_default();
-            return Ok(self.emergency_stop(st, machine, &cfg, by));
+            // the stop never fails on the settings: it reads them by itself
+            let (halt, done) = self.stop_now(st, machine, by);
+            return Ok(halt.answer(done));
         }
         let cfg = self.config(st, machine)?;
         match route {

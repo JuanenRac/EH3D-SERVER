@@ -660,37 +660,76 @@ impl MachinePlugin for BungardPlugin {
     /// The stop of the machine (`POST /api/v1/machines/{id}/stop`), and then the job is waited for: only a GRBL controller that said it stands still, or the simulator,
     /// makes it `stopped`. A node is told and the server has nothing that says its motors stand.
     fn halt(&self, st: &Arc<AppState>, machine: &str, who: &Identity) -> Halt {
+        let order = MachineStop::order(st, machine, &who.name);
+        let end = Instant::now() + Duration::from_secs(st.cfg.grbl_stop_wait_s + 5);
+        loop {
+            if let Some(halt) = order.read(st, Instant::now() >= end) {
+                return halt;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+/// A stop sent to a machine of the list of the server, and what can be read of how it ended. Sending and reading are apart so that the order leaves at once, on the
+/// thread that asks, and whoever asks chooses how long to wait for the confirmation.
+pub struct MachineStop {
+    connection: Option<Connection>,
+    /// The job that was active and whether the order could be applied to it.
+    job: Option<(String, bool)>,
+}
+
+impl MachineStop {
+    /// Sends the stop.
+    pub fn order(st: &AppState, machine: &str, by: &str) -> MachineStop {
         let connection = st
             .machines
             .locked()
             .get(machine)
             .map(|m| m.connection.clone());
-        let Some(id) = st.stop_machine(machine, &who.name) else {
-            return Halt::new(asked::NONE, outcome::IDLE);
+        MachineStop {
+            connection,
+            job: st.stop_machine(machine, by),
+        }
+    }
+
+    /// How the stop ended: `None` while the job has not ended and `last` is false, so that the caller looks again.
+    pub fn read(&self, st: &AppState, last: bool) -> Option<Halt> {
+        let Some((id, taken)) = &self.job else {
+            return Some(Halt::new(asked::NONE, outcome::IDLE));
         };
-        let end = Instant::now() + Duration::from_secs(st.cfg.grbl_stop_wait_s + 5);
-        let job = loop {
-            let job = st.jobs.locked().get(&id).cloned();
-            if job.as_ref().is_none_or(|j| j.state.finished()) || Instant::now() >= end {
-                break job;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        };
+        let job = st.jobs.locked().get(id).cloned();
+        let ended = job.as_ref().is_none_or(|j| j.state.finished());
+        if !ended && !*taken {
+            return Some(
+                Halt::new(asked::STOP_JOB, outcome::ERROR)
+                    .of_job(Some(id.clone()))
+                    .saying("the stop could not be applied to the job: look at the machine"),
+            );
+        }
+        if !ended && !last {
+            return None;
+        }
         let halt = match job.filter(|j| j.state.finished()) {
             None => Halt::new(asked::STOP_JOB, outcome::ASKED).saying("the job has not ended yet"),
-            Some(job) => match (connection, job.stop) {
+            Some(job) => match (&self.connection, job.stop) {
                 (Some(Connection::Demo), _) => {
                     Halt::new(asked::STOP_JOB, outcome::STOPPED).read_from(evidence::SIMULATOR)
                 }
                 (Some(Connection::Grbl { .. }), Some(stop)) if stop.known => {
                     Halt::new(asked::STOP_JOB, outcome::STOPPED).read_from(evidence::CONTROLLER)
                 }
+                (Some(Connection::Grbl { .. }), Some(stop))
+                    if stop.why.starts_with(crate::emergency::HOLD_NOT_WRITTEN) =>
+                {
+                    Halt::new(asked::STOP_JOB, outcome::NOT_REACHED).saying(stop.why)
+                }
                 (Some(Connection::Grbl { .. }), stop) => Halt::new(asked::STOP_JOB, outcome::ASKED)
                     .saying(stop.map(|s| s.why).unwrap_or(job.message)),
                 _ => Halt::new(asked::STOP_JOB, outcome::ASKED).saying(job.message),
             },
         };
-        halt.of_job(Some(id))
+        Some(halt.of_job(Some(id.clone())))
     }
 }
 

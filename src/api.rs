@@ -2426,25 +2426,40 @@ pub(crate) fn refuse_phone_run(
     Ok(())
 }
 
+/// How long the stop button waits for the machine to confirm before it answers `asked`. The order has left before the wait begins; the clients give this request a
+/// few seconds and send it again when they run out.
+const STOP_BUTTON_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
+
 /// The stop of a machine, whether or not the caller knows which job runs on it: the button of the clients. It does not wait for the line that is being sent. Any valid
-/// login or token may stop a machine (a stop only makes it safer); it is written to the audit like any other.
+/// login or token may stop a machine (a stop only makes it safer); it is written to the audit like any other. The answer is the one every stop has
+/// ([`crate::stop_all::Halt::answer`]).
 async fn stop_machine(
     State(s): State<Shared>,
     Authed(who, _): Authed,
     Path(id): Path<String>,
 ) -> ApiResult {
     machine_of(&s, &id)?;
-    let job = s.stop_machine(&id, &who.name);
+    // the order leaves here, before anything that could make it wait
+    let order = crate::plugins::MachineStop::order(&s, &id, &who.name);
+    let end = std::time::Instant::now() + STOP_BUTTON_WAIT;
+    let halt = loop {
+        if let Some(halt) = order.read(&s, std::time::Instant::now() >= end) {
+            break halt;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    };
     note(
         &s,
         "machine_stop",
         &who,
-        &[("machine", &id), ("job", job.as_deref().unwrap_or(""))],
+        &[
+            ("machine", &id),
+            ("job", halt.job.as_deref().unwrap_or("")),
+            ("outcome", halt.outcome),
+        ],
     );
     s.publish(json!({ "type": "machine", "id": id }));
-    Ok(Json(
-        json!({ "ok": true, "stopped": job.is_some(), "job": job }),
-    ))
+    Ok(Json(halt.answer(json!({}))))
 }
 
 /// The stop of every machine at once, by software (`src/stop_all.rs`). Any valid login or token may ask it, as for the stop of one machine.

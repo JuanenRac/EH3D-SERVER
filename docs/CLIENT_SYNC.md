@@ -32,6 +32,8 @@ The pause of a G-code job of a laser ends the same way (`grbl_laser_pause_confir
 
 A client never chains the last two answers and never sends either by itself. `cancel` and the stop of the machine work at every one of these waits.
 
+**Telling the person about a stop** (Studio, phones, watches and panels). Both routes of the stop of one machine answer as a machine of `POST /stop-all` does; read `outcome`, never the HTTP status alone, and never the older `stopped` of a server before this one. `stopped`: say stopped (with `evidence: simulator`, stopped in the simulation). `asked`: say that the stop was sent and is not confirmed, and keep the button usable. `not_reached`, `error`, `no_answer`, `refused`: say that the stop did not arrive or may not have, and point to the button of the machine. `idle`: say that the server had nothing to stop and sent nothing. A server without `outcome` in the answer confirms nothing: say sent.
+
 A client that edits machines offers the member `tool_head` (`laser`, `spindle` or empty) and, not sending it, leaves it as it was.
 
 ## Updating the firmware of a drilling node
