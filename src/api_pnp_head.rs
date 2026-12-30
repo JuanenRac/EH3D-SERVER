@@ -3,12 +3,16 @@
 // Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
 // GPL-3.0-or-later - see LICENSE
 // =============================================================================
-//! The paste dispenser, the generic actuators and the check of a head node, under `/api/v1/pnp/nodes/:id`.
+//! The paste dispenser, the generic actuators, the check and the parked nozzles of a head node, under `/api/v1/pnp/nodes/:id`.
 //!
 //! Whatever switches something on (an actuator above 0, a pulse or a priming, the check, which opens the valves) needs all of this: the switch
 //! `pnp_head_outputs_enabled` of `server.cfg` (off by default), a person and never a token of a program, the role `operator` and the scope `jobs:start`, from Studio
 //! the password typed again (`POST /api/v1/auth/motion-unlock`), a head node that is ready when asked now, and no job running on the machine the node belongs to. A
 //! phone is refused unless the switch `pnp_head_phone_outputs` is on (off by default), and then it always types the password again. Switching off and stopping are open to any valid login or token, with the switch on or off: they only make the machine safer.
+//!
+//! The confirmation of the parked nozzles is the word of a person who looked at the head, needed after every start of the node: the role `operator` and the scope
+//! `jobs:start`, never a token of a program or a phone, the password typed again from every application, and no job running on the machine of the node. It switches
+//! nothing on, so it does not depend on `pnp_head_outputs_enabled`; the node itself refuses it after a physical stop.
 
 use std::time::Duration;
 
@@ -30,6 +34,7 @@ pub fn routes() -> Router<Shared> {
         .route("/api/v1/pnp/nodes/:id/actuator", post(actuator))
         .route("/api/v1/pnp/nodes/:id/dispenser", post(dispenser))
         .route("/api/v1/pnp/nodes/:id/selftest", post(selftest))
+        .route("/api/v1/pnp/nodes/:id/parked", post(parked))
 }
 
 fn off() -> ApiError {
@@ -314,6 +319,84 @@ async fn dispenser(
         order.as_ref().err(),
     );
     Ok(axum::Json(json!({ "ok": true, "dispenser": order? })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ParkedOrder {
+    confirm: bool,
+}
+
+/// What a confirmation of the parked nozzles has to pass before the node is asked: a person, the password of the login typed again, no job on the machine.
+fn may_confirm_parked(
+    s: &Shared,
+    who: &Identity,
+    token: &str,
+    id: &str,
+) -> Result<NodeRecord, ApiError> {
+    crate::api::need(who, Role::Operator)?;
+    crate::api::need_scope(who, "jobs:start")?;
+    if who.is_token {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "a person confirms the parked nozzles of a head, never a token of a program",
+        ));
+    }
+    if crate::api_work::from_a_phone(s, who, token) {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "phone_start_refused",
+            "a phone does not confirm the parked nozzles of a head",
+        ));
+    }
+    let node = head_node(s, id)?;
+    crate::api_work::need_typed_unlock(s, token)?;
+    if !node.machine.is_empty() && crate::stop_all::active_job(s, &node.machine).is_some() {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "pnp_node_busy",
+            "a job runs on the machine of this node: stop it first",
+        ));
+    }
+    Ok(node)
+}
+
+/// A person says that every nozzle is at the top and every rotation at zero. The server cannot check it, and never says it by itself.
+async fn parked(
+    State(s): State<Shared>,
+    Authed(who, token): Authed,
+    Path(id): Path<String>,
+    ApiJson(b): ApiJson<ParkedOrder>,
+) -> ApiResult {
+    if !b.confirm {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "bad_request",
+            "confirm is true when a person has looked at the head",
+        ));
+    }
+    let order = async {
+        let node = may_confirm_parked(&s, &who, &token, &id)?;
+        let v = ask(&node, "POST", "/api/parked", wait_of(&s)).await?;
+        if v["ok"] != true {
+            return Err(bad_answer());
+        }
+        Ok(())
+    }
+    .await;
+    audit(
+        &s,
+        &who,
+        "pnp_head_parked",
+        &id,
+        "parked",
+        order.as_ref().err(),
+    );
+    order?;
+    Ok(axum::Json(
+        json!({ "ok": true, "parked": true, "evidence": "simulator", "simulator_only": true }),
+    ))
 }
 
 /// The check of the head on itself, on the order of a person: it opens each valve, so it is never run by the server on its own.

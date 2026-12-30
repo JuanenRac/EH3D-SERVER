@@ -321,3 +321,16 @@ Two switches are new in the contract, group `pnp_nodes`, both `write.via = "poli
 
 * A client that starts pick-and-place jobs shows the refusal and, on a head node, offers the check (`POST /api/v1/pnp/nodes/{id}/selftest`, after the confirmation of the person). It never runs it by itself.
 * While `pnp_head_phone_outputs` is on, the phone applications may offer `POST /api/v1/pnp/nodes/{id}/actuator`, `/dispenser` and `/selftest`, asking for the confirmation of the person and, on `403 motion_locked`, for the password (`POST /api/v1/auth/motion-unlock`). `GET /api/v1/auth/motion-unlock` answers `required: false` for a phone: that is about moving by hand, not about these orders, so the client goes by the `403`. Switching off and stopping need neither. A program token never switches anything on. A phone cannot read the switch unless its login is an administrator: it goes by the answer (`403 phone_start_refused`).
+
+## Parked nozzles of a head
+
+A head node with motors starts with `status.parked` false (`GET /api/v1/pnp/nodes`): no nozzle moves until a person confirms that every nozzle is at the top and every rotation at zero. One new route, no new key in the settings contract and no new error code: copy `docs/openapi.json`.
+
+* `POST /api/v1/pnp/nodes/{id}/parked` with `{"confirm": true}` answers `200` `{"ok": true, "parked": true, "evidence": "simulator", "simulator_only": true}`.
+* Offer it on a head node while `status.parked` is exactly `false` (a status without the key is a firmware that does not ask). Ask the person to look at the head and confirm, each time; never send it by itself, at the start of a job or after a reconnection.
+* On `403 motion_locked` ask for the password, send `POST /api/v1/auth/motion-unlock` `{"password"}` and send the confirmation again. It is asked of every application, also one that never types it to jog. Keep no password.
+* Show the words of the code on a refusal: `403 forbidden` (a token of a program, a viewer), `403 phone_start_refused` (phones do not offer it), `409 pnp_node_busy` (stop the job first), `409 pnp_node_refused` (the message ends with the word of the node: `safe_state` after a physical stop, `token_rejected`, `not_supported_by_its_firmware`), `502 pnp_node_unreachable`, `409 pnp_node_disabled`, `404 unknown_pnp_node`, `501 pnp_nodes_off`, `422 bad_request`.
+* With `auth_start_needs_station` on, a login that was not made at a registered station counts as a phone (`403 phone_start_refused`): a desktop program logs in with its `station_key`.
+* `status.parked` follows at the next poll of the node (or `POST /api/v1/pnp/nodes/{id}/poll`).
+
+Pending to be synchronized: Studio and the pick-and-place program.
