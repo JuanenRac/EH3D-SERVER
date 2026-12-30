@@ -8306,6 +8306,181 @@
         }
       }
     },
+    "/pnp/nodes/{id}/parked": {
+      "post": {
+        "operationId": "post_pnp_nodes_id_parked",
+        "tags": [
+          "pnp"
+        ],
+        "summary": "Confirm the parked nozzles of a head node",
+        "description": "Needed after every start of a head with motors (`status.parked` is false). For a person, never a token of a program or a phone, with the password typed again from every application, with no job on the machine of the node. It does not depend on `pnp_head_outputs_enabled`. The node refuses it after a physical stop (`pnp_node_refused`, `safe_state`). Simulator only. Role operator or higher. Scope `jobs:start` if the token is limited by scopes.",
+        "x-role": "operator",
+        "x-scope": "jobs:start",
+        "x-error-codes": [
+          "bad_pnp_node",
+          "bad_request",
+          "forbidden",
+          "forbidden_scope",
+          "motion_locked",
+          "phone_start_refused",
+          "pnp_node_busy",
+          "pnp_node_disabled",
+          "pnp_node_refused",
+          "pnp_node_unreachable",
+          "pnp_nodes_off",
+          "unauthorized",
+          "unknown_pnp_node"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PnpParkedOrder"
+              },
+              "example": {
+                "confirm": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PnpParkedAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused with `bad_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`, `motion_locked`, `phone_start_refused`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused with `unknown_pnp_node`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unknown_pnp_node",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `pnp_node_busy`, `pnp_node_disabled`, `pnp_node_refused`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "pnp_node_busy",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused with `bad_pnp_node`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_pnp_node",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Refused with `pnp_nodes_off`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "pnp_nodes_off",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Refused with `pnp_node_unreachable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "pnp_node_unreachable",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/node-updates": {
       "get": {
         "operationId": "get_node_updates",
@@ -32719,7 +32894,7 @@
               {
                 "type": "object",
                 "additionalProperties": true,
-                "description": "What the node said last, with only the keys of its contract (`safe`, `selfcheck`, the feeders or the nozzles, `low`, `empty`, `faulted`)."
+                "description": "What the node said last, with only the keys of its contract (`safe`, `selfcheck`, the feeders or the nozzles, `low`, `empty`, `faulted`; `parked` of a head, false after a start until a person confirms the parked nozzles)."
               },
               {
                 "type": "null"
@@ -33171,6 +33346,43 @@
         },
         "required": [
           "selftest",
+          "evidence",
+          "simulator_only"
+        ],
+        "additionalProperties": false
+      },
+      "PnpParkedOrder": {
+        "type": "object",
+        "properties": {
+          "confirm": {
+            "type": "boolean",
+            "description": "true: a person has looked at the head, every nozzle is at the top and every rotation at zero."
+          }
+        },
+        "required": [
+          "confirm"
+        ],
+        "additionalProperties": false
+      },
+      "PnpParkedAnswer": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "parked": {
+            "type": "boolean"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "simulator_only": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "parked",
           "evidence",
           "simulator_only"
         ],

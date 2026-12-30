@@ -34,6 +34,10 @@ struct Head {
     check_fails: bool,
     /// Every order with the token that is not a read of the status: `METHOD path`.
     orders: Vec<String>,
+    /// The nozzles were not confirmed since the start of the node.
+    unparked: bool,
+    /// A physical stop holds the node.
+    latched: bool,
 }
 
 type Node = Arc<Mutex<Head>>;
@@ -42,7 +46,7 @@ fn status_of(h: &Head) -> Value {
     json!({
         "node": "head-sim", "version": "0.0.1", "nozzle_count": 1, "safe": h.safe,
         "safe_reason": if h.safe { "server_lost" } else { "none" }, "safe_code": if h.safe { "HEAD-L01" } else { "none" },
-        "pump": false, "xy_clear": true, "xy_moving": false, "z_safe_mm": 10.0, "calibrated": false, "uptime_s": 7,
+        "pump": false, "parked": !h.unparked, "xy_clear": true, "xy_moving": false, "z_safe_mm": 10.0, "calibrated": false, "uptime_s": 7,
         "selfcheck": "ok", "selfcheck_codes": "",
         "nozzles": [{"n": 1, "phase": "idle", "fault": "none", "alarm": "none", "part": false, "vacuum_ok": false, "raised": true, "kpa": null}],
     })
@@ -93,6 +97,12 @@ fn answer(h: &mut Head, method: &str, path: &str, authorised: bool) -> (u16, Val
         };
     }
     match path {
+        "/api/parked" if h.old_firmware => (404, json!({"error": "not_found"})),
+        "/api/parked" if h.latched => (409, json!({"ok": false, "why": "safe_state"})),
+        "/api/parked" => {
+            h.unparked = false;
+            (200, json!({"ok": true, "why": "cleared"}))
+        }
         "/api/stop" => (200, json!({"ok": true})),
         "/api/selftest" if h.old_firmware => (404, json!({"error": "not_found"})),
         "/api/selftest" if h.check_cut => (
@@ -675,4 +685,87 @@ async fn a_phone_switches_outputs_on_only_with_the_switch_and_the_password() {
     let (status, v) = switch(&s, &boss, "pnp_head_phone_outputs", false, None).await;
     assert_eq!(status, 200, "{v}");
     refused_all(&s, &phone, &id, 403, "phone_start_refused").await;
+}
+
+fn yes_parked() -> Option<Value> {
+    Some(json!({"confirm": true}))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_with_the_password_confirms_the_parked_nozzles_and_nobody_else() {
+    // the outputs of a head stay off: the confirmation switches nothing on
+    let s = nodes_on("pnph-parked", false);
+    let boss = admin(&s).await;
+    let head = Node::default();
+    head.lock().unwrap().unparked = true;
+    let id = register(&s, &boss, "head", &start_head(head.clone()).await, "").await;
+    let person = studio(&s, &boss).await;
+    add_user(&s, &boss, "view1", "viewer").await;
+    let viewer = login(&s, "view1", "studio").await;
+    let program = scoped_token(&s, &boss, "operator", &["jobs:start"]).await;
+    let phone = login(&s, "oper1", "android").await;
+    unlock(&s, &phone).await;
+    // a desktop program that may jog without typing the password still has to type it here
+    let desktop = login(&s, "oper1", "phoenix-pnp").await;
+    for (token, code) in [
+        (&viewer, "forbidden"),
+        (&program, "forbidden"),
+        (&phone, "phone_start_refused"),
+        (&desktop, "motion_locked"),
+        (&person, "motion_locked"),
+    ] {
+        let (got, v) = post(&s, token, &id, "parked", yes_parked()).await;
+        assert_eq!((got, v["error"].as_str()), (403, Some(code)), "{v}");
+    }
+    unlock(&s, &person).await;
+    let (got, v) = post(&s, &person, &id, "parked", Some(json!({"confirm": false}))).await;
+    assert_eq!(
+        (got, v["error"].as_str()),
+        (422, Some("bad_request")),
+        "{v}"
+    );
+    assert!(orders(&head).is_empty(), "{:?}", orders(&head));
+    let path = format!("/api/v1/pnp/nodes/{id}/poll");
+    let (_, v) = call(&s, Method::POST, &path, Some(&person), None).await;
+    assert_eq!(v["status"]["parked"], false, "{v}");
+    let (got, v) = post(&s, &person, &id, "parked", yes_parked()).await;
+    assert_eq!((got, v["parked"].as_bool()), (200, Some(true)), "{v}");
+    assert_eq!(orders(&head), ["POST /api/parked"]);
+    let (_, v) = call(&s, Method::POST, &path, Some(&person), None).await;
+    assert_eq!(v["status"]["parked"], true, "{v}");
+    unlock(&s, &desktop).await;
+    let (got, v) = post(&s, &desktop, &id, "parked", yes_parked()).await;
+    assert_eq!(got, 200, "{v}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_that_refuses_the_parked_nozzles_is_said_as_a_refusal() {
+    let s = nodes_on("pnph-parked-refused", false);
+    let boss = admin(&s).await;
+    let head = Node::default();
+    let id = register(&s, &boss, "head", &start_head(head.clone()).await, "").await;
+    let person = studio(&s, &boss).await;
+    unlock(&s, &person).await;
+    head.lock().unwrap().latched = true;
+    let (got, v) = post(&s, &person, &id, "parked", yes_parked()).await;
+    assert_eq!(
+        (got, v["error"].as_str()),
+        (409, Some("pnp_node_refused")),
+        "{v}"
+    );
+    assert!(v.to_string().contains("safe_state"), "{v}");
+    head.lock().unwrap().old_firmware = true;
+    let (got, v) = post(&s, &person, &id, "parked", yes_parked()).await;
+    assert_eq!(got, 409, "{v}");
+    assert!(
+        v.to_string().contains("not_supported_by_its_firmware"),
+        "{v}"
+    );
+    head.lock().unwrap().mute = true;
+    let (got, v) = post(&s, &person, &id, "parked", yes_parked()).await;
+    assert_eq!(
+        (got, v["error"].as_str()),
+        (502, Some("pnp_node_unreachable")),
+        "{v}"
+    );
 }

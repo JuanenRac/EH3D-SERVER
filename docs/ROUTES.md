@@ -138,6 +138,7 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/pnp/nodes/:id/actuator` | POST | operator + `jobs:start` | Set one actuator of a head node |
 | `/api/v1/pnp/nodes/:id/dispenser` | POST | operator + `jobs:start` | Pulse, prime or stop the paste dispenser of a head node |
 | `/api/v1/pnp/nodes/:id/outputs` | GET | viewer + `machines:view` | Read the actuators and the paste dispenser of a head node |
+| `/api/v1/pnp/nodes/:id/parked` | POST | operator + `jobs:start` | Confirm the parked nozzles of a head node |
 | `/api/v1/pnp/nodes/:id/poll` | POST | operator + `jobs:prepare` | Ask a node now |
 | `/api/v1/pnp/nodes/:id/selftest` | POST | operator + `jobs:start` | Run the check of a head node on itself |
 | `/api/v1/pnp/processes` | GET | viewer + `machines:view` | List the processes of the pick-and-place boards |

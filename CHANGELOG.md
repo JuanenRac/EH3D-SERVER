@@ -6,6 +6,10 @@ All notable changes to this project are documented here.
 
 - The workflows build against the newest released versions of the shared libraries of the suite.
 
+### Added
+
+- **A person can confirm the parked nozzles of a head node through the server** (`POST /api/v1/pnp/nodes/{id}/parked` with `{"confirm": true}`): a head with motors moves no nozzle after a start until somebody does. It is for an operator who types the password again, never a token of a program or a phone, with no job on the machine of the node; every attempt is audited. A node says `parked` in its status. Tried against a head in memory only; there is no board.
+
 ### Changed
 
 - **Every stop of one machine says how it ended in the same words as the stop of all of them** (`POST /machines/{id}/stop` and `POST /work/machines/{id}/emergency-stop` of laser, CNC and 3D printer): `ok`, `outcome`, `asked`, `evidence`, `job`, `latched` and `detail`. **This changes what clients read:** `ok` is false when no order left for the machine (also when the server has no job on it), and `stopped` is true only when the stop was confirmed; an order that went out without a confirmation is `outcome: asked`. The stop button of a Bungard or GRBL machine waits up to 1.5 seconds for the confirmation; the order leaves before. Tried only in the tests and the simulator.

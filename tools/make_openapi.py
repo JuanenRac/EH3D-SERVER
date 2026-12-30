@@ -514,7 +514,7 @@ SCHEMAS.update({
                    "description": "`ok` and `warn` are ready; every other health is not ready (the safe way)."},
         "ready": B, "silent_for_s": nullable(I), "polls": obj({"ok": I, "failed": I}, ["ok", "failed"]),
         "last_error": s("`unreachable`, `bad_answer`, `too_big`, `token_rejected` or `http_<status>`; empty when the last poll was good."),
-        "status": nullable({"type": "object", "additionalProperties": True, "description": "What the node said last, with only the keys of its contract (`safe`, `selfcheck`, the feeders or the nozzles, `low`, `empty`, `faulted`)."}),
+        "status": nullable({"type": "object", "additionalProperties": True, "description": "What the node said last, with only the keys of its contract (`safe`, `selfcheck`, the feeders or the nozzles, `low`, `empty`, `faulted`; `parked` of a head, false after a start until a person confirms the parked nozzles)."}),
         "evidence": s("Always `simulator`: nothing has run on a real feeder or head."), "simulator_only": B,
         "link_lost_ms": s("Milliseconds without being asked after which the node goes to its safe state: what it says, else the default of its contract.") | {"type": "integer"},
         "link_lost_declared": B, "poll_too_slow": B,
@@ -542,6 +542,8 @@ SCHEMAS.update({
     "PnpSelftest": obj({"ok": B, "ran": B, "why": S, "lights_ok": B, "lights_code": S,
                         "checks": arr(obj({"n": I, "ok": B, "code": S, "result": S}, ["n", "ok", "code", "result"]))}, ["ok", "ran", "why", "lights_ok", "lights_code", "checks"]),
     "PnpSelftestAnswer": obj({"selftest": ref("PnpSelftest"), "evidence": S, "simulator_only": B}, ["selftest", "evidence", "simulator_only"]),
+    "PnpParkedOrder": obj({"confirm": s("true: a person has looked at the head, every nozzle is at the top and every rotation at zero.") | {"type": "boolean"}}, ["confirm"]),
+    "PnpParkedAnswer": obj({"ok": B, "parked": B, "evidence": S, "simulator_only": B}, ["ok", "parked", "evidence", "simulator_only"]),
 })
 op("GET", "/nodes/versions", "pnp", "viewer", "Read the firmware versions of the nodes and which need a look", scope="machines:view", ok=(200, "NodeVersions", "application/json"),
    errors=["node_versions_off"], desc="Read only (off until the switch node_versions_enabled is on). The registered feeder and head nodes show what the poller last heard; the node of each machine's drill head is asked for its open status. `state` is `unchecked`, `unknown`, `behind`, `current` or `ahead`; `notice` is true for a node in use that is `behind` or `unknown`. The server never updates a node.")
@@ -584,6 +586,9 @@ op("POST", "/pnp/nodes/{id}/dispenser", "pnp", "operator", "Pulse, prime or stop
    errors=HEAD_ON_ERR + ["bad_request"], desc="`stop` is open to any valid login or token." + HEAD_ON, example={"action": "pulse"})
 op("POST", "/pnp/nodes/{id}/selftest", "pnp", "operator", "Run the check of a head node on itself", scope="jobs:start", ok=(200, "PnpSelftestAnswer", "application/json"),
    errors=HEAD_ON_ERR, desc="It opens each valve; the server never runs it by itself." + HEAD_ON)
+op("POST", "/pnp/nodes/{id}/parked", "pnp", "operator", "Confirm the parked nozzles of a head node", scope="jobs:start", body="PnpParkedOrder", ok=(200, "PnpParkedAnswer", "application/json"),
+   errors=HEAD_ERR + ["forbidden", "phone_start_refused", "motion_locked", "pnp_node_busy", "bad_request"], example={"confirm": True},
+   desc="Needed after every start of a head with motors (`status.parked` is false). For a person, never a token of a program or a phone, with the password typed again from every application, with no job on the machine of the node. It does not depend on `pnp_head_outputs_enabled`. The node refuses it after a physical stop (`pnp_node_refused`, `safe_state`). Simulator only.")
 
 # -- the update of the firmware of the nodes (docs/NODE_UPDATE.md)
 SCHEMAS.update({

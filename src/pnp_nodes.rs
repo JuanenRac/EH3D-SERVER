@@ -344,7 +344,7 @@ pub fn parse_status(kind: &str, body: &[u8]) -> Result<Value, &'static str> {
                 "nozzle_count",
                 uint(&v, "nozzle_count", 255).map(Value::from),
             );
-            for key in ["pump", "xy_clear", "xy_moving", "calibrated"] {
+            for key in ["pump", "xy_clear", "xy_moving", "calibrated", "parked"] {
                 put(&mut o, key, v[key].as_bool().map(Value::from));
             }
             put(
