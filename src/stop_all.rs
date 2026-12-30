@@ -114,6 +114,27 @@ impl Halt {
         self.detail = detail.into();
         self
     }
+
+    /// Whether a stop order left for the machine: it was confirmed, or it went out and waits to be.
+    pub fn delivered(&self) -> bool {
+        self.outcome == outcome::STOPPED || self.outcome == outcome::ASKED
+    }
+
+    /// The answer of the stop of one machine: the words a machine has in `POST /stop-all`, so that every kind says it the same way. `ok` is false when no order
+    /// left for the machine, and `stopped` is true only with something read back. The fields of `more` are what the kind adds.
+    pub fn answer(&self, more: Value) -> Value {
+        let mut out = match more {
+            Value::Object(_) => more,
+            _ => json!({}),
+        };
+        let words = json!(self);
+        for (key, value) in words.as_object().into_iter().flatten() {
+            out[key.as_str()] = value.clone();
+        }
+        out["ok"] = json!(self.delivered());
+        out["stopped"] = json!(self.outcome == outcome::STOPPED);
+        out
+    }
 }
 
 /// The job of the queue that is active on a machine, if any.

@@ -6,6 +6,14 @@ All notable changes to this project are documented here.
 
 - The workflows build against the newest released versions of the shared libraries of the suite.
 
+### Changed
+
+- **Every stop of one machine says how it ended in the same words as the stop of all of them** (`POST /machines/{id}/stop` and `POST /work/machines/{id}/emergency-stop` of laser, CNC and 3D printer): `ok`, `outcome`, `asked`, `evidence`, `job`, `latched` and `detail`. **This changes what clients read:** `ok` is false when no order left for the machine (also when the server has no job on it), and `stopped` is true only when the stop was confirmed; an order that went out without a confirmation is `outcome: asked`. The stop button of a Bungard or GRBL machine waits up to 1.5 seconds for the confirmation; the order leaves before. Tried only in the tests and the simulator.
+
+### Fixed
+
+- **A laser job is no longer handed to the real controller of a machine that an emergency stop latched** (`laser_grbl_jobs`, off by default): the latch is looked at before the link gets the job, and a stop also ends a job that is still waiting for the link, whatever the settings say. Tried against a double of the controller, never on a machine.
+
 ## [0.4.9] - Server: security fixes, head check setting, phone head outputs and passwords for PnP nodes
 
 ### Security

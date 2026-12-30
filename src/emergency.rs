@@ -24,6 +24,9 @@ use eh3d_controller::grbl::{parse_status, LineTransport};
 use eh3d_controller::{State, AXES};
 
 use crate::jobs::StopRecord;
+
+/// How the reason of a stop begins when its first byte never left: the machine was not reached.
+pub const HOLD_NOT_WRITTEN: &str = "the feed hold could not be written";
 use crate::sync::Locked;
 
 /// One turn of waiting for a line: how long the port is held before it is let go.
@@ -190,7 +193,7 @@ impl<T: LineTransport> StopHandle<T> {
                 "a homing cycle was running, which a feed hold does not stop: it was reset at once and the position is not known",
             )
         } else if let Err(e) = held {
-            StopRecord::unknown(format!("the feed hold could not be written ({e})"))
+            StopRecord::unknown(format!("{HOLD_NOT_WRITTEN} ({e})"))
         } else {
             let known = *self.wco.locked();
             standstill(&mut *port, limit, known)

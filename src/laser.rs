@@ -2041,7 +2041,7 @@ pub struct LaserEngine {
 }
 
 /// The refusal of a job on a machine that an emergency stop latched.
-fn estop_latched() -> PluginError {
+pub(crate) fn estop_latched() -> PluginError {
     PluginError::from(LaserError {
         code: "laser_estop_latched",
         detail: "an emergency stop latched the machine: an administrator has to release it (POST .../laser/release)".into(),
@@ -2299,6 +2299,17 @@ impl LaserEngine {
     }
 
     pub fn start(&self, machine: &str, native_id: &str) -> PluginResult<()> {
+        self.begin(machine, native_id, false).map(drop)
+    }
+
+    /// Starts a job that goes to the real controller: as [`Self::start`], and gives its lines, as they were checked. Refused on a latched machine, and then nothing of
+    /// the job changes.
+    pub fn start_real(&self, machine: &str, native_id: &str) -> PluginResult<Vec<String>> {
+        self.begin(machine, native_id, true)
+    }
+
+    /// The start of a job; the lines it gives are the ones of a job that goes to the controller.
+    fn begin(&self, machine: &str, native_id: &str, real: bool) -> PluginResult<Vec<String>> {
         let mut jobs = self.jobs.locked();
         if jobs
             .values()
@@ -2316,8 +2327,30 @@ impl LaserEngine {
             return Err(estop_latched());
         }
         job.state = WorkState::Running;
+        job.real = real;
         job.clock.run();
-        Ok(())
+        Ok(if real { job.lines.clone() } else { Vec::new() })
+    }
+
+    /// Whether a job started by [`Self::start_real`] may still be handed to the link: no stop ended it and its machine is not latched.
+    pub fn may_send(&self, native_id: &str) -> bool {
+        let jobs = self.jobs.locked();
+        let Some(job) = jobs.get(native_id) else {
+            return false;
+        };
+        job.state == WorkState::Running && !self.latched(&job.machine)
+    }
+
+    /// Puts back in the queue a job started by [`Self::start_real`] that the link did not take; a job that a stop ended stays ended.
+    pub fn not_sent(&self, native_id: &str) {
+        let mut jobs = self.jobs.locked();
+        if let Some(job) = jobs.get_mut(native_id) {
+            if job.state == WorkState::Running {
+                job.clock.hold();
+                job.state = WorkState::Queued;
+                job.real = false;
+            }
+        }
     }
 
     pub fn pause(&self, native_id: &str) -> PluginResult<()> {
@@ -2623,17 +2656,6 @@ impl LaserEngine {
             .iter()
             .find(|(_, j)| j.machine == machine && j.state.active())
             .map(|(id, _)| id.clone())
-    }
-
-    /// Marks a queued job as one that goes to the real controller and gives its lines, as they were checked.
-    pub fn take_real(&self, native_id: &str) -> PluginResult<Vec<String>> {
-        let mut jobs = self.jobs.locked();
-        let job = jobs.get_mut(native_id).ok_or_else(missing)?;
-        if job.state != WorkState::Queued {
-            return Err(PluginError::NotInState);
-        }
-        job.real = true;
-        Ok(job.lines.clone())
     }
 
     /// Follows a job on the real controller: the lines it answered and, once it ended, how. A job that failed after something was sent latches the machine
@@ -3909,8 +3931,7 @@ mod tests {
             &cfg,
             json!({"kind": "gcode", "text": "M4 S100\nG1 X100 F60\nM5"}),
         );
-        e.take_real(&id).unwrap();
-        e.start("l1", &id).unwrap();
+        e.start_real("l1", &id).unwrap();
         // 100 and 100 move nothing
         let same = e.adjust("l1", &cfg, &json!({"power_pct": 100})).unwrap();
         assert!(same.real);

@@ -3972,7 +3972,7 @@
           "machines"
         ],
         "summary": "Stop the machine now",
-        "description": "The stop button: ends the job that is active on the machine without naming it. Every login may stop, a viewer or a phone included, with no scope. `stopped` is false when this server has no job on the machine. Any login or token.",
+        "description": "The stop button: ends the job that is active on the machine without naming it. Every login may stop, a viewer or a phone included, with no scope. The order leaves at once and the answer waits a moment for the machine to confirm it: only `outcome: stopped` says that it stands; `asked` means that the order went out without a confirmation (the job, `GET /jobs/{id}`, tells later what is known); `idle` means that this server has no job on the machine and sent nothing. Any login or token.",
         "x-role": "any",
         "x-error-codes": [
           "unauthorized",
@@ -22091,8 +22091,8 @@
         "tags": [
           "work"
         ],
-        "summary": "Stop a CNC machine or a 3D printer at once and latch it",
-        "description": "The job that runs ends at once, the spindle or the heaters go off and the machine is latched (`machine_alarm`, `printer_latched`) until an administrator releases it. It needs no body and does not wait for the queue. Any login or token.",
+        "summary": "Stop a CNC machine, a laser or a 3D printer at once and latch it",
+        "description": "The job that runs ends at once, the spindle, the beam or the heaters go off and the machine is latched (`machine_alarm`, `laser_estop_latched`, `printer_latched`) until an administrator releases it. It needs no body and does not wait for the queue. Read `outcome`, not the status code: only `stopped` says that the machine stands, `asked` that the order went out unconfirmed, `not_reached` or `error` that it did not arrive or may not have. Any login or token.",
         "x-role": "any",
         "x-error-codes": [
           "not_supported",
@@ -22117,7 +22117,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MachineOperation"
+                  "$ref": "#/components/schemas/StopResult"
                 }
               }
             }
@@ -31322,10 +31322,41 @@
         "type": "object",
         "properties": {
           "ok": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "A stop order left for the machine: `outcome` is `stopped` or `asked`. False means that nothing was sent or delivered."
           },
           "stopped": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "`outcome` is `stopped`: something read back says that the machine stands."
+          },
+          "asked": {
+            "type": "string",
+            "enum": [
+              "none",
+              "emergency_stop",
+              "stop_job"
+            ]
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "stopped",
+              "idle",
+              "asked",
+              "not_reached",
+              "refused",
+              "error",
+              "no_answer"
+            ]
+          },
+          "evidence": {
+            "type": "string",
+            "enum": [
+              "none",
+              "controller",
+              "printer",
+              "simulator"
+            ]
           },
           "job": {
             "oneOf": [
@@ -31336,13 +31367,33 @@
                 "type": "null"
               }
             ]
+          },
+          "latched": {
+            "oneOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detail": {
+            "type": "string",
+            "description": "What is wrong or not known, in English."
           }
         },
         "required": [
           "ok",
-          "stopped"
+          "stopped",
+          "asked",
+          "outcome",
+          "evidence",
+          "job",
+          "latched",
+          "detail"
         ],
-        "additionalProperties": false
+        "description": "The answer of the stop of one machine, with the words of a machine of `StopAllReport`. A laser adds `stopped_job`, `estop_latched` and `controller`, a 3D printer `printer_reached`."
       },
       "StopAllReport": {
         "type": "object",

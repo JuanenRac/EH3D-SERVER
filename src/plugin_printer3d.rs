@@ -56,6 +56,35 @@ impl Printer3dPlugin {
     }
 }
 
+impl Printer3dPlugin {
+    /// The emergency stop of the printer and how it ended, for `POST /stop-all` and for the route of the machine; with it, what the engine answered.
+    fn stop_now(
+        &self,
+        st: &Arc<AppState>,
+        machine: &str,
+        cfg: &PrinterConfig,
+    ) -> PluginResult<(Halt, Value)> {
+        let job = active_job(st, machine);
+        let done = self.engine.emergency_stop(machine, cfg);
+        if let Some(id) = &job {
+            st.work_refresh_one(id);
+        }
+        let done = done?;
+        let halt = if done["printer_reached"] != true {
+            // any login reads this answer: the reason of the link could name an address
+            Halt::new(asked::EMERGENCY_STOP, outcome::NOT_REACHED)
+                .saying("the printer could not be reached: look at the machine")
+        } else {
+            match self.engine.confirmed_stop(machine, cfg) {
+                Some(from) => Halt::new(asked::EMERGENCY_STOP, outcome::STOPPED).read_from(from),
+                None => Halt::new(asked::EMERGENCY_STOP, outcome::ASKED),
+            }
+        };
+        let latched = self.engine.latched(machine).is_some();
+        Ok((halt.of_job(job).latch(latched), done))
+    }
+}
+
 impl MachinePlugin for Printer3dPlugin {
     fn kind(&self) -> &'static str {
         "printer3d"
@@ -228,24 +257,13 @@ impl MachinePlugin for Printer3dPlugin {
                     ))
             }
         };
-        let done = self.engine.emergency_stop(machine, &cfg);
-        if let Some(id) = &job {
-            st.work_refresh_one(id);
+        match self.stop_now(st, machine, &cfg) {
+            Ok((halt, _)) => halt,
+            Err(e) => Halt::new(asked::EMERGENCY_STOP, outcome::ERROR)
+                .saying(e.detail())
+                .of_job(job)
+                .latch(self.engine.latched(machine).is_some()),
         }
-        let halt = match done {
-            Err(e) => Halt::new(asked::EMERGENCY_STOP, outcome::ERROR).saying(e.detail()),
-            Ok(v) if v["printer_reached"] != true => {
-                // any login reads this answer: the reason of the link could name an address
-                Halt::new(asked::EMERGENCY_STOP, outcome::NOT_REACHED)
-                    .saying("the printer could not be reached: look at the machine")
-            }
-            Ok(_) => match self.engine.confirmed_stop(machine, &cfg) {
-                Some(from) => Halt::new(asked::EMERGENCY_STOP, outcome::STOPPED).read_from(from),
-                None => Halt::new(asked::EMERGENCY_STOP, outcome::ASKED),
-            },
-        };
-        halt.of_job(job)
-            .latch(self.engine.latched(machine).is_some())
     }
 
     fn unanswered(&self, _st: &Arc<AppState>, machine: &str, job: Option<String>) -> Halt {
@@ -267,7 +285,9 @@ impl MachinePlugin for Printer3dPlugin {
             "temperatures" if body.is_null() => self.engine.temperatures(machine, &cfg),
             "temperatures" => self.engine.set_temperature(machine, &cfg, body),
             "layer" => self.engine.layer(machine, &cfg),
-            "emergency-stop" => self.engine.emergency_stop(machine, &cfg),
+            "emergency-stop" => self
+                .stop_now(st, machine, &cfg)
+                .map(|(halt, done)| halt.answer(done)),
             "release" => Ok(self.engine.release(machine, &cfg)),
             "compat/moonraker" => self.engine.compat(machine, &cfg, "moonraker"),
             "compat/octoprint" => self.engine.compat(machine, &cfg, "octoprint"),

@@ -546,6 +546,15 @@ struct LinkState {
     last_error: Option<String>,
 }
 
+/// Why the link did not take a job.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    /// Another job of the machine has not finished on the controller.
+    Busy,
+    /// A stop ended the job, or latched the machine, before it could be handed over.
+    Stopped,
+}
+
 /// The links of the laser machines to their controllers.
 #[derive(Default)]
 pub struct GrblLinks {
@@ -572,12 +581,34 @@ impl GrblLinks {
 
     /// Hands a job to the link of the machine: the link sends it at its next turn. A job of the machine that has not finished is refused.
     pub fn submit(&self, machine: &str, job: Arc<RealJob>) -> Result<(), String> {
+        self.submit_if(machine, job, || true)
+            .map_err(|_| "a job is already on the controller of this machine".into())
+    }
+
+    /// [`Self::submit`] that asks `allowed` with the jobs in hand: an emergency stop takes the same lock to stop the job, so it either is seen by `allowed` or finds
+    /// the job here.
+    pub fn submit_if(
+        &self,
+        machine: &str,
+        job: Arc<RealJob>,
+        allowed: impl FnOnce() -> bool,
+    ) -> Result<(), Refused> {
         let mut jobs = self.jobs();
+        if !allowed() {
+            return Err(Refused::Stopped);
+        }
         if jobs.get(machine).is_some_and(|j| !j.state().finished()) {
-            return Err("a job is already on the controller of this machine".into());
+            return Err(Refused::Busy);
         }
         jobs.insert(machine.to_string(), job);
         Ok(())
+    }
+
+    /// Marks the job on the controller of the machine, sent or not, to be stopped.
+    pub fn stop_job(&self, machine: &str) {
+        if let Some(job) = self.jobs().get(machine) {
+            job.stop();
+        }
     }
 
     /// The job of the controller with this id, if it is the last one of its machine.
