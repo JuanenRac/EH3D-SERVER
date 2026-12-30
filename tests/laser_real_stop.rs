@@ -126,7 +126,7 @@ async fn a_job_started_on_a_latched_laser_is_refused_and_no_line_of_it_reaches_t
         text(&heard).contains("X11")
     });
 
-    let (status, body) = call(
+    let (status, stopped) = call(
         &s,
         Method::POST,
         "/api/v1/work/machines/l1/emergency-stop",
@@ -134,9 +134,8 @@ async fn a_job_started_on_a_latched_laser_is_refused_and_no_line_of_it_reaches_t
         None,
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["estop_latched"], true, "{body}");
-    assert_eq!(body["outcome"], "asked", "{body}");
+    assert_eq!(status, StatusCode::OK, "{stopped}");
+    assert_eq!(stopped["estop_latched"], true, "{stopped}");
     // the link ends the stopped job and asks the controller again, ready to take another
     std::thread::sleep(Duration::from_millis(1500));
 
@@ -161,4 +160,6 @@ async fn a_job_started_on_a_latched_laser_is_refused_and_no_line_of_it_reaches_t
     )
     .await;
     assert_eq!(job["state"], "queued", "{job}");
+    // bytes that went out to a controller confirm nothing
+    assert_eq!(stopped["outcome"], "asked", "{stopped}");
 }
