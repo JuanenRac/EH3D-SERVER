@@ -2448,6 +2448,7 @@ paths:
         - forbidden
         - forbidden_scope
         - machine_busy
+        - token_needed
         - unauthorized
         - unknown_machine
       parameters:
@@ -2516,7 +2517,7 @@ paths:
                 error: machine_busy
                 detail: ""
         "422":
-          description: "Refused with `bad_address`, `bad_cfg`, `bad_dcf`, `bad_keepout`, `bad_spindle`, `bad_station`."
+          description: "Refused with `bad_address`, `bad_cfg`, `bad_dcf`, `bad_keepout`, `bad_spindle`, `bad_station`, `token_needed`."
           content:
             application/json:
               schema:

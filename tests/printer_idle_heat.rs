@@ -115,3 +115,33 @@ async fn the_switch_and_the_minutes_of_the_security_page_are_followed() {
         StatusCode::CONFLICT
     );
 }
+
+#[tokio::test]
+async fn switching_a_left_heater_off_is_told_in_the_notifications() {
+    let s = server("idle-heat-notice");
+    let boss = admin(&s).await;
+    let (status, body) = common::call_as_the_file(
+        &s,
+        Method::POST,
+        "/api/v1/work/machines",
+        Some(&boss),
+        Some(json!({"id": "p1", "name": "p1", "plugin": "printer3d", "settings": {"sim_rate": 0}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    heat(&s, &boss).await;
+    looks(&s, Instant::now(), 31);
+    let (status, body) = call(&s, Method::GET, "/api/v1/notifications", Some(&boss), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let told: Vec<&Value> = body["notifications"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["kind"] == "printer.heaters_off")
+        .collect();
+    assert_eq!(told.len(), 1, "{body}");
+    assert_eq!(
+        told[0]["data"],
+        json!({"machine": "p1", "heaters": ["hotend"], "minutes": 30, "sent": true})
+    );
+}
