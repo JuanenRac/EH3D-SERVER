@@ -540,6 +540,11 @@ impl PnpNodes {
         }
     }
 
+    /// Forgets the check a node passed: it has to be run again.
+    pub fn forget_selftest(&self, id: &str) {
+        self.inner.locked().checks.remove(id);
+    }
+
     /// What keeps the head of a machine from counting as checked: the machine has no head node that is switched on, or one of them has not passed the check on
     /// itself since this server started and since the node was last changed. `None` when every one of them has.
     pub fn head_check_missing(&self, machine: &str) -> Option<String> {
@@ -646,11 +651,21 @@ impl PnpNodes {
                 seen.error = why.clone();
             }
         }
+        // a node that did not answer, or that started again, is not the one that passed the check
+        let uptime = |summary: Option<&Value>| summary.and_then(|sum| sum["uptime_s"].as_u64());
+        let restarted = matches!(
+            (uptime(seen.summary.as_ref()), uptime(outcome.summary.as_ref())),
+            (Some(then), Some(is)) if is < then
+        );
+        let lost = restarted || outcome.error.is_some();
         if let Some(sum) = outcome.summary {
             seen.summary = Some(sum);
         } else if outcome.error.is_some() {
             // an answer that was not good is not kept as what the node said
             seen.summary = None;
+        }
+        if lost {
+            inner.checks.remove(id);
         }
         // a status that was good but whose token was refused counts as an answer heard, but the node will not trust this server: it is not "ok"
         let after = Self::health_of(&rec, inner.seen.get(id), now, self.limits.silence());
