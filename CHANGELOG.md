@@ -6,6 +6,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- An emergency stop that does not reach a 3D printer is sent again until the printer takes it or an administrator releases the machine; the job stays stopping meanwhile and is not told as cancelled.
 - A print that the printer leaves before its end (switched off, reset) is told as failed and no longer as done, and a printer that says it is offline counts as not answering.
 - A new version of the server that does not start is taken out by the update helper and the one before is put back and started.
 

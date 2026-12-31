@@ -1916,6 +1916,8 @@ struct MachineRt {
     driver: Option<(String, Arc<dyn PrinterDriver>)>,
     /// Why the machine is latched, when it is.
     latched: Option<String>,
+    /// An emergency stop did not reach the printer: it is sent again until it is taken or the machine is released.
+    estop_owed: bool,
     watch: HashMap<&'static str, Watch>,
     history: VecDeque<(f64, f64, f64)>,
     /// What the last poll found: the state, or nothing when the printer did not answer.
@@ -2944,7 +2946,9 @@ impl Printer3dEngine {
             )
         };
         // a stop that the printer did not take is asked again before anything else
-        if state.active() && stop_pending {
+        if self.stop_owed(machine) {
+            self.send_owed_stop(machine, cfg);
+        } else if state.active() && stop_pending {
             let taken = self
                 .driver(machine, cfg)
                 .is_ok_and(|d| Self::stop_printer(&d).1);
@@ -2957,7 +2961,8 @@ impl Printer3dEngine {
             }
         }
         let state = self.jobs.locked().get(native_id).map_or(state, |j| j.state);
-        if state.active() {
+        // while an emergency stop is owed, nothing the printer says ends the job
+        if state.active() && !self.stop_owed(machine) {
             // a printer that says it is offline has told nothing about the print
             let looked = self
                 .poll(machine, cfg)
@@ -3117,12 +3122,17 @@ impl Printer3dEngine {
             .or_default()
             .latched = Some("emergency stop".into());
         let mut stopped = false;
-        for j in self
+        // the jobs that were running or held on the printer (not one that is still being told: its start stops it again)
+        let mut ended = Vec::new();
+        for (id, j) in self
             .jobs
             .locked()
-            .values_mut()
-            .filter(|j| j.machine == machine && (j.state.active() || j.starting))
+            .iter_mut()
+            .filter(|(_, j)| j.machine == machine && (j.state.active() || j.starting))
         {
+            if !j.starting {
+                ended.push(id.clone());
+            }
             j.state = WorkState::Cancelled;
             j.message =
                 "emergency stop: the machine is latched until an administrator releases it".into();
@@ -3133,10 +3143,65 @@ impl Printer3dEngine {
             Err(e) => Err(e.detail()),
         };
         match reached {
-            Ok(()) => Ok(json!({"stopped": stopped, "latched": true, "printer_reached": true})),
-            Err(why) => Ok(
-                json!({"stopped": stopped, "latched": true, "printer_reached": false, "why": why}),
-            ),
+            Ok(()) => {
+                self.owe_stop(machine, false);
+                Ok(json!({"stopped": stopped, "latched": true, "printer_reached": true}))
+            }
+            Err(why) => {
+                // the printer may go on: the stop is owed, and the job that was on it stays open until it is taken
+                self.owe_stop(machine, true);
+                let mut jobs = self.jobs.locked();
+                for id in &ended {
+                    if let Some(j) = jobs.get_mut(id) {
+                        j.state = WorkState::Stopping;
+                        j.stop_pending = true;
+                        j.message =
+                            "stop_not_delivered: the emergency stop did not reach the printer: it is sent again".into();
+                    }
+                }
+                drop(jobs);
+                Ok(
+                    json!({"stopped": stopped, "latched": true, "printer_reached": false, "why": why}),
+                )
+            }
+        }
+    }
+
+    fn owe_stop(&self, machine: &str, owed: bool) {
+        self.rt
+            .locked()
+            .entry(machine.to_string())
+            .or_default()
+            .estop_owed = owed;
+    }
+
+    fn stop_owed(&self, machine: &str) -> bool {
+        self.rt.locked().get(machine).is_some_and(|m| m.estop_owed)
+    }
+
+    /// Sends the emergency stop that the printer did not take; once it takes it, the jobs that waited for it end.
+    fn send_owed_stop(&self, machine: &str, cfg: &PrinterConfig) {
+        if !self.stop_owed(machine) {
+            return;
+        }
+        if !self
+            .driver(machine, cfg)
+            .is_ok_and(|d| d.emergency_stop().is_ok())
+        {
+            return;
+        }
+        self.owe_stop(machine, false);
+        self.end_waiting_for_stop(machine);
+    }
+
+    fn end_waiting_for_stop(&self, machine: &str) {
+        for j in self.jobs.locked().values_mut().filter(|j| {
+            j.machine == machine && j.state == WorkState::Stopping && j.stop_pending
+        }) {
+            j.state = WorkState::Cancelled;
+            j.stop_pending = false;
+            j.message =
+                "emergency stop: the machine is latched until an administrator releases it".into();
         }
     }
 
@@ -3162,6 +3227,9 @@ impl Printer3dEngine {
             .or_default()
             .latched
             .take();
+        // an administrator looked at the machine: a stop that never arrived is not sent any more
+        self.owe_stop(machine, false);
+        self.end_waiting_for_stop(machine);
         let reset = self
             .driver(machine, cfg)
             .map_err(|e| e.detail())
