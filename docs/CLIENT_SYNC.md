@@ -38,7 +38,7 @@ A client that edits machines offers the member `tool_head` (`laser`, `spindle` o
 
 ## The switch of the orders to Klipper and OctoPrint printers
 
-One new switch, `printer3d_lan_enabled` (group `machines`, `write.via = "policy"`, **on** by default), and one new error code, `printer_lan_off` (`409`), which needs its sentence in the eight languages. The page that draws the settings from the contract shows the switch by itself; switching it **on** again lowers the security, so it sends `account_password` (and `code`). A client keeps the emergency stop of a 3D printer usable whatever the switch says. Studio has the copy of the contract and of the error codes; the Android and iOS apps have still to copy them.
+One new switch, `printer3d_lan_enabled` (group `machines`, `write.via = "policy"`, **on** by default), and one new error code, `printer_lan_off` (`409`), which needs its sentence in the eight languages. The page that draws the settings from the contract shows the switch by itself; switching it **on** again lowers the security, so it sends `account_password` (and `code`). A client keeps pause, cancel and the emergency stop of a 3D printer usable whatever the switch says. Studio has the copy of the contract and of the error codes; the Android and iOS apps have still to copy them.
 
 ## Updating the firmware of a drilling node
 

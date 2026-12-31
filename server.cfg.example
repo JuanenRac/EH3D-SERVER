@@ -87,8 +87,9 @@ slice_enabled = false
 # Let the server reach a real Bambu Lab printer over the LAN (MQTT over TLS, the certificate of the printer pinned by the fingerprint in the settings of its machine; a connection with
 # no fingerprint, or another one, is refused and nothing is sent). Off by default: only the simulated printer is served. A switch of the security page of Studio. Experimental.
 bambu_lan_enabled = false
-# Let orders leave for a 3D printer behind Klipper (Moonraker) or OctoPrint: print, heat, pause, cancel, G-code. On by default. Off: the printer is still read and the only order
-# it gets is the emergency stop. A switch of the security page of Studio that takes effect at once; switching it on again asks for the password of the administrator.
+# Let orders leave for a 3D printer behind Klipper (Moonraker) or OctoPrint: print, heat, resume, G-code. On by default. Off: the printer is still read and the only orders it gets
+# are the ones that stop it: pause, cancel, heaters off and the emergency stop. A switch of the security page of Studio that takes effect at once; switching it on again asks for
+# the password of the administrator.
 printer3d_lan_enabled = true
 # The port of the MQTT broker of the printer and how long, in seconds, a connection and each answer may take (1 to 60).
 bambu_lan_port = 8883

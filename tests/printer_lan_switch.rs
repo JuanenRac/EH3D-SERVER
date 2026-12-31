@@ -3,7 +3,7 @@
 // Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
 // GPL-3.0-or-later - see LICENSE
 // =============================================================================
-//! The switch `printer3d_lan_enabled`: off, no order leaves for a 3D printer behind Klipper or OctoPrint, and the emergency stop still does. The printer is a double on
+//! The switch `printer3d_lan_enabled`: off, a 3D printer behind Klipper or OctoPrint is told nothing but what stops it. The printer is a double on
 //! a port of this computer that writes down what it is asked; nothing here reaches a real one.
 
 mod common;
@@ -76,7 +76,7 @@ async fn heat(s: &Server, token: &str) -> (StatusCode, Value) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn with_the_switch_off_only_the_emergency_stop_reaches_the_printer() {
+async fn with_the_switch_off_only_what_stops_reaches_the_printer() {
     let s = common::server("printer-lan-switch");
     let boss = admin(&s).await;
     let (address, orders) = printer();

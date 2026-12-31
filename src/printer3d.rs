@@ -1745,8 +1745,8 @@ impl PrinterDriver for SimDriver {
 
 // ---- the switch of the orders ----------------------------------------------------------------------------------------------------------
 
-/// A Klipper or OctoPrint printer behind the switch `printer3d_lan_enabled`: off, it is read and it takes the emergency stop, nothing else. The switch is looked at
-/// for every order, so turning it off also holds back what is left of a job that is being sent.
+/// A Klipper or OctoPrint printer behind the switch `printer3d_lan_enabled`: off, it is read and it takes only what stops it (pause, cancel, a heater off and the
+/// emergency stop). The switch is looked at for every order, so turning it off also holds back what is left of a job that is being sent.
 struct Switched {
     inner: Arc<dyn PrinterDriver>,
     orders: OrderSwitch,
@@ -1778,7 +1778,6 @@ impl PrinterDriver for Switched {
     }
 
     fn pause(&self) -> DriverResult<()> {
-        self.allowed()?;
         self.inner.pause()
     }
 
@@ -1788,12 +1787,13 @@ impl PrinterDriver for Switched {
     }
 
     fn cancel(&self) -> DriverResult<()> {
-        self.allowed()?;
         self.inner.cancel()
     }
 
     fn set_target(&self, heater: &str, target_c: f64) -> DriverResult<()> {
-        self.allowed()?;
+        if target_c != 0.0 {
+            self.allowed()?;
+        }
         self.inner.set_target(heater, target_c)
     }
 
@@ -1825,7 +1825,7 @@ fn orders_allowed(cfg: &PrinterConfig) -> PluginResult<()> {
     if switched_off(cfg) {
         return Err(PluginError::Coded(
             "printer_lan_off",
-            "the orders to Klipper and OctoPrint printers are off on this server (the switch printer3d_lan_enabled): only the emergency stop is sent".into(),
+            "the orders to Klipper and OctoPrint printers are off on this server (the switch printer3d_lan_enabled): only pause, cancel, heaters off and the emergency stop are sent".into(),
         ));
     }
     Ok(())
@@ -2242,8 +2242,7 @@ impl Printer3dEngine {
             m.polled = Some(Instant::now());
         }
         if let Some((fault, latch)) = found {
-            // with the orders off the heaters cannot be told to cool: the emergency stop, which always goes, is what is left
-            if latch || switched_off(cfg) {
+            if latch {
                 self.latch(machine, &driver, &fault);
                 // a target set past the limit is also switched off by name; no lock is held while the printer is told
                 for h in &state.heaters {
@@ -2814,7 +2813,9 @@ impl Printer3dEngine {
                 return Err(latched_error(&why));
             }
         }
-        orders_allowed(cfg)?;
+        if !pause {
+            orders_allowed(cfg)?;
+        }
         let driver = self.driver(machine, cfg)?;
         let sent = if pause {
             driver.pause()
@@ -2869,7 +2870,6 @@ impl Printer3dEngine {
                 return Err(PluginError::NotInState);
             }
         }
-        orders_allowed(cfg)?;
         let driver = self.driver(machine, cfg)?;
         let (result, confirmed) = Self::stop_printer(&driver);
         if let Some(j) = self.jobs.locked().get_mut(native_id) {
@@ -4769,38 +4769,44 @@ mod tests {
         }
     }
 
+    /// An engine whose printer of Klipper or OctoPrint is in memory, its settings and the printer.
+    fn wired(kind: &'static str) -> (Printer3dEngine, PrinterConfig, Arc<FakePrinter>) {
+        let fake = Arc::new(FakePrinter::new(kind));
+        let f2 = fake.clone();
+        let e = Printer3dEngine::with_factory(Box::new(move |_| {
+            Ok(if kind == "moonraker" {
+                Arc::new(MoonrakerDriver::new(Wire(f2.clone()), None)) as Arc<dyn PrinterDriver>
+            } else {
+                Arc::new(OctoPrintDriver::new(Wire(f2.clone()), None))
+            })
+        }));
+        let cfg = PrinterConfig::from_settings(
+            &json!({"connection": {"kind": kind, "url": "http://printer"}}),
+        )
+        .unwrap();
+        (e, cfg, fake)
+    }
+
+    /// What the printer was told, reads apart.
+    fn posts(fake: &FakePrinter) -> Vec<String> {
+        let calls = fake.inner.lock().unwrap().calls.clone();
+        calls
+            .into_iter()
+            .filter(|c| !c.starts_with("GET "))
+            .collect()
+    }
+
     #[test]
-    fn with_the_orders_off_klipper_and_octoprint_take_only_the_emergency_stop() {
+    fn with_the_orders_off_klipper_and_octoprint_take_only_what_stops_them() {
         for kind in ["moonraker", "octoprint"] {
-            let fake = Arc::new(FakePrinter::new(kind));
-            let f2 = fake.clone();
-            let e = Printer3dEngine::with_factory(Box::new(move |_| {
-                Ok(if kind == "moonraker" {
-                    Arc::new(MoonrakerDriver::new(Wire(f2.clone()), None)) as Arc<dyn PrinterDriver>
-                } else {
-                    Arc::new(OctoPrintDriver::new(Wire(f2.clone()), None))
-                })
-            }));
-            let cfg = PrinterConfig::from_settings(
-                &json!({"connection": {"kind": kind, "url": "http://printer"}}),
-            )
-            .unwrap();
-            let posts = || -> Vec<String> {
-                let calls = fake.inner.lock().unwrap().calls.clone();
-                calls
-                    .into_iter()
-                    .filter(|c| !c.starts_with("GET "))
-                    .collect()
-            };
+            let (e, cfg, fake) = wired(kind);
             let driver = e.driver("p1", &cfg).unwrap();
             // turned off with the driver already made
             cfg.orders.set(false);
             for refused in [
                 driver.start_print("a.gcode", "G28"),
-                driver.pause(),
                 driver.resume(),
-                driver.cancel(),
-                driver.set_target("bed", 0.0),
+                driver.set_target("bed", 60.0),
                 driver.gcode("G28"),
                 driver.reset(),
             ] {
@@ -4810,37 +4816,69 @@ mod tests {
                 );
             }
             assert!(driver.state().is_ok(), "{kind}: the state is still read");
-            assert_eq!(posts(), Vec::<String>::new(), "{kind}");
+            assert_eq!(posts(&fake), Vec::<String>::new(), "{kind}");
+            let mut sent = 0;
+            for stops in ["pause", "cancel", "heater off"] {
+                match stops {
+                    "pause" => driver.pause(),
+                    "cancel" => driver.cancel(),
+                    _ => driver.set_target("bed", 0.0),
+                }
+                .unwrap_or_else(|e| panic!("{kind} {stops}: {e:?}"));
+                assert!(posts(&fake).len() > sent, "{kind}: {stops} goes");
+                sent = posts(&fake).len();
+            }
             let done = e.emergency_stop("p1", &cfg).unwrap();
             assert_eq!(done["printer_reached"], true, "{kind}: {done}");
-            assert!(!posts().is_empty(), "{kind}: the emergency stop goes");
+            assert!(posts(&fake).len() > sent, "{kind}: the emergency stop goes");
         }
     }
 
     #[test]
-    fn with_the_orders_off_a_fault_of_a_heater_sends_the_emergency_stop() {
-        let fake = Arc::new(FakePrinter::new("moonraker"));
-        let f2 = fake.clone();
-        let e = Printer3dEngine::with_factory(Box::new(move |_| {
-            Ok(Arc::new(MoonrakerDriver::new(Wire(f2.clone()), None)) as Arc<dyn PrinterDriver>)
-        }));
-        let mut cfg = PrinterConfig::from_settings(
-            &json!({"connection": {"kind": "moonraker", "url": "http://printer"}}),
-        )
-        .unwrap();
+    fn with_the_orders_off_a_print_can_be_held_and_cancelled_and_not_resumed() {
+        let (e, cfg, fake) = wired("moonraker");
+        let p = e.prepare("p1", &cfg, &print(PART)).unwrap();
+        e.start("p1", &cfg, &p.native_id).unwrap();
         cfg.orders.set(false);
-        // a heater that does not get to its target stops the job without a latch while the orders are on
+        e.pause("p1", &cfg, &p.native_id).unwrap();
+        let refused = e.resume("p1", &cfg, &p.native_id).unwrap_err();
+        assert_eq!(refused.code(), "printer_lan_off");
+        e.stop("p1", &cfg, &p.native_id).unwrap();
+        let sent = posts(&fake);
+        assert!(
+            sent.iter().any(|c| c == "POST /printer/print/pause"),
+            "{sent:?}"
+        );
+        assert!(
+            sent.iter().any(|c| c == "POST /printer/print/cancel"),
+            "{sent:?}"
+        );
+        assert!(
+            !sent.iter().any(|c| c == "POST /printer/print/resume"),
+            "{sent:?}"
+        );
+    }
+
+    #[test]
+    fn with_the_orders_off_a_heater_fault_switches_the_heaters_off_and_does_not_latch() {
+        let (e, mut cfg, fake) = wired("moonraker");
+        cfg.orders.set(false);
         cfg.heat_timeout_s = 0.0;
         fake.inner.lock().unwrap().hot = (22.0, 200.0);
         e.poll("p1", &cfg).unwrap();
         std::thread::sleep(Duration::from_millis(20));
         e.poll("p1", &cfg).unwrap();
-        let calls = fake.inner.lock().unwrap().calls.clone();
+        let sent = posts(&fake);
         assert!(
-            calls.iter().any(|c| c == "POST /printer/emergency_stop"),
-            "{calls:?}"
+            sent.iter()
+                .any(|c| c == "POST /printer/gcode/script?script=M104%20S0"),
+            "{sent:?}"
         );
-        assert!(e.latched("p1").is_some());
+        assert!(
+            !sent.iter().any(|c| c == "POST /printer/emergency_stop"),
+            "{sent:?}"
+        );
+        assert!(e.latched("p1").is_none());
     }
 
     #[test]

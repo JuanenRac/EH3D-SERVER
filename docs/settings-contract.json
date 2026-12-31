@@ -4355,14 +4355,14 @@
         "pt": "Ordens para impressoras Klipper e OctoPrint"
       },
       "help": {
-        "en": "On: the server prints, heats and moves on real printers. Off: it only reads them; the emergency stop is still sent.",
-        "es": "Encendido: el servidor imprime, calienta y mueve impresoras reales. Apagado: solo las lee; la parada de emergencia se sigue enviando.",
-        "de": "An: Der Server druckt, heizt und bewegt echte Drucker. Aus: Er liest sie nur; der Not-Halt wird weiterhin gesendet.",
-        "fr": "Activé : le serveur imprime, chauffe et déplace de vraies imprimantes. Désactivé : il les lit seulement ; l'arrêt d'urgence part toujours.",
-        "it": "Acceso: il server stampa, riscalda e muove stampanti reali. Spento: le legge soltanto; l'arresto di emergenza viene comunque inviato.",
-        "ja": "オン: サーバーは実機で印刷・加熱・移動を行います。オフ: 読み取りのみ。非常停止は引き続き送られます。",
-        "zh": "开启：服务器可在真实打印机上打印、加热和移动。关闭：只读取状态；急停指令仍会发送。",
-        "pt": "Ligado: o servidor imprime, aquece e move impressoras reais. Desligado: só as lê; a paragem de emergência continua a ser enviada."
+        "en": "On: the server prints, heats and moves on real printers. Off: it reads them and can only pause, cancel, switch heaters off and send the emergency stop.",
+        "es": "Encendido: el servidor imprime, calienta y mueve impresoras reales. Apagado: las lee y solo puede pausar, cancelar, apagar calentadores y enviar la parada de emergencia.",
+        "de": "An: Der Server druckt, heizt und bewegt echte Drucker. Aus: Er liest sie und kann nur pausieren, abbrechen, Heizungen ausschalten und den Not-Halt senden.",
+        "fr": "Activé : le serveur imprime, chauffe et déplace de vraies imprimantes. Désactivé : il les lit et peut seulement mettre en pause, annuler, couper les chauffages et envoyer l'arrêt d'urgence.",
+        "it": "Acceso: il server stampa, riscalda e muove stampanti reali. Spento: le legge e può solo mettere in pausa, annullare, spegnere i riscaldatori e inviare l'arresto di emergenza.",
+        "ja": "オン: サーバーは実機で印刷・加熱・移動を行います。オフ: 読み取りに加え、一時停止、キャンセル、ヒーターのオフ、非常停止のみ送れます。",
+        "zh": "开启：服务器可在真实打印机上打印、加热和移动。关闭：只读取状态，仅能暂停、取消、关闭加热器和发送急停。",
+        "pt": "Ligado: o servidor imprime, aquece e move impressoras reais. Desligado: lê-as e só pode pausar, cancelar, desligar os aquecedores e enviar a paragem de emergência."
       },
       "warning": {
         "en": "Takes effect at once. Turning it on makes the server, or a feature of it, reachable from outside or lets it run a program.",

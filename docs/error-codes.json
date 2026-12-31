@@ -906,7 +906,7 @@
   },
   {
     "code": "printer_lan_off",
-    "description": "The orders to Klipper and OctoPrint printers are off on this server (the switch printer3d_lan_enabled of server.cfg): their state is read and only the emergency stop is sent.",
+    "description": "The orders to Klipper and OctoPrint printers are off on this server (the switch printer3d_lan_enabled of server.cfg): their state is read and only pause, cancel, heaters off and the emergency stop are sent.",
     "status": 409
   },
   {
