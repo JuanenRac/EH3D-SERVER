@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::store;
+use crate::sync::Locked;
 use crate::totp::{Factor, Totp, TotpError};
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -567,7 +568,43 @@ fn hash_password(password: &str) -> Option<String> {
         .map(|h| h.to_string())
 }
 
+thread_local! {
+    /// What [`check_apart`] worked out on this thread: the hash, the digest of the password and whether they match. Taken by the check that follows.
+    static AHEAD: std::cell::Cell<Option<(String, String, bool)>> = const { std::cell::Cell::new(None) };
+    /// How many passwords this thread has worked out.
+    #[cfg(test)]
+    static WORKED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Works a password out without holding the lock of the accounts, which every request needs to say who it comes from: the check does a lot of work on purpose, and
+/// a few logins at once must not hold back a stop. The check made next on the same thread, with the lock held, finds the answer; when the account changed in between,
+/// it works it out again.
+pub(crate) fn check_apart(
+    auth: &std::sync::Mutex<Auth>,
+    name: &str,
+    password: &str,
+    ip: Option<std::net::IpAddr>,
+) {
+    let hash = auth.locked().hash_to_check(name, crate::jobs::now(), ip);
+    if let Some(hash) = hash {
+        let good = hash_matches(&hash, password);
+        AHEAD.set(Some((hash, sha(password), good)));
+    }
+}
+
+/// The hash a name that is no user is checked against.
+const NOBODY: &str = "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
 fn password_ok(hash: &str, password: &str) -> bool {
+    match AHEAD.take() {
+        Some((of, digest, good)) if of == hash && digest == sha(password) => good,
+        _ => hash_matches(hash, password),
+    }
+}
+
+fn hash_matches(hash: &str, password: &str) -> bool {
+    #[cfg(test)]
+    WORKED.set(WORKED.get() + 1);
     PasswordHash::new(hash)
         .map(|parsed| {
             Argon2::default()
@@ -1261,6 +1298,33 @@ impl Auth {
         Ok(())
     }
 
+    /// The name of the person of a login that is still good.
+    pub(crate) fn name_of_session(&self, token: &str, now: u64) -> Option<String> {
+        self.sessions
+            .get(&sha(token))
+            .filter(|s| s.expires > now)
+            .map(|s| s.who.name.clone())
+    }
+
+    /// The hash the password of `name` is checked against, or nothing when the check is not going to be made (blocked by its wrong passwords).
+    fn hash_to_check(&self, name: &str, now: u64, ip: Option<std::net::IpAddr>) -> Option<String> {
+        if let Some(a) = self.counted_ip(ip) {
+            if matches!(self.ip_failures.get(&a), Some(&(_, until)) if until > now) {
+                return None;
+            }
+        }
+        let user = self.users.iter().find(|u| u.name == name && !u.disabled);
+        let table = if user.is_some() {
+            &self.failures
+        } else {
+            &self.unknown_failures
+        };
+        if matches!(table.get(name), Some(&(_, until)) if until > now) {
+            return None;
+        }
+        Some(user.map_or_else(|| NOBODY.to_string(), |u| u.hash.clone()))
+    }
+
     /// The same without forgetting the wrong ones: a login that still has a code to show has not got in yet.
     fn verify_password(
         &mut self,
@@ -1290,7 +1354,7 @@ impl Auth {
         let good = match user {
             Some(u) => password_ok(&u.hash, password),
             None => {
-                let _ = password_ok("$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", password);
+                let _ = password_ok(NOBODY, password);
                 false
             }
         };
@@ -1913,7 +1977,11 @@ impl Auth {
         ip: Option<std::net::IpAddr>,
     ) -> Result<bool, AuthError> {
         if !self.totp_status(name).0 {
-            return self.change_password(name, old, new).map(|()| false);
+            // the wrong old passwords count by name and by address, as with the second step
+            self.check_password(name, old, now, ip)?;
+            return self
+                .update_user(name, None, Some(new), None)
+                .map(|()| false);
         }
         self.verify_password(name, old, now, ip)?;
         if !self.policy.allows(name, new) {
@@ -2062,6 +2130,25 @@ mod tests {
         let code = a.setup_code().unwrap().to_string();
         a.setup(&code, "juan", "una-clave-larga").unwrap();
         (a, d)
+    }
+
+    #[test]
+    fn a_password_worked_out_before_the_lock_is_not_worked_out_again_with_it_held() {
+        let (a, _) = set_up("auth-apart");
+        let shared = std::sync::Mutex::new(a);
+        check_apart(&shared, "juan", "una-clave-larga", None);
+        let before = WORKED.get();
+        assert!(shared
+            .locked()
+            .login("juan", "una-clave-larga", 1000)
+            .is_ok());
+        assert_eq!(WORKED.get(), before);
+        // the answer is for that password alone
+        check_apart(&shared, "juan", "una-clave-larga", None);
+        assert!(shared
+            .locked()
+            .login("juan", "mala-clave-larga", 1000)
+            .is_err());
     }
 
     #[test]

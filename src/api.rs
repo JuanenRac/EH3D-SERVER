@@ -829,6 +829,7 @@ async fn login(
     let name = b.name.clone();
     let audit = s.clone();
     let result = tokio::task::spawn_blocking(move || {
+        crate::auth::check_apart(&s.auth, &b.name, &b.password, ip);
         s.auth
             .locked()
             .login_from_code(&b.name, &b.password, b.code.as_deref(), now(), ip)
@@ -916,6 +917,7 @@ async fn change_password(
     let audit = s.clone();
     let name = who.clone();
     let result = tokio::task::spawn_blocking(move || {
+        crate::auth::check_apart(&s.auth, &who.name, &b.old, ip);
         s.auth.locked().change_password_with_code(
             &who.name,
             &b.old,
