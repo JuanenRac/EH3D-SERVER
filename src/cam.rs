@@ -940,7 +940,8 @@ fn make_verify(text: &str, params: &Value, cfg: &CamConfig) -> PluginResult<Made
                 ),
             );
         }
-        if g0 && new_z < -1e-9 && !z.is_nan() && new_z < z - 1e-9 {
+        // before the first Z the tool is taken to be above the surface, so a first move that goes under it is one that goes down
+        if g0 && new_z < -1e-9 && (z.is_nan() || new_z < z - 1e-9) {
             note(
                 "error",
                 "rapid_into_material",
@@ -1569,7 +1570,7 @@ impl CamEngine {
         }
         let mut view = json!({"kind": kind, "result": made.note, "lines": made.lines.len()});
         // a program made with no travel set was never compared with the size of a machine: the answer says so
-        if !matches!(kind, "verify" | "inspect") {
+        if kind != "inspect" {
             view["travel_check"] = json!(travel_check(cfg));
         }
         // a program is in the view when the job made one (`verify`, `inspect` and a probe map only report)
@@ -2104,6 +2105,15 @@ mod tests {
         assert_eq!(e.code(), "too_big");
         assert_eq!(run(json!({"kind": "isolate", "files": [{"name": "a.gtl", "text": TRACK}], "layer": "nope"})).err().unwrap().code(), "missing_layer");
         assert_eq!(run(json!({"kind": "isolate", "files": [{"name": "a.gtl", "text": TRACK}], "params": {"passes": 9}})).err().unwrap().code(), "bad_params");
+    }
+
+    #[test]
+    fn a_verified_program_says_the_travel_was_not_checked_and_sees_a_first_rapid_into_the_material()
+    {
+        let p = run(json!({"kind": "verify", "text": "G21 G90\nG0 Z-2\nM2\n"})).unwrap();
+        assert_eq!(p.view["travel_check"], "off", "{}", p.view);
+        let rules = p.view["result"]["findings"].to_string();
+        assert!(rules.contains("rapid_into_material"), "{rules}");
     }
 
     #[test]

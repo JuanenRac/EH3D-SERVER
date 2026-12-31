@@ -94,6 +94,8 @@ pub enum MachineError {
     Unknown,
     /// A node needs its address.
     BadAddress,
+    /// The token that is kept is for the old address: a new address needs the token again.
+    TokenNeeded,
     /// The tuning text does not parse (a typo is an error, never a silent default).
     BadCfg,
     BadDcf,
@@ -115,6 +117,7 @@ impl MachineError {
             MachineError::BadDcf => "bad_dcf",
             MachineError::BadSpindle => "bad_spindle",
             MachineError::Storage => "storage",
+            MachineError::TokenNeeded => "token_needed",
         }
     }
 }
@@ -395,9 +398,17 @@ impl Machines {
             .iter()
             .position(|m| m.id == record.id)
             .ok_or(MachineError::Unknown)?;
-        if let (Connection::Node { address, token }, Connection::Node { token: old, .. }) =
-            (&record.connection, &self.list[index].connection)
+        if let (
+            Connection::Node { address, token },
+            Connection::Node {
+                address: was,
+                token: old,
+            },
+        ) = (&record.connection, &self.list[index].connection)
         {
+            if token.is_empty() && !old.is_empty() && address != was {
+                return Err(MachineError::TokenNeeded);
+            }
             if token.is_empty() {
                 record.connection = Connection::Node {
                     address: address.clone(),
@@ -598,5 +609,41 @@ mod tests {
         let mut r = demo("dcf");
         r.dcf = "this is not a DCF".into();
         assert_eq!(r.validate(), Err(MachineError::BadDcf));
+    }
+
+    #[test]
+    fn a_change_the_disk_does_not_take_is_not_kept() {
+        let d = dir("machines-disk");
+        let mut m = Machines::open(&d).unwrap();
+        m.add(demo("one")).unwrap();
+        // a folder where the file was: nothing can be written over it
+        std::fs::remove_file(d.join("machines.json")).unwrap();
+        std::fs::create_dir_all(d.join("machines.json").join("in-the-way")).unwrap();
+        assert_eq!(m.add(demo("two")), Err(MachineError::Storage));
+        assert!(m.get("two").is_none());
+        let renamed = m.edit("one", |r| r.name = "Other".into());
+        assert_eq!(renamed.err(), Some(MachineError::Storage));
+        assert_eq!(m.get("one").unwrap().name, "Bungard");
+        assert_eq!(m.remove("one"), Err(MachineError::Storage));
+        assert!(m.get("one").is_some());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_token_kept_of_a_node_is_not_sent_to_another_address() {
+        let d = dir("machines-token");
+        let mut m = Machines::open(&d).unwrap();
+        let mut node = demo("one");
+        node.connection = Connection::Node {
+            address: "10.0.0.2:80".into(),
+            token: "key".into(),
+        };
+        m.add(node.clone()).unwrap();
+        node.connection = Connection::Node {
+            address: "10.0.0.9:80".into(),
+            token: String::new(),
+        };
+        assert_eq!(m.replace(node), Err(MachineError::TokenNeeded));
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

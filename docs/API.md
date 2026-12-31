@@ -560,6 +560,7 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `https_required_for_passwords` | 403 | The passwords of the branches of a package are taken only through HTTPS or from the computer of the server. |
 | `machine_limit_looser` | 422 | A limit of a machine can only be made stricter through the API; loosen it in the file of the machines on the server. |
 | `bad_spindle` | 422 | The spindle, the switch or the limits of a spindle are not valid. |
+| `token_needed` | 422 | A node was given a new address without its token: the kept token is not sent to another address. |
 | `bad_station` | 422 | The station of a machine is not made of lowercase letters, digits and hyphens (up to 32). |
 | `bad_template` | 422 | The template of a token is not phoenix, cam, client or custom. |
 | `bad_tool` | 422 | A tool has values out of range. |

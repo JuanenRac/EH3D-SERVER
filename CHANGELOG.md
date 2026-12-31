@@ -51,6 +51,8 @@ All notable changes to this project are documented here.
 - A machine that cannot be saved to disk is not changed in memory either.
 - A restored backup also replaces the scheduled jobs.
 - Looking for updates with no network ends as an error and keeps the last list, instead of saying there is nothing new.
+- Verifying a program says whether the travel was checked, and reports a first rapid move that goes into the material.
+- A new address for a node needs its token again: the kept token is not sent to the new one.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 
