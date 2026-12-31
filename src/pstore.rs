@@ -383,30 +383,20 @@ fn apply_put(
     let entry = work.files.entry(name.to_string()).or_default();
     entry.versions.push(version.clone());
     entry.deleted = false;
-    let mut dropped: Vec<String> = Vec::new();
+    // the bytes of the versions that are dropped stay until the record without them is saved: `sweep` removes them then
     if limits.versions_kept > 0 && entry.versions.len() > limits.versions_kept {
         let extra = entry.versions.len() - limits.versions_kept;
-        dropped = entry.versions.drain(..extra).map(|v| v.sha256).collect();
+        entry.versions.drain(..extra);
     }
     work.rev += 1;
     work.updated = at;
-    for sha in dropped {
-        let used = work
-            .files
-            .values()
-            .flat_map(|f| f.versions.iter())
-            .any(|v| v.sha256 == sha);
-        if !used {
-            let _ = std::fs::remove_file(blob_path(root, work, &sha));
-        }
-    }
     Ok(PutOutcome {
         version,
         created: true,
     })
 }
 
-/// Removes from the disk the bytes no version points to (what a refused import left behind).
+/// Removes from the disk the bytes no version points to (dropped versions, what a refused import left behind).
 fn sweep(root: &Path, m: &ProjectMeta) {
     let dir = project_dir(root, m).join("blobs");
     let Ok(list) = std::fs::read_dir(&dir) else {
@@ -747,6 +737,9 @@ impl PBook {
         )?;
         if outcome.created {
             self.commit(work)?;
+            if let Some(kept) = self.projects.get(id) {
+                sweep(&self.root, kept);
+            }
         }
         Ok(outcome)
     }
@@ -812,6 +805,9 @@ impl PBook {
         }
         if done.iter().any(|(_, _, created)| *created) {
             self.commit(work)?;
+            if let Some(kept) = self.projects.get(id) {
+                sweep(&self.root, kept);
+            }
         }
         Ok(done)
     }

@@ -6,6 +6,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- A project write whose record cannot be saved no longer removes the bytes of the version that stays.
 - No update, backup or restore is started while a job of a machine plugin runs (they restart the server or take its data).
 - The retention of an artifact is kept on disk when it is set; it was lost at the next start of the server.
 - A G-code program sent to a GRBL controller by the machine jobs sets millimetres, absolute distances, the XY plane, feed per minute and the first work coordinates before its first line.
