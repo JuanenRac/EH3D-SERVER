@@ -2381,7 +2381,7 @@ paths:
       tags:
         - machines
       summary: Read a machine
-      description: "Role viewer or higher. Scope `machines:view` if the token is limited by scopes."
+      description: "With the tag of this version in the `ETag` header: `PUT /machines/{id}` asks for it in `If-Match`. Role viewer or higher. Scope `machines:view` if the token is limited by scopes."
       x-role: viewer
       x-scope: "machines:view"
       x-error-codes:
@@ -2434,7 +2434,7 @@ paths:
       tags:
         - machines
       summary: Change a machine
-      description: "Not while a job runs on it. Secrets sent empty keep the stored value. Role admin. Scope `machines:manage` if the token is limited by scopes."
+      description: "Not while a job runs on it. Secrets sent empty keep the stored value. Needs `If-Match` with the `ETag` of `GET /machines/{id}` (unless `machine_require_if_match` is off): `428 precondition_required` without it, `412 precondition_failed` when the machine changed since it was read. The answer carries the new `ETag`. Role admin. Scope `machines:manage` if the token is limited by scopes."
       x-role: admin
       x-scope: "machines:manage"
       x-error-codes:
@@ -2448,6 +2448,8 @@ paths:
         - forbidden
         - forbidden_scope
         - machine_busy
+        - precondition_failed
+        - precondition_required
         - token_needed
         - unauthorized
         - unknown_machine
@@ -2516,6 +2518,15 @@ paths:
               example:
                 error: machine_busy
                 detail: ""
+        "412":
+          description: "Refused with `precondition_failed`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: precondition_failed
+                detail: ""
         "422":
           description: "Refused with `bad_address`, `bad_cfg`, `bad_dcf`, `bad_keepout`, `bad_spindle`, `bad_station`, `token_needed`."
           content:
@@ -2524,6 +2535,15 @@ paths:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
                 error: bad_address
+                detail: ""
+        "428":
+          description: "Refused with `precondition_required`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: precondition_required
                 detail: ""
     delete:
       operationId: delete_machines_id
@@ -2853,6 +2873,7 @@ paths:
         - bad_sorting
         - bad_tool
         - both_sources
+        - course_unknown
         - cutter_does_not_fit
         - forbidden
         - forbidden_scope
@@ -2934,7 +2955,7 @@ paths:
                 error: unknown_machine
                 detail: ""
         "422":
-          description: "Refused with `bad_board`, `bad_dcf`, `bad_gcode`, `bad_hole`, `bad_keepout`, `bad_ncd`, `bad_path`, `bad_rack`, `bad_sorting`, `bad_tool`, `both_sources`, `cutter_does_not_fit`, `no_work`, `out_of_table`, `outside_course`, `spindle_limit`, `too_big`, `unknown_tool`, `wrong_machine`."
+          description: "Refused with `bad_board`, `bad_dcf`, `bad_gcode`, `bad_hole`, `bad_keepout`, `bad_ncd`, `bad_path`, `bad_rack`, `bad_sorting`, `bad_tool`, `both_sources`, `course_unknown`, `cutter_does_not_fit`, `no_work`, `out_of_table`, `outside_course`, `spindle_limit`, `too_big`, `unknown_tool`, `wrong_machine`."
           content:
             application/json:
               schema:
@@ -2964,6 +2985,7 @@ paths:
         - bad_sorting
         - bad_tool
         - both_sources
+        - course_unknown
         - cutter_does_not_fit
         - forbidden
         - forbidden_scope
@@ -3043,7 +3065,7 @@ paths:
                 error: update_pending
                 detail: ""
         "422":
-          description: "Refused with `bad_board`, `bad_dcf`, `bad_gcode`, `bad_hole`, `bad_keepout`, `bad_ncd`, `bad_path`, `bad_rack`, `bad_sorting`, `bad_tool`, `both_sources`, `cutter_does_not_fit`, `no_work`, `out_of_table`, `outside_course`, `spindle_limit`, `too_big`, `unknown_tool`, `wrong_machine`."
+          description: "Refused with `bad_board`, `bad_dcf`, `bad_gcode`, `bad_hole`, `bad_keepout`, `bad_ncd`, `bad_path`, `bad_rack`, `bad_sorting`, `bad_tool`, `both_sources`, `course_unknown`, `cutter_does_not_fit`, `no_work`, `out_of_table`, `outside_course`, `spindle_limit`, `too_big`, `unknown_tool`, `wrong_machine`."
           content:
             application/json:
               schema:
@@ -3244,6 +3266,7 @@ paths:
         - bad_sorting
         - bad_tool
         - both_sources
+        - course_unknown
         - cutter_does_not_fit
         - forbidden
         - forbidden_scope
@@ -3311,7 +3334,7 @@ paths:
                 error: machine_busy
                 detail: ""
         "422":
-          description: "Refused with `bad_board`, `bad_dcf`, `bad_gcode`, `bad_hole`, `bad_keepout`, `bad_ncd`, `bad_path`, `bad_rack`, `bad_sorting`, `bad_tool`, `both_sources`, `cutter_does_not_fit`, `no_work`, `out_of_table`, `outside_course`, `paths_changed`, `spindle_limit`, `too_big`, `unknown_tool`, `wrong_machine`."
+          description: "Refused with `bad_board`, `bad_dcf`, `bad_gcode`, `bad_hole`, `bad_keepout`, `bad_ncd`, `bad_path`, `bad_rack`, `bad_sorting`, `bad_tool`, `both_sources`, `course_unknown`, `cutter_does_not_fit`, `no_work`, `out_of_table`, `outside_course`, `paths_changed`, `spindle_limit`, `too_big`, `unknown_tool`, `wrong_machine`."
           content:
             application/json:
               schema:
@@ -20272,6 +20295,9 @@ components:
         detail:
           type: string
           description: "Words for a person; may be empty."
+        certificate_shown:
+          type: string
+          description: "Only with `node_certificate_unconfirmed` and `node_certificate_changed`: the SHA-256 fingerprint the node shows."
       required:
         - error
         - detail

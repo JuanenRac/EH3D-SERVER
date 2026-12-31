@@ -1239,6 +1239,41 @@ impl AppState {
     }
 
     /// The change of state that a person made, as the book keeps it and the stream tells it.
+    /// A job that had started and did not get to its end may have left its part on the machine: a queue that starts by itself starts nothing more there until a
+    /// person has looked and started the next job.
+    fn hold_the_queue_after(self: &Arc<Self>, ended: &WorkJob) {
+        if !matches!(ended.state, WorkState::Failed | WorkState::Cancelled) {
+            return;
+        }
+        let Some(plugin) = self.plugins.get(&ended.plugin) else {
+            return;
+        };
+        if !plugin.auto_start(self, &ended.machine) {
+            return;
+        }
+        let held: Vec<WorkJob> = {
+            let mut book = self.work.jobs.locked();
+            let waiting: Vec<String> = book
+                .list()
+                .iter()
+                .filter(|j| j.machine == ended.machine && j.state == WorkState::Queued && !j.held)
+                .map(|j| j.id.clone())
+                .collect();
+            waiting
+                .iter()
+                .filter_map(|id| {
+                    book.hold(
+                        id,
+                        "the job before did not get to its end: look at the machine, then start this one",
+                    )
+                })
+                .collect()
+        };
+        for job in held {
+            self.announce_job("job.state", &job);
+        }
+    }
+
     fn work_moved(
         &self,
         id: &str,
@@ -1413,7 +1448,10 @@ impl AppState {
                     }
                     Err(e) => return Err(e.into()),
                 }
-                self.work_moved(id, job.state, WorkState::Cancelled, &who.name, "stopped")
+                let stopped =
+                    self.work_moved(id, job.state, WorkState::Cancelled, &who.name, "stopped")?;
+                self.hold_the_queue_after(&stopped);
+                Ok(stopped)
             }
             _ => Err(WError::NotCancellable.into()),
         }
@@ -1462,6 +1500,8 @@ impl AppState {
         match update {
             Some(u) => {
                 if u.state_changed {
+                    // before the queue looks for its next job
+                    self.hold_the_queue_after(&u.job);
                     self.announce_job("job.state", &u.job);
                     self.note_transition(&u.job);
                 } else if u.progress_changed {

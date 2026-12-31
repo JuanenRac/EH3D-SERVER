@@ -129,12 +129,18 @@ pub async fn call(
     body: Option<Value>,
 ) -> (StatusCode, Value) {
     let has_body = body.is_some();
+    // a machine is saved over the version that was read; the tests of other things save over whatever is there
+    let machine = method == Method::PUT
+        && path
+            .strip_prefix("/api/v1/machines/")
+            .is_some_and(|id| !id.contains('/'));
+    let over: &[(&str, &str)] = if machine { &[("if-match", "*")] } else { &[] };
     let reply = send(
         s,
         method,
         path,
         token,
-        &[],
+        over,
         body.map(|b| b.to_string().into_bytes()),
         if has_body {
             Some("application/json")

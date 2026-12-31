@@ -49,7 +49,11 @@ pub fn routes() -> Router<Shared> {
 impl From<UpdateError> for ApiError {
     fn from(e: UpdateError) -> Self {
         let status = StatusCode::from_u16(e.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-        ApiError::new(status, e.code(), e.detail())
+        let refusal = ApiError::new(status, e.code(), e.detail());
+        match e {
+            UpdateError::CertificateChanged(shown) => refusal.showing(shown),
+            _ => refusal,
+        }
     }
 }
 
@@ -311,7 +315,8 @@ async fn confirm_certificate(
             StatusCode::CONFLICT,
             "node_certificate_changed",
             format!("the node shows another certificate ({shown}) than the confirmed one ({pinned}): revoke the node and register it again if the change is yours"),
-        ));
+        )
+        .showing(shown.clone()));
     }
     if crate::bambu::normalize_fingerprint(&b.sha256).as_deref() != Some(shown.as_str()) {
         return Err(UpdateError::CertificateChanged(shown).into());

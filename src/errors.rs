@@ -101,6 +101,7 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("compat_off", 404, "The routes of Moonraker and OctoPrint at the root of the address are off: the switch compat_api of the security page is not on."),
     ("compat_write_off", 404, "The write routes of Moonraker and OctoPrint are off: the switch compat_write of the security page is not on."),
     ("confirm_required", 409, "The request needs its confirmation word in confirm."),
+    ("course_unknown", 422, "The machine has no configuration file that says its course, so a drilling or routing job of a real machine is not prepared."),
     ("cutter_does_not_fit", 422, "The cutter the machine declares (cutter_mm) does not fit in one of the paths of a routing job, so the whole job is refused."),
     ("design_run_unavailable", 501, "The server is not set up to run the design program: design_run is off or design_program is not set."),
     ("enclosure_open", 409, "The enclosure input of the laser machine says open and the machine requires it closed."),

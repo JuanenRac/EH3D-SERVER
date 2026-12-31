@@ -102,6 +102,8 @@ pub struct Hot {
     pub pnp_head_check_required: bool,
     /// Whether a phone may switch outputs of a head on. Read for each order.
     pub pnp_head_phone_outputs: bool,
+    /// Whether saving a machine that exists needs the tag of the version that was read. Read at each save.
+    pub machine_require_if_match: bool,
 }
 
 /// The keys that can be changed, in the order the policy shows them.
@@ -152,6 +154,7 @@ pub const KEYS: &[&str] = &[
     "fabrication_enabled",
     "pnp_head_check_required",
     "pnp_head_phone_outputs",
+    "machine_require_if_match",
 ];
 
 /// The keys whose change is kept at once but is read when the server starts (the address cannot be changed under a server that is listening).
@@ -237,6 +240,7 @@ impl Hot {
             fabrication_enabled: c.fabrication_enabled,
             pnp_head_check_required: c.pnp_head_check_required,
             pnp_head_phone_outputs: c.pnp_head_phone_outputs,
+            machine_require_if_match: c.machine_require_if_match,
         }
     }
 
@@ -289,6 +293,7 @@ impl Hot {
             "fabrication_enabled" => json!(self.fabrication_enabled),
             "pnp_head_check_required" => json!(self.pnp_head_check_required),
             "pnp_head_phone_outputs" => json!(self.pnp_head_phone_outputs),
+            "machine_require_if_match" => json!(self.machine_require_if_match),
             _ => return None,
         })
     }
@@ -340,6 +345,7 @@ impl Hot {
             "node_update_enabled" => !self.node_update_enabled,
             "fabrication_enabled" => !self.fabrication_enabled,
             "pnp_head_phone_outputs" => !self.pnp_head_phone_outputs,
+            "machine_require_if_match" => self.machine_require_if_match,
             _ => true,
         }
     }
@@ -428,6 +434,7 @@ impl Hot {
             "fabrication_enabled" => self.fabrication_enabled = flag(value, key)?,
             "pnp_head_check_required" => self.pnp_head_check_required = flag(value, key)?,
             "pnp_head_phone_outputs" => self.pnp_head_phone_outputs = flag(value, key)?,
+            "machine_require_if_match" => self.machine_require_if_match = flag(value, key)?,
             other => {
                 return Err(PolicyError::Bad(format!(
                     "{other} cannot be changed while the server runs"

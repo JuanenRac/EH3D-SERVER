@@ -197,6 +197,10 @@ pnp_head_check_required = false
 # A login of a phone may switch outputs of a head on, typing the password again, never while a job runs (off by default; needs pnp_head_outputs_enabled).
 # Also a switch of the security page.
 pnp_head_phone_outputs = false
+
+# Saving a machine that exists needs If-Match with the tag of the version that was read (428 without it), so two people never write over each other without
+# knowing. Turning this off lets a client that sends no tag save over a version it never saw. Also a switch of the security page.
+machine_require_if_match = true
 # The most nodes in the list (1 to 200).
 pnp_nodes_max = 32
 # Every how many seconds each node is asked (1 to 3600), how long a node may be quiet before it is silent and not ready (2 to 3600, never less than two polls) and how long a request may take (1 to 30).

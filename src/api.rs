@@ -14,7 +14,7 @@ use axum::async_trait;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{DefaultBodyLimit, FromRequestParts, Path, Query, State};
 use axum::http::request::Parts;
-use axum::http::{header, StatusCode};
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
@@ -38,6 +38,8 @@ pub struct ApiError {
     status: StatusCode,
     code: &'static str,
     detail: String,
+    /// The fingerprint of the certificate a node shows, when the refusal is about it: a client takes it from here, not from the words of `detail`.
+    certificate_shown: Option<String>,
 }
 
 impl ApiError {
@@ -46,7 +48,13 @@ impl ApiError {
             status,
             code,
             detail: detail.into(),
+            certificate_shown: None,
         }
+    }
+
+    pub(crate) fn showing(mut self, fingerprint: impl Into<String>) -> Self {
+        self.certificate_shown = Some(fingerprint.into());
+        self
     }
 
     pub(crate) fn code(&self) -> &'static str {
@@ -56,11 +64,11 @@ impl ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (
-            self.status,
-            Json(json!({ "error": self.code, "detail": self.detail })),
-        )
-            .into_response()
+        let mut body = json!({ "error": self.code, "detail": self.detail });
+        if let Some(fingerprint) = self.certificate_shown {
+            body["certificate_shown"] = Value::String(fingerprint);
+        }
+        (self.status, Json(body)).into_response()
     }
 }
 
@@ -1785,24 +1793,38 @@ async fn get_machine(
     State(s): State<Shared>,
     Authed(who, _): Authed,
     Path(id): Path<String>,
-) -> ApiResult {
+) -> Result<Response, ApiError> {
     need(&who, Role::Viewer)?;
     need_scope(&who, "machines:view")?;
     let machines = s.machines.locked();
     machines
         .get(&id)
-        .map(|m| Json(m.public()))
+        .map(|m| tagged_machine(m.public()))
         .ok_or_else(|| MachineError::Unknown.into())
+}
+
+/// The tag of the version of a machine that was read: the SHA-256 of what is shown of it.
+fn machine_tag(shown: &Value) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(shown.to_string().as_bytes()))
+}
+
+/// A machine as it is shown, with its tag in `ETag`.
+fn tagged_machine(shown: Value) -> Response {
+    let tag = format!("\"{}\"", machine_tag(&shown));
+    ([(header::ETAG, tag)], Json(shown)).into_response()
 }
 
 async fn put_machine(
     State(s): State<Shared>,
     Authed(who, _): Authed,
     Path(id): Path<String>,
+    headers: HeaderMap,
     ApiJson(body): ApiJson<Value>,
-) -> ApiResult {
+) -> Result<Response, ApiError> {
     need(&who, Role::Admin)?;
     need_scope(&who, "machines:manage")?;
+    let read = crate::api_pstore::if_match(&headers);
     let mut record: MachineRecord = serde_json::from_value(body.clone()).map_err(|e| {
         ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -1821,6 +1843,19 @@ async fn put_machine(
     // a client that does not know about spindles must not undo what was set: what the request leaves out stays as it was
     let mut machines = s.machines.locked();
     let old = machines.get(&record.id).cloned();
+    // two people never save over each other without knowing: a machine that is there is saved over the version that was read
+    // With `machine_require_if_match` off a save without the tag is taken; a tag that is sent is still checked.
+    if let Some(old) = &old {
+        match &read {
+            Some(read) if !crate::pstore::tag_matches(read, &machine_tag(&old.public())) => {
+                return Err(crate::pstore::PError::PreconditionFailed.into());
+            }
+            None if s.policy.get().machine_require_if_match => {
+                return Err(crate::pstore::PError::PreconditionRequired.into());
+            }
+            _ => {}
+        }
+    }
     if let Some(old) = &old {
         let sent = |k: &str| body.get(k).is_some();
         if !sent("spindle") {
@@ -1855,7 +1890,10 @@ async fn put_machine(
             return Err(bungard_looser(&found));
         }
     }
+    let id = record.id.clone();
     machines.replace(record)?;
+    // what is kept, with the secrets that stayed: the answer and its tag are those of the next read
+    let shown = machines.get(&id).map_or(shown, MachineRecord::public);
     drop(machines);
     note(
         &s,
@@ -1864,7 +1902,7 @@ async fn put_machine(
         &[("machine", shown["id"].as_str().unwrap_or(""))],
     );
     s.publish(json!({ "type": "machine", "id": shown["id"] }));
-    Ok(Json(shown))
+    Ok(tagged_machine(shown))
 }
 
 /// The spindle of the machine: which one it carries, what each can hold, the switch that says what happens to a job that asks for more, and the top speed the node should be set to.
@@ -2005,6 +2043,7 @@ async fn preview(
     need_scope(&who, "jobs:prepare")?;
     let machine = machine_of(&s, &id)?;
     let request = request_of(&body)?;
+    plan::course_known(&machine, &request).map_err(plan_error)?;
     let planned = tokio::task::spawn_blocking(move || plan::plan(&machine, &request))
         .await
         .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", ""))?
@@ -2054,6 +2093,7 @@ async fn make_job(
         return Err(update_pending());
     }
     let request = request_of(&body)?;
+    plan::course_known(&machine, &request).map_err(plan_error)?;
     let name = request.name().map(str::to_string);
     let id = machine.id.clone();
     let planned = tokio::task::spawn_blocking(move || plan::plan(&machine, &request))
@@ -2726,12 +2766,14 @@ fn head_error(e: HeadError) -> ApiError {
             StatusCode::CONFLICT,
             "node_certificate_unconfirmed",
             format!("nothing was sent: set head_certificate in the configuration of the machine to the fingerprint of the panel of the node; the node at head_address shows {shown}"),
-        ),
+        )
+        .showing(shown),
         HeadError::CertificateChanged(shown) => ApiError::new(
             StatusCode::CONFLICT,
             "node_certificate_changed",
             format!("the node of the drill head shows another certificate ({shown}) than head_certificate: nothing was sent"),
-        ),
+        )
+        .showing(shown),
         HeadError::HttpsOnly => ApiError::new(
             StatusCode::BAD_GATEWAY,
             "head_refused",

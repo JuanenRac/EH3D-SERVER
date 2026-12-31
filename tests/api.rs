@@ -96,9 +96,17 @@ async fn call(
     token: Option<&str>,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
+    // a machine is saved over the version that was read; the tests of other things save over whatever is there
+    let machine = method == Method::PUT
+        && path
+            .strip_prefix("/api/v1/machines/")
+            .is_some_and(|id| !id.contains('/'));
     let mut request = Request::builder().method(method).uri(path);
     if let Some(t) = token {
         request = request.header("authorization", format!("Bearer {t}"));
+    }
+    if machine {
+        request = request.header("if-match", "*");
     }
     let request = match body {
         Some(b) => request
@@ -4433,6 +4441,7 @@ async fn a_head_node_over_https_is_asked_only_with_the_saved_certificate() {
                     (status, body["error"].clone()),
                     (StatusCode::CONFLICT, json!(code))
                 );
+                assert_eq!(body["certificate_shown"], json!(fingerprint), "{body}");
                 assert!(seen.lock().unwrap().is_empty(), "nothing is sent");
             }
             None => assert_eq!(

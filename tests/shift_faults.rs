@@ -112,6 +112,9 @@ async fn admin(s: &Server) -> String {
     body["token"].as_str().unwrap().to_string()
 }
 
+/// A machine file of the manual layout: serial, version, folder, pattern and the 27 values.
+const MACHINE_FILE: &str = "1\n1\n.\n*.NCD\n1.0\n1.0\n0\n0\n550\n400\n1.6\n2.0\n5000\n600\n300\n1000\n600\n300\n200\n200\n1.0\n1.0\n1.0\n20\n5\n1.0\n1\n0\n0\n4\n1\n";
+
 async fn machine(s: &Server, token: &str, id: &str, connection: Value) {
     let (status, body) = call(
         s,
@@ -213,13 +216,18 @@ impl Seeded {
 async fn a_machine_whose_node_does_not_answer_ends_the_job_and_is_free_again() {
     let s = server("dead-node");
     let token = admin(&s).await;
-    machine(
+    // a real machine takes a drilling job only with its machine file
+    let (status, body) = call(
         &s,
-        &token,
-        "far",
-        json!({"kind": "node", "address": "127.0.0.1:1", "token": "node-token"}),
+        Method::POST,
+        "/api/v1/machines",
+        Some(&token),
+        Some(json!({"id": "far", "name": "Bungard", "model": "ccd-mtc",
+            "connection": {"kind": "node", "address": "127.0.0.1:1", "token": "node-token"},
+            "dcf": MACHINE_FILE, "cfg": "dry_run = warn\n"})),
     )
     .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
     let job = make_job(&s, &token, "far").await;
     let (status, _) = call(
         &s,

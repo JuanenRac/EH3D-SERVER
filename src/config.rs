@@ -143,6 +143,8 @@ pub struct ServerConfig {
     pub pnp_head_check_required: bool,
     /// Whether a login of a phone may switch outputs of a head on, with the password typed again (switch `pnp_head_phone_outputs`).
     pub pnp_head_phone_outputs: bool,
+    /// Saving a machine that exists needs `If-Match` with the tag of the version that was read (switch `machine_require_if_match`).
+    pub machine_require_if_match: bool,
     /// Whether the server reads the version of the firmware of the nodes and tells which need a look (`/api/v1/nodes/versions`). Off by default; read only: the server never
     /// updates a node. Read when the server starts.
     pub node_versions_enabled: bool,
@@ -525,6 +527,7 @@ impl Default for ServerConfig {
             pnp_head_outputs_enabled: false,
             pnp_head_check_required: false,
             pnp_head_phone_outputs: false,
+            machine_require_if_match: true,
             node_versions_enabled: false,
             node_version_feeder: String::new(),
             node_version_head: String::new(),
@@ -1073,6 +1076,9 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
                 c.pnp_head_check_required = flag(&key, value).map_err(at)?
             }
             "pnp_head_phone_outputs" => c.pnp_head_phone_outputs = flag(&key, value).map_err(at)?,
+            "machine_require_if_match" => {
+                c.machine_require_if_match = flag(&key, value).map_err(at)?
+            }
             "pnp_head_outputs_enabled" => {
                 c.pnp_head_outputs_enabled = flag(&key, value).map_err(at)?
             }

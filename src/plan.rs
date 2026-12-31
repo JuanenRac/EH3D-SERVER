@@ -725,6 +725,26 @@ pub fn plan(machine: &MachineRecord, request: &JobRequest) -> Result<Planned, Pl
     }
 }
 
+/// A real machine takes a drilling or routing job only with its course known (the machine file, or for routing the routing file): without it nothing says
+/// whether the work fits, and the dry run would judge it inside any course. The simulator moves nothing and takes it all the same.
+pub fn course_known(machine: &MachineRecord, request: &JobRequest) -> Result<(), PlanError> {
+    let real = matches!(machine.connection, crate::machines::Connection::Node { .. });
+    let known = match request {
+        JobRequest::Drill(_) => settings_of(&machine.dcf).is_some(),
+        JobRequest::Route(_) => settings_of(&machine.rcf)
+            .or_else(|| settings_of(&machine.dcf))
+            .is_some(),
+        JobRequest::Gcode(_) => true,
+    };
+    if real && !known {
+        return fail(
+            "course_unknown",
+            "the machine has no configuration file that says its course: add it (dcf, or rcf for routing) before preparing a job",
+        );
+    }
+    Ok(())
+}
+
 /// A G-code job: the lines that are sent, what they ask of the spindle judged against the machine's, and the view a client follows (no holes or paths: the
 /// program is the work; the bounds and the time are read from its straight moves).
 fn plan_gcode(machine: &MachineRecord, req: &GcodeRequest) -> Result<Planned, PlanError> {
