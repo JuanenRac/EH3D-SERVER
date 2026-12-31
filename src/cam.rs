@@ -2154,4 +2154,16 @@ mod tests {
             assert!(s.contains(&corner), "{corner:?}");
         }
     }
+
+    #[test]
+    fn a_stencil_with_openings_drawn_as_regions_or_tracks_is_not_cut_without_them() {
+        let region = "G01*\nG36*\nX300000Y300000D02*\nX310000Y300000D01*\nX310000Y310000D01*\nX300000Y300000D01*\nG37*\nM02*\n";
+        let track = "G01*\nD11*\nX300000Y300000D02*\nX320000Y300000D01*\nM02*\n";
+        for extra in [region, track] {
+            let text = PASTE.replace("M02*\n", extra);
+            let made =
+                run(json!({"kind": "stencil", "files": [{"name": "board.gtp", "text": text}]}));
+            assert!(made.is_err(), "{extra}");
+        }
+    }
 }

@@ -2053,4 +2053,17 @@ mod tests {
         near(at("INCH", "X1000Y1000", "metric-3.3-tz"), 0.1 * 25.4, true);
         near(at("METRIC", "X1.5Y1.0", ""), 1.5, false);
     }
+
+    #[test]
+    fn an_error_past_the_limit_of_findings_still_fails_the_board() {
+        let thin = read_gerber(
+            "a.gtl",
+            "%FSLAX24Y24*%\n%MOMM*%\n%ADD10C,0.050*%\nD10*\nX100000Y100000D02*\nX200000Y100000D01*\nM02*\n",
+        )
+        .unwrap();
+        let cut = run_drc(&[thin], &Rules::default(), 0);
+        assert!(cut.truncated && cut.findings.is_empty());
+        assert!(cut.errors() > 0);
+        assert_eq!(cut.verdict(), "fail");
+    }
 }

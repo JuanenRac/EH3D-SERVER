@@ -493,3 +493,40 @@ impl MachinePlugin for LaserPlugin {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::ServerConfig;
+
+    #[test]
+    fn a_stop_that_cannot_reach_the_controller_is_not_told_as_done() {
+        let dir =
+            std::env::temp_dir().join(format!("eh3d-server-laser-stop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let st = AppState::open(ServerConfig {
+            data_dir: dir.clone(),
+            ..ServerConfig::default()
+        })
+        .unwrap();
+        let plugin = LaserPlugin::default();
+        // no link to a controller: the feed hold and the soft reset have nowhere to go
+        let cfg = LaserConfig::from_settings(&json!({"interlock_source": "simulator"})).unwrap();
+        let prepared = plugin
+            .engine
+            .prepare(
+                "l1",
+                &cfg,
+                &json!({"kind": "gcode", "text": "M4 S100\nG1 X10 F600\nM5"}),
+            )
+            .unwrap();
+        let lines = plugin.engine.start_real("l1", &prepared.native_id).unwrap();
+        plugin
+            .links
+            .submit("l1", RealJob::new(&prepared.native_id, "juan", lines))
+            .unwrap();
+        let stopped = plugin.stop(&st, "l1", &prepared.native_id, "juan");
+        assert!(stopped.is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

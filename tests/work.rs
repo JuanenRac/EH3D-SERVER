@@ -1138,3 +1138,27 @@ async fn a_stop_of_a_job_that_ended_by_itself_says_that_it_ended() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_client_whose_last_event_is_from_before_a_restart_is_told_to_read_everything_again() {
+    let s = server("work-stream-ahead");
+    let boss = admin(&s).await;
+    demo_machine(&s, &boss, "fast", 0).await;
+    let (status, live, _) = open_stream(&s, &boss, "", Some("500")).await;
+    assert_eq!(status, StatusCode::OK);
+    let mut live = live.unwrap();
+    let hello = live.next(LONG).await.unwrap();
+    assert_eq!(hello.data["resync"], true, "{}", hello.data);
+    job_on(&s, &boss, "fast", 2).await;
+    let mut told = false;
+    while let Some(event) = live.next(LONG).await {
+        if event.event == "job.created" {
+            told = true;
+            break;
+        }
+    }
+    assert!(
+        told,
+        "the events after the restart did not reach the client"
+    );
+}

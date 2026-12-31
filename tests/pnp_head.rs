@@ -794,3 +794,31 @@ async fn a_node_that_refuses_the_parked_nozzles_is_said_as_a_refusal() {
         "{v}"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_passed_check_of_the_head_does_not_count_after_the_node_went_silent() {
+    let s = nodes_on("pnph-stale-check", true);
+    let boss = admin(&s).await;
+    let path = queued_job(&s, &boss, "p1").await;
+    let head = Node::default();
+    let id = register(&s, &boss, "head", &start_head(head.clone()).await, "p1").await;
+    let person = studio(&s, &boss).await;
+    unlock(&s, &person).await;
+    let (status, v) = post(&s, &boss, &id, "poll", None).await;
+    assert_eq!(status, 200, "{v}");
+    let (status, v) = switch(&s, &boss, "pnp_head_check_required", true, None).await;
+    assert_eq!(status, 200, "{v}");
+    let (status, v) = post(&s, &person, &id, "selftest", None).await;
+    assert_eq!(status, 200, "{v}");
+    head.lock().unwrap().mute = true;
+    let _ = post(&s, &boss, &id, "poll", None).await;
+    head.lock().unwrap().mute = false;
+    let (status, v) = post(&s, &boss, &id, "poll", None).await;
+    assert_eq!(status, 200, "{v}");
+    let (status, v) = start(&s, &person, &path).await;
+    assert_eq!(
+        (status, v["error"].as_str()),
+        (409, Some("pnp_head_check_missing")),
+        "{v}"
+    );
+}

@@ -643,3 +643,33 @@ fn identity_admin() -> eh3d_server::auth::Identity {
         expires: None,
     }
 }
+
+#[tokio::test]
+async fn a_write_whose_record_cannot_be_saved_keeps_the_version_before() {
+    let s = common::server_with("store-keep-before", |c| c.project_versions_kept = 1);
+    let boss = admin(&s).await;
+    let (id, _) = make(&s, &boss, "pcb", "kept").await;
+    let url = file_url("pcb", &id, "a.txt");
+    assert_eq!(
+        put(&s, &boss, &url, b"the version before", None)
+            .await
+            .status,
+        StatusCode::CREATED
+    );
+    let tag = format!("\"{}\"", sha(b"the version before"));
+    // the record of the project cannot be written: a folder stands where the file goes
+    let meta = s
+        .dir
+        .join("pstore")
+        .join("apps")
+        .join("pcb")
+        .join(&id)
+        .join("meta.json");
+    std::fs::remove_file(&meta).unwrap();
+    std::fs::create_dir(&meta).unwrap();
+    let refused = put(&s, &boss, &url, b"the next version", Some(&tag)).await;
+    assert!(!refused.status.is_success(), "{}", refused.status);
+    let read = send(&s, Method::GET, &url, Some(&boss), &[], None, None).await;
+    assert_eq!(read.status, StatusCode::OK, "{}", read.json());
+    assert_eq!(read.bytes, b"the version before");
+}

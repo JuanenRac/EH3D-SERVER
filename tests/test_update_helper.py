@@ -215,6 +215,30 @@ class UpdateHelper(unittest.TestCase):
         self.assertEqual(self.run.calls, [["systemctl", "restart", "eh3d-server"]])
         self.assertEqual(self.folder.read("status.json")["state"], "done")
 
+    def test_a_version_that_does_not_start_is_taken_out_and_the_one_before_is_put_back(self):
+        server = self.root / "opt" / "eh3d-server"
+        server.mkdir(parents=True)
+        (server / "eh3d-server").write_text("the version before", encoding="utf-8")
+        cfg = config(self.root)
+        cfg["server"]["alive"] = ["systemctl", "is-active", "--quiet", "eh3d-server"]
+        calls = []
+
+        def run(cmd, check=False):
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 3 if "is-active" in cmd else 0)
+
+        request = {"action": "apply", "components": ["server"], "allow_unsigned": True}
+        (self.root / "meet" / "request.json").write_text(json.dumps(request), encoding="utf-8")
+        before = getattr(H, "START_LOOK_S", 0)
+        H.START_LOOK_S = 0
+        try:
+            H.handle(self.folder, cfg, self.gh.get, run)
+        finally:
+            H.START_LOOK_S = before
+        self.assertEqual(self.folder.read("status.json")["state"], "error")
+        self.assertEqual((server / "eh3d-server").read_text(encoding="utf-8"), "the version before")
+        self.assertEqual(calls.count(["systemctl", "restart", "eh3d-server"]), 2)
+
     def mark(self, active, at=None, raw=None):
         """The mark of the open jobs that the server leaves in the shared folder."""
         import time

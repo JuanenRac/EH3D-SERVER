@@ -5077,7 +5077,8 @@ mod tests {
             ..job
         };
         apply_state(&mut seen, "print", &[], &idle, None);
-        assert_eq!(seen.state, WorkState::Done);
+        // it was seen printing and nothing says it got to its end
+        assert_eq!(seen.state, WorkState::Failed);
     }
 
     #[test]
@@ -5816,5 +5817,147 @@ mod tests {
             &json!({"connection": {"kind": "moonraker", "url": "http://printer:7125", "api_key": "AbC123-_.xyz"}})
         )
         .is_ok());
+    }
+
+    /// A printer that says what the test sets, loses the first `deaf` emergency stops and, with a gate, waits before it takes a print.
+    struct Double {
+        says: Arc<Mutex<(&'static str, f64)>>,
+        stops: Arc<std::sync::atomic::AtomicUsize>,
+        deaf: usize,
+        cancels: Arc<std::sync::atomic::AtomicUsize>,
+        gate: Option<(
+            std::sync::mpsc::Sender<()>,
+            Mutex<std::sync::mpsc::Receiver<()>>,
+        )>,
+    }
+
+    impl PrinterDriver for Double {
+        fn state(&self) -> DriverResult<PrinterState> {
+            let (state, progress_pct) = *self.says.lock().unwrap();
+            Ok(PrinterState {
+                state,
+                raw: "double".into(),
+                heaters: Vec::new(),
+                job: PrinterJob {
+                    progress_pct,
+                    ..PrinterJob::default()
+                },
+                t_s: 0.0,
+            })
+        }
+
+        fn start_print(&self, _: &str, _: &str) -> DriverResult<()> {
+            if let Some((told, go)) = &self.gate {
+                let _ = told.send(());
+                let _ = go.lock().unwrap().recv_timeout(Duration::from_secs(10));
+            }
+            *self.says.lock().unwrap() = ("printing", 0.0);
+            Ok(())
+        }
+
+        fn pause(&self) -> DriverResult<()> {
+            Ok(())
+        }
+
+        fn resume(&self) -> DriverResult<()> {
+            Ok(())
+        }
+
+        fn cancel(&self) -> DriverResult<()> {
+            self.cancels
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+
+        fn set_target(&self, _: &str, _: f64) -> DriverResult<()> {
+            Ok(())
+        }
+
+        fn emergency_stop(&self) -> DriverResult<()> {
+            let before = self.stops.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if before < self.deaf {
+                return Err(DriverError::Disconnected("the link is cut".into()));
+            }
+            Ok(())
+        }
+
+        fn gcode(&self, _: &str) -> DriverResult<()> {
+            Ok(())
+        }
+    }
+
+    fn with_double(double: Double) -> Printer3dEngine {
+        let double = Arc::new(double);
+        Printer3dEngine::with_factory(Box::new(move |_| {
+            Ok(double.clone() as Arc<dyn PrinterDriver>)
+        }))
+    }
+
+    fn quiet_double() -> Double {
+        Double {
+            says: Arc::new(Mutex::new(("idle", 0.0))),
+            stops: Arc::default(),
+            deaf: 0,
+            cancels: Arc::default(),
+            gate: None,
+        }
+    }
+
+    #[test]
+    fn an_emergency_stop_that_did_not_reach_the_printer_is_sent_again() {
+        let double = Double {
+            deaf: 1,
+            ..quiet_double()
+        };
+        let stops = double.stops.clone();
+        let e = with_double(double);
+        let cfg = quick();
+        let p = e.prepare("m1", &cfg, &print(PART)).unwrap();
+        e.start("m1", &cfg, &p.native_id).unwrap();
+        let told = e.emergency_stop("m1", &cfg).unwrap();
+        assert_eq!(told["printer_reached"], false, "{told}");
+        let st = e.status("m1", &cfg, &p.native_id).unwrap();
+        assert_eq!(stops.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(st.state, WorkState::Cancelled, "{}", st.message);
+    }
+
+    #[test]
+    fn a_print_the_printer_left_before_its_end_is_not_told_as_done() {
+        for left in ["idle", "offline"] {
+            let double = quiet_double();
+            let says = double.says.clone();
+            let e = with_double(double);
+            let cfg = quick();
+            let p = e.prepare("m1", &cfg, &print(PART)).unwrap();
+            e.start("m1", &cfg, &p.native_id).unwrap();
+            *says.lock().unwrap() = ("printing", 30.0);
+            let st = e.status("m1", &cfg, &p.native_id).unwrap();
+            assert_eq!(st.state, WorkState::Running);
+            *says.lock().unwrap() = (left, 0.0);
+            let st = e.status("m1", &cfg, &p.native_id).unwrap();
+            assert_ne!(st.state, WorkState::Done, "{left}: {}", st.message);
+        }
+    }
+
+    #[test]
+    fn a_job_thrown_away_while_the_printer_takes_it_is_cancelled_on_the_printer() {
+        let (told, asked) = std::sync::mpsc::channel();
+        let (go, wait) = std::sync::mpsc::channel();
+        let double = Double {
+            gate: Some((told, Mutex::new(wait))),
+            ..quiet_double()
+        };
+        let cancels = double.cancels.clone();
+        let e = Arc::new(with_double(double));
+        let p = e.prepare("m1", &quick(), &print(PART)).unwrap();
+        let starting = {
+            let (e, id) = (e.clone(), p.native_id.clone());
+            std::thread::spawn(move || e.start("m1", &quick(), &id))
+        };
+        asked.recv_timeout(Duration::from_secs(10)).unwrap();
+        e.discard(&p.native_id);
+        go.send(()).unwrap();
+        assert!(starting.join().unwrap().is_err());
+        assert!(cancels.load(std::sync::atomic::Ordering::SeqCst) >= 1);
     }
 }

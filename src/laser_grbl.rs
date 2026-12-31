@@ -1534,4 +1534,32 @@ mod tests {
         let (sent, detail) = links.emergency_stop("l4", &LaserConfig::default());
         assert!(!sent && detail.contains("grbl_link"), "{detail}");
     }
+
+    /// The line of [`FakeTransport`] cut after some lines were taken: nothing more can be written to it.
+    struct Cut(FakeTransport);
+
+    impl LineTransport for Cut {
+        fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+            if self.0.lines.len() >= 5 {
+                return Err(io::Error::new(io::ErrorKind::BrokenPipe, "cut"));
+            }
+            self.0.write_all(bytes)
+        }
+
+        fn read_line(&mut self, timeout: Duration) -> io::Result<Option<String>> {
+            self.0.read_line(timeout)
+        }
+    }
+
+    #[test]
+    fn a_stop_that_could_not_be_written_is_not_told_as_sent() {
+        let mut g = Cut(FakeTransport::new(128));
+        let job = RealJob::new("w9", "ana", program(40));
+        let end = stream_job(&mut g, &job, quick(), |_| Ok(()));
+        let RealState::Failed(why) = end else {
+            panic!("{end:?}")
+        };
+        assert!(!why.contains("soft reset sent"), "{why}");
+        assert!(why.contains("physical stop"), "{why}");
+    }
 }

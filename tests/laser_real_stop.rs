@@ -163,3 +163,77 @@ async fn a_job_started_on_a_latched_laser_is_refused_and_no_line_of_it_reaches_t
     // bytes that went out to a controller confirm nothing
     assert_eq!(stopped["outcome"], "asked", "{stopped}");
 }
+
+/// A laser with a link to the double of the controller and its first job running on it.
+async fn laser_with_a_running_job(name: &str) -> (Server, String, Arc<Mutex<Vec<u8>>>, Value) {
+    let (address, heard) = controller();
+    let s = common::server_with(name, |c| c.laser_grbl_jobs = true);
+    let boss = admin(&s).await;
+    let settings = json!({
+        "grbl_link": "tcp", "grbl_address": address, "grbl_poll_ms": 100, "grbl_timeout_ms": 2000,
+        "pin_enclosure_closed": "!D", "pin_air_assist_on": "X", "pin_focused": "!P",
+    });
+    let (status, body) = common::call_as_the_file(
+        &s,
+        Method::POST,
+        "/api/v1/work/machines",
+        Some(&boss),
+        Some(json!({"id": "l1", "name": "l1", "plugin": "laser", "settings": settings.clone()})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (_, _) = call(
+        &s,
+        Method::GET,
+        "/api/v1/work/machines/l1",
+        Some(&boss),
+        None,
+    )
+    .await;
+    wait_until("the link never asked", || text(&heard).contains('?'));
+    let job = authorised_job(&s, &boss, "M4 S100\nG1 X11 F600\nM5").await;
+    let (status, body) = start(&s, &boss, &job).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    wait_until("the job never reached the controller", || {
+        text(&heard).contains("X11")
+    });
+    (s, boss, heard, settings)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_sets_the_units_and_the_modes_of_the_controller_before_its_first_line() {
+    let (_s, _boss, heard, _) = laser_with_a_running_job("laser-real-modes").await;
+    let all = text(&heard);
+    let modes = all.find("G21G90G17G94G54M5S0\n");
+    assert!(modes.is_some(), "{all:?}");
+    assert!(modes < all.find("X11"), "{all:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_of_the_server_stops_the_laser_that_is_cutting() {
+    let (s, _boss, heard, _) = laser_with_a_running_job("laser-real-shutdown").await;
+    assert!(!heard.lock().unwrap().contains(&0x18));
+    s.state.stop_all();
+    wait_until("no soft reset when the server stops", || {
+        heard.lock().unwrap().contains(&0x18)
+    });
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_address_of_a_controller_is_not_changed_while_a_job_runs_on_it() {
+    let (s, boss, _heard, mut settings) = laser_with_a_running_job("laser-real-address").await;
+    settings["grbl_address"] = json!("127.0.0.1:1");
+    let (status, body) = call(
+        &s,
+        Method::PUT,
+        "/api/v1/work/machines/l1",
+        Some(&boss),
+        Some(json!({"settings": settings})),
+    )
+    .await;
+    assert_eq!(
+        (status, body["error"].clone()),
+        (StatusCode::CONFLICT, json!("machine_busy")),
+        "{body}"
+    );
+}
