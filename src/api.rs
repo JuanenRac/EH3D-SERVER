@@ -1028,7 +1028,10 @@ pub(crate) fn update_pending() -> ApiError {
 
 /// The update and its undoing restart the server, which stops every running job: neither is done while one runs.
 fn no_job_running(s: &Shared) -> Result<(), ApiError> {
-    if s.jobs.locked().list().iter().any(|j| j.state.active()) {
+    let drilling = s.jobs.locked().list().iter().any(|j| j.state.active());
+    // the jobs of the machine plugins too
+    let working = s.work.jobs.locked().list().iter().any(|j| j.state.active());
+    if drilling || working {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             "machines_busy",
