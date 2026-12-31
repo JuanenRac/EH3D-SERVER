@@ -2845,6 +2845,7 @@ paths:
         - bad_dcf
         - bad_gcode
         - bad_hole
+        - bad_keepout
         - bad_ncd
         - bad_path
         - bad_rack
@@ -2933,7 +2934,7 @@ paths:
                 error: unknown_machine
                 detail: ""
         "422":
-          description: "Refused with `bad_board`, `bad_dcf`, `bad_gcode`, `bad_hole`, `bad_ncd`, `bad_path`, `bad_rack`, `bad_sorting`, `bad_tool`, `both_sources`, `cutter_does_not_fit`, `no_work`, `out_of_table`, `outside_course`, `spindle_limit`, `too_big`, `unknown_tool`, `wrong_machine`."
+          description: "Refused with `bad_board`, `bad_dcf`, `bad_gcode`, `bad_hole`, `bad_keepout`, `bad_ncd`, `bad_path`, `bad_rack`, `bad_sorting`, `bad_tool`, `both_sources`, `cutter_does_not_fit`, `no_work`, `out_of_table`, `outside_course`, `spindle_limit`, `too_big`, `unknown_tool`, `wrong_machine`."
           content:
             application/json:
               schema:
@@ -2955,6 +2956,7 @@ paths:
         - bad_dcf
         - bad_gcode
         - bad_hole
+        - bad_keepout
         - bad_ncd
         - bad_path
         - bad_rack
@@ -3041,7 +3043,7 @@ paths:
                 error: update_pending
                 detail: ""
         "422":
-          description: "Refused with `bad_board`, `bad_dcf`, `bad_gcode`, `bad_hole`, `bad_ncd`, `bad_path`, `bad_rack`, `bad_sorting`, `bad_tool`, `both_sources`, `cutter_does_not_fit`, `no_work`, `out_of_table`, `outside_course`, `spindle_limit`, `too_big`, `unknown_tool`, `wrong_machine`."
+          description: "Refused with `bad_board`, `bad_dcf`, `bad_gcode`, `bad_hole`, `bad_keepout`, `bad_ncd`, `bad_path`, `bad_rack`, `bad_sorting`, `bad_tool`, `both_sources`, `cutter_does_not_fit`, `no_work`, `out_of_table`, `outside_course`, `spindle_limit`, `too_big`, `unknown_tool`, `wrong_machine`."
           content:
             application/json:
               schema:
@@ -3235,6 +3237,7 @@ paths:
         - bad_dcf
         - bad_gcode
         - bad_hole
+        - bad_keepout
         - bad_ncd
         - bad_path
         - bad_rack
@@ -3308,7 +3311,7 @@ paths:
                 error: machine_busy
                 detail: ""
         "422":
-          description: "Refused with `bad_board`, `bad_dcf`, `bad_gcode`, `bad_hole`, `bad_ncd`, `bad_path`, `bad_rack`, `bad_sorting`, `bad_tool`, `both_sources`, `cutter_does_not_fit`, `no_work`, `out_of_table`, `outside_course`, `paths_changed`, `spindle_limit`, `too_big`, `unknown_tool`, `wrong_machine`."
+          description: "Refused with `bad_board`, `bad_dcf`, `bad_gcode`, `bad_hole`, `bad_keepout`, `bad_ncd`, `bad_path`, `bad_rack`, `bad_sorting`, `bad_tool`, `both_sources`, `cutter_does_not_fit`, `no_work`, `out_of_table`, `outside_course`, `paths_changed`, `spindle_limit`, `too_big`, `unknown_tool`, `wrong_machine`."
           content:
             application/json:
               schema:
@@ -20946,6 +20949,18 @@ components:
           type: integer
         restore_outputs:
           type: boolean
+        keepouts:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+            description: "`name x0 y0 z0 x1 y1 z1`, in mm of the machine."
+          description: "Places where the tool must not go, besides the ones of the machine; they never replace them."
+        keepout_margin_mm:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: "How much bigger the boxes of the job are tested; 1 when left out."
       required:
         - kind
         - gcode

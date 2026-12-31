@@ -161,7 +161,7 @@
   },
   {
     "code": "bad_keepout",
-    "description": "A keep-out box of the machine does not read (name x0 y0 z0 x1 y1 z1 in mm, a box with volume), there are more than 100, or their margin is not from 0 to 100 mm.",
+    "description": "A keep-out box of the machine or of the job does not read (name x0 y0 z0 x1 y1 z1 in mm, a box with volume), there are more than 100, or their margin is not from 0 to 100 mm.",
     "status": 422
   },
   {

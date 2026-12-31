@@ -116,6 +116,21 @@ pub struct GcodeRequest {
     /// When the job goes on after a stop, also start the spindle and the coolant again as they were. Off by default: starting a spindle is for a person to decide.
     #[serde(default)]
     pub restore_outputs: bool,
+    /// Places where the tool must not go that come with this job, `name x0 y0 z0 x1 y1 z1` in mm of the machine (see [`crate::keepout`]). They are
+    /// tested besides the ones of the machine, never instead of them.
+    #[serde(default)]
+    pub keepouts: Vec<String>,
+    /// How much bigger the boxes of the job are tested; [`crate::keepout::DEFAULT_MARGIN_MM`] when it is not said. It does not touch the machine's.
+    #[serde(default)]
+    pub keepout_margin_mm: Option<f64>,
+}
+
+impl GcodeRequest {
+    /// The margin of the boxes that come with the job.
+    pub fn keepout_margin(&self) -> f64 {
+        self.keepout_margin_mm
+            .unwrap_or(crate::keepout::DEFAULT_MARGIN_MM)
+    }
 }
 
 #[derive(Deserialize, Debug, Default)]
@@ -713,6 +728,13 @@ pub fn plan(machine: &MachineRecord, request: &JobRequest) -> Result<Planned, Pl
 /// A G-code job: the lines that are sent, what they ask of the spindle judged against the machine's, and the view a client follows (no holes or paths: the
 /// program is the work; the bounds and the time are read from its straight moves).
 fn plan_gcode(machine: &MachineRecord, req: &GcodeRequest) -> Result<Planned, PlanError> {
+    // a box that cannot be read is not a box that is not there: the job is refused, not taken without it
+    if !crate::keepout::readable(&req.keepouts, req.keepout_margin()) {
+        return fail(
+            "bad_keepout",
+            "a keep-out box sent with the job does not read (name x0 y0 z0 x1 y1 z1 in mm, a box with volume), there are more than 100, or their margin is not from 0 to 100 mm",
+        );
+    }
     let guard = machine.spindle_guard_for_jobs();
     let mut program = crate::gcode::parse_with(
         &req.gcode,

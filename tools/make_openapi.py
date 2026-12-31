@@ -157,6 +157,9 @@ SCHEMAS: dict[str, dict] = {
     "GcodeRequest": obj({
         "kind": {"type": "string", "const": "gcode"}, "name": s(), "gcode": s("The text of the program; at most a million lines."),
         "skip": I, "restore_outputs": B,
+        "keepouts": {"type": "array", "maxItems": 100, "items": s("`name x0 y0 z0 x1 y1 z1`, in mm of the machine."),
+                     "description": "Places where the tool must not go, besides the ones of the machine; they never replace them."},
+        "keepout_margin_mm": {"type": "number", "minimum": 0, "maximum": 100, "description": "How much bigger the boxes of the job are tested; 1 when left out."},
     }, ["kind", "gcode"]),
     "JobRequest": {"oneOf": [ref("DrillRequest"), ref("RouteRequest"), ref("GcodeRequest")], "discriminator": {"propertyName": "kind"}},
     "Pause": obj({"kind": {"type": "string", "enum": ["tool_change", "spindle_start", "hold", "resume"]}, "tool": I,
@@ -457,7 +460,7 @@ op("GET", "/fleet", "machines", "viewer", "Every machine at once, grouped by sta
 
 # -- jobs
 PLAN_ERR = ["bad_request", "no_work", "both_sources", "spindle_limit", "unknown_tool", "bad_tool", "bad_board", "out_of_table", "outside_course", "bad_ncd", "bad_dcf",
-            "bad_gcode", "bad_hole", "bad_path", "bad_rack", "bad_sorting", "cutter_does_not_fit", "too_big", "wrong_machine"]
+            "bad_gcode", "bad_hole", "bad_path", "bad_rack", "bad_sorting", "cutter_does_not_fit", "too_big", "wrong_machine", "bad_keepout"]
 op("POST", "/machines/{id}/preview", "jobs", "operator", "Plan a job and show its view, creating nothing", scope="jobs:prepare", body="JobRequest",
    ok=(200, "JobView", "application/json"), errors=MACHINE_ERR + PLAN_ERR,
    example={"kind": "drill", "name": "board 1", "board_mm": 1.6, "tools": [{"number": 1, "feed_mm_min": 1000, "spindle_rpm": 24000}],

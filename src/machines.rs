@@ -350,14 +350,7 @@ impl MachineRecord {
     }
 
     fn keepout_check(&self) -> Result<(), MachineError> {
-        let margin = self.keepout_margin();
-        if self.keepouts.len() > crate::keepout::MAX_BOXES
-            || !(0.0..=100.0).contains(&margin)
-            || self
-                .keepouts
-                .iter()
-                .any(|b| crate::keepout::KeepOut::parse(b).is_none())
-        {
+        if !crate::keepout::readable(&self.keepouts, self.keepout_margin()) {
             return Err(MachineError::BadKeepout);
         }
         Ok(())
