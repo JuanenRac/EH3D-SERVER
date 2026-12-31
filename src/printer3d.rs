@@ -1379,6 +1379,7 @@ pub fn scan_program(text: &str, cfg: &PrinterConfig) -> Result<Scan, Fault> {
         scan.estimate_s += d / speed;
         pos = to;
     }
+    scan.leaves_other_mode = !absolute || scale != 1.0;
     Ok(scan)
 }
 
