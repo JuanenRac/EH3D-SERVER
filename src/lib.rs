@@ -64,6 +64,7 @@ pub mod ids;
 pub mod inflate;
 pub mod inspect;
 pub mod jobs;
+pub mod keepout;
 pub mod laser;
 pub mod laser_bridges;
 pub mod laser_grbl;

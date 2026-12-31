@@ -599,6 +599,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/v1/updates/check", post(updates_check))
         .route("/api/v1/updates/apply", post(updates_apply))
         .route("/api/v1/updates/undo", post(updates_undo))
+        .route("/api/v1/updates/restart", post(updates_restart))
         .route("/api/v1/updates/clear-history", post(updates_clear_history))
         .route("/api/v1/updates/upload/apply", post(updates_upload_apply))
         .route(
@@ -982,6 +983,7 @@ async fn updates_view(State(s): State<Shared>, Authed(who, _): Authed) -> ApiRes
                 "files": files,
             });
             view["app"] = crate::api_app::offer(&s);
+            view["restart"] = restart_view(&s, u);
             view
         }
         None => {
@@ -1071,6 +1073,94 @@ async fn updates_apply(
         &who,
         &[("components", &b.components.join(","))],
     );
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// The jobs a restart of the server would stop: the active ones of both books, and whether both could be read. The books are not waited for: a server
+/// that is stuck with one of them held answers all the same, and says it does not know.
+fn jobs_a_restart_stops(s: &Shared) -> (bool, Vec<Value>) {
+    let mut known = true;
+    let mut jobs = Vec::new();
+    match s.jobs.try_lock() {
+        Ok(book) => jobs.extend(book.list().iter().filter(|j| j.state.active()).map(
+            |j| json!({ "id": j.id, "machine": j.machine, "name": j.name, "state": j.state }),
+        )),
+        Err(_) => known = false,
+    }
+    match s.work.jobs.try_lock() {
+        Ok(book) => jobs.extend(book.list().iter().filter(|j| j.state.active()).map(
+            |j| json!({ "id": j.id, "machine": j.machine, "name": j.name, "state": j.state }),
+        )),
+        Err(_) => known = false,
+    }
+    (known, jobs)
+}
+
+/// The restart that waits for a person, with what it discards; null when none waits.
+fn restart_view(s: &Shared, updates: &crate::updates::Updates) -> Value {
+    let Some(mut waiting) = updates.restart_waiting() else {
+        return Value::Null;
+    };
+    let (known, jobs) = jobs_a_restart_stops(s);
+    let policy = s.policy.get();
+    let logins_kept = policy.persist_sessions || policy.update_keep_logins;
+    waiting["discards"] = json!({ "jobs_known": known, "jobs": jobs, "logins_end": !logins_kept });
+    waiting
+}
+
+#[derive(Deserialize)]
+struct RestartBody {
+    /// `restart.id` of `GET /updates`.
+    id: String,
+    /// The ids of `restart.discards.jobs` the person was shown.
+    #[serde(default)]
+    jobs: Vec<String>,
+    #[serde(default)]
+    confirm: bool,
+}
+
+/// A person confirms the restart that the helper left waiting because it could not tell whether a job runs.
+async fn updates_restart(
+    State(s): State<Shared>,
+    Authed(who, _): Authed,
+    ApiJson(b): ApiJson<RestartBody>,
+) -> ApiResult {
+    need(&who, Role::Admin)?;
+    need_scope(&who, "admin:updates")?;
+    // a program never decides that a job may be lost
+    if who.is_token {
+        return Err(forbidden());
+    }
+    let updates = updates_of(&s)?;
+    if !b.confirm {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "confirm_required",
+            "send confirm: true to restart the server: what runs on it is stopped",
+        ));
+    }
+    let Some(waiting) = updates.restart_waiting() else {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "no_restart_waiting",
+            "",
+        ));
+    };
+    let (_, jobs) = jobs_a_restart_stops(&s);
+    let unseen = jobs
+        .iter()
+        .filter_map(|j| j["id"].as_str())
+        .any(|id| !b.jobs.iter().any(|seen| seen == id));
+    if waiting["id"].as_str() != Some(b.id.as_str()) || unseen {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "restart_changed",
+            "what the restart discards is not what was shown: read GET /updates again",
+        ));
+    }
+    updates.request_restart(&b.id).map_err(updates_fail)?;
+    keep_logins_for_restart(&s, &["server".to_string()]);
+    note(&s, "update_restart", &who, &[("jobs", &b.jobs.join(","))]);
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -1750,6 +1840,12 @@ async fn put_machine(
         }
         if !sent("tool_head") {
             record.tool_head = old.tool_head.clone();
+        }
+        if !sent("keepouts") {
+            record.keepouts = old.keepouts.clone();
+        }
+        if !sent("keepout_margin_mm") {
+            record.keepout_margin_mm = old.keepout_margin_mm;
         }
     }
     let shown = record.public();

@@ -1482,6 +1482,8 @@ mod tests {
             spindle_vfd: None,
             allow_dollar: false,
             tool_head: String::new(),
+            keepouts: Vec::new(),
+            keepout_margin_mm: None,
         }
     }
 

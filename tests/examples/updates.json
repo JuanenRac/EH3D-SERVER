@@ -45,6 +45,7 @@
   "message": "updated: studio",
   "pending": false,
   "percent": 100,
+  "restart": null,
   "state": "done",
   "steps": [
     {

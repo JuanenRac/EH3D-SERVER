@@ -103,6 +103,11 @@ pub struct BungardLimits {
     pub spindle_vfd: Option<Override>,
     #[serde(default)]
     pub allow_dollar: bool,
+    /// The keep-out boxes are not a limit (a clamp is moved through the API), but they come back with a machine made again.
+    #[serde(default)]
+    pub keepouts: Vec<String>,
+    #[serde(default)]
+    pub keepout_margin_mm: Option<f64>,
 }
 
 impl From<&MachineRecord> for BungardLimits {
@@ -113,6 +118,8 @@ impl From<&MachineRecord> for BungardLimits {
             spindle_original: m.spindle_original,
             spindle_vfd: m.spindle_vfd,
             allow_dollar: m.allow_dollar,
+            keepouts: m.keepouts.clone(),
+            keepout_margin_mm: m.keepout_margin_mm,
         }
     }
 }
@@ -124,6 +131,10 @@ pub fn inherit_bungard(old: &BungardLimits, new: &mut MachineRecord) {
     }
     new.spindle_original = new.spindle_original.or(old.spindle_original);
     new.spindle_vfd = new.spindle_vfd.or(old.spindle_vfd);
+    if new.keepouts.is_empty() {
+        new.keepouts = old.keepouts.clone();
+    }
+    new.keepout_margin_mm = new.keepout_margin_mm.or(old.keepout_margin_mm);
 }
 
 /// The settings of a machine of `plugin` that are limits, as `settings` has them.

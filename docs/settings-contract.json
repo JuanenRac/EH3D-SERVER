@@ -11145,6 +11145,64 @@
               "zh": "laser 或 spindle。决定任务在重新开启前要求确认什么。",
               "pt": "laser ou spindle. Decide o que um trabalho pede para confirmar antes de voltar a ligar."
             }
+          },
+          {
+            "key": "keepouts",
+            "secret": false,
+            "type": "object",
+            "default": [],
+            "unit": null,
+            "stricter": null,
+            "label": {
+              "en": "Keep-out boxes",
+              "es": "Zonas prohibidas",
+              "de": "Sperrzonen",
+              "fr": "Zones interdites",
+              "it": "Zone vietate",
+              "ja": "進入禁止エリア",
+              "zh": "禁入区域",
+              "pt": "Zonas proibidas"
+            },
+            "help": {
+              "en": "One `name x0 y0 z0 x1 y1 z1` per box, in mm of the machine. A G-code job is not resumed if its way back would go through one.",
+              "es": "Una `nombre x0 y0 z0 x1 y1 z1` por zona, en mm de la máquina. Un trabajo G-code no se reanuda si la vuelta la cruza.",
+              "de": "Je Zone `Name x0 y0 z0 x1 y1 z1` in mm der Maschine. Ein G-Code-Auftrag wird nicht fortgesetzt, wenn der Rückweg eine kreuzt.",
+              "fr": "Une `nom x0 y0 z0 x1 y1 z1` par zone, en mm de la machine. Un travail G-code ne reprend pas si le retour en traverse une.",
+              "it": "Una `nome x0 y0 z0 x1 y1 z1` per zona, in mm della macchina. Un lavoro G-code non riprende se il ritorno ne attraversa una.",
+              "ja": "エリアごとに `名前 x0 y0 z0 x1 y1 z1`（機械座標の mm）。戻り経路が通る場合、G コードジョブは再開しません。",
+              "zh": "每个区域一条 `名称 x0 y0 z0 x1 y1 z1`，单位为机器坐标 mm。返回路径穿过时 G 代码任务不会继续。",
+              "pt": "Uma `nome x0 y0 z0 x1 y1 z1` por zona, em mm da máquina. Um trabalho G-code não é retomado se o regresso a atravessar."
+            }
+          },
+          {
+            "key": "keepout_margin_mm",
+            "secret": false,
+            "type": "number",
+            "min": 0,
+            "max": 100,
+            "default": 1,
+            "unit": "mm",
+            "stricter": null,
+            "label": {
+              "en": "Margin of the keep-out boxes",
+              "es": "Margen de las zonas prohibidas",
+              "de": "Abstand um die Sperrzonen",
+              "fr": "Marge des zones interdites",
+              "it": "Margine delle zone vietate",
+              "ja": "進入禁止エリアの余白",
+              "zh": "禁入区域余量",
+              "pt": "Margem das zonas proibidas"
+            },
+            "help": {
+              "en": "How much bigger each box is tested, in mm. 1 when not said.",
+              "es": "Cuánto más grande se comprueba cada zona, en mm. 1 si no se dice.",
+              "de": "Um wie viel mm jede Zone größer geprüft wird. Ohne Angabe 1.",
+              "fr": "De combien de mm chaque zone est agrandie au contrôle. 1 si non indiqué.",
+              "it": "Di quanti mm ogni zona è ingrandita nel controllo. 1 se non indicato.",
+              "ja": "各エリアを何 mm 大きく判定するか。未指定は 1。",
+              "zh": "检查时每个区域扩大多少 mm。未指定时为 1。",
+              "pt": "Quanto maior cada zona é verificada, em mm. 1 se não for indicado."
+            }
           }
         ]
       },
