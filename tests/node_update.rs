@@ -760,10 +760,12 @@ async fn over_https_nothing_is_asked_of_a_node_until_a_person_confirmed_its_cert
         said(&confirm(&b, &front.fingerprint(), Some("not-the-password")).await),
         (StatusCode::FORBIDDEN, "wrong_password")
     );
+    let other = confirm(&b, &"0".repeat(64), Some(BOSS_PASSWORD)).await;
     assert_eq!(
-        said(&confirm(&b, &"0".repeat(64), Some(BOSS_PASSWORD)).await),
+        said(&other),
         (StatusCode::CONFLICT, "node_certificate_changed")
     );
+    assert_eq!(other.1["certificate_shown"], front.fingerprint());
     assert_eq!(
         said(&b.image(&good).await),
         (StatusCode::CONFLICT, "node_certificate_unconfirmed")

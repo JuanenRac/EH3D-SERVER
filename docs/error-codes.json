@@ -445,6 +445,11 @@
     "status": 409
   },
   {
+    "code": "course_unknown",
+    "description": "The machine has no configuration file that says its course, so a drilling or routing job of a real machine is not prepared.",
+    "status": 422
+  },
+  {
     "code": "cutter_does_not_fit",
     "description": "The cutter the machine declares (cutter_mm) does not fit in one of the paths of a routing job, so the whole job is refused.",
     "status": 422

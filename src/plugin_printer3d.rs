@@ -151,12 +151,16 @@ impl MachinePlugin for Printer3dPlugin {
     }
 
     fn idle_heaters(&self, st: &Arc<AppState>, after: Option<Duration>, now: Instant) {
-        let Some(after) = after else {
+        if after.is_none() {
             self.engine.forget_idle_heaters();
-            return;
-        };
+        }
         for (machine, _) in work_machine_ids(st, "printer3d") {
             let Ok(cfg) = Self::config(st, &machine) else {
+                continue;
+            };
+            // an emergency stop owed to a printer with no job is sent from here, whatever the switch of the heaters says
+            self.engine.send_owed_stop(&machine, &cfg);
+            let Some(after) = after else {
                 continue;
             };
             let Some(done) = self

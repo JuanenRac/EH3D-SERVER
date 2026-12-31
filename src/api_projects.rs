@@ -479,6 +479,7 @@ async fn share_artifact(
     if target == record.owner {
         return Err(ProjectError::BadShare("the owner has it already").into());
     }
+    let before = record.shares.clone();
     // a share left by an earlier user with this name gives nobody anything: it goes
     record
         .shares
@@ -489,7 +490,12 @@ async fn share_artifact(
             access: Access::Read,
         });
     }
-    store.save()?;
+    if let Err(e) = store.save() {
+        if let Some(record) = store.get_mut(&id) {
+            record.shares = before;
+        }
+        return Err(e.into());
+    }
     drop(store);
     crate::api::note(
         &s,
@@ -516,12 +522,17 @@ async fn unshare_artifact(
         return Err(ApiError::new(StatusCode::FORBIDDEN, "forbidden", ""));
     }
     let record = store.get_mut(&id).ok_or(ArtifactError::Unknown)?;
-    let before = record.shares.len();
+    let before = record.shares.clone();
     record.shares.retain(|x| !x.is_for(&target));
-    if record.shares.len() == before {
+    if record.shares.len() == before.len() {
         return Err(ArtifactError::Unknown.into());
     }
-    store.save()?;
+    if let Err(e) = store.save() {
+        if let Some(record) = store.get_mut(&id) {
+            record.shares = before;
+        }
+        return Err(e.into());
+    }
     drop(store);
     crate::api::note(
         &s,

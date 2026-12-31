@@ -547,6 +547,44 @@ async fn sharing_gives_exactly_the_access_asked_for_and_can_be_taken_back() {
 }
 
 #[tokio::test]
+async fn a_share_of_an_artifact_that_the_disk_does_not_take_is_not_kept() {
+    let s = server("share-disk");
+    let a = admin(&s).await;
+    let (_, ana) = token(&s, &a, "ana", "operator").await;
+    let (bob_id, _) = token(&s, &a, "bob", "operator").await;
+    let (carol_id, _) = token(&s, &a, "carol", "operator").await;
+    let art = put(&s, &ana, "v1", b"bytes").await;
+    let aid = art["artifact_id"].as_str().unwrap();
+    let path = format!("/api/v1/artifacts/{aid}/shares");
+    let share = |who: &str| Some(json!({"token": who, "access": "read"}));
+    let (st, b) = call(&s, Method::POST, &path, Some(&ana), share(&bob_id)).await;
+    assert_eq!(st, StatusCode::OK, "{b}");
+    let shared = || {
+        let store = s.state.artifacts.store.lock().unwrap();
+        store.get(aid).unwrap().shares.clone()
+    };
+    let before = shared();
+    assert_eq!(before.len(), 1);
+    // a folder where the temporary file goes makes the save fail
+    let blocked = s.dir.join("artifacts.tmp");
+    std::fs::create_dir_all(&blocked).unwrap();
+    let (st, _) = call(&s, Method::POST, &path, Some(&ana), share(&carol_id)).await;
+    assert!(st.is_server_error(), "{st}");
+    assert_eq!(shared(), before);
+    let (st, _) = call(
+        &s,
+        Method::DELETE,
+        &format!("{path}/token:{bob_id}"),
+        Some(&ana),
+        None,
+    )
+    .await;
+    assert!(st.is_server_error(), "{st}");
+    assert_eq!(shared(), before);
+    std::fs::remove_dir_all(&blocked).unwrap();
+}
+
+#[tokio::test]
 async fn an_artifact_that_was_only_shared_for_reading_cannot_be_passed_on_through_a_project() {
     let s = server("share-pass-on");
     let a = admin(&s).await;

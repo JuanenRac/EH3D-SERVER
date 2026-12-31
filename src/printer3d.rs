@@ -3230,8 +3230,9 @@ impl Printer3dEngine {
         self.rt.locked().get(machine).is_some_and(|m| m.estop_owed)
     }
 
-    /// Sends the emergency stop that the printer did not take; once it takes it, the jobs that waited for it end.
-    fn send_owed_stop(&self, machine: &str, cfg: &PrinterConfig) {
+    /// Sends the emergency stop that the printer did not take; once it takes it, the jobs that waited for it end. It is also looked at with no job: a printer that
+    /// had none when the stop did not reach it may still be hot or moving.
+    pub fn send_owed_stop(&self, machine: &str, cfg: &PrinterConfig) {
         if !self.stop_owed(machine) {
             return;
         }
@@ -6101,6 +6102,24 @@ mod tests {
         let st = e.status("m1", &cfg, &p.native_id).unwrap();
         assert_eq!(stops.load(std::sync::atomic::Ordering::SeqCst), 2);
         assert_eq!(st.state, WorkState::Cancelled, "{}", st.message);
+    }
+
+    #[test]
+    fn an_emergency_stop_owed_to_a_printer_with_no_job_is_sent_again() {
+        let double = Double {
+            deaf: 1,
+            ..quiet_double()
+        };
+        let stops = double.stops.clone();
+        let e = with_double(double);
+        let cfg = quick();
+        let told = e.emergency_stop("m1", &cfg).unwrap();
+        assert_eq!(told["printer_reached"], false, "{told}");
+        e.send_owed_stop("m1", &cfg);
+        assert_eq!(stops.load(std::sync::atomic::Ordering::SeqCst), 2);
+        // taken once: it is not sent again
+        e.send_owed_stop("m1", &cfg);
+        assert_eq!(stops.load(std::sync::atomic::Ordering::SeqCst), 2);
     }
 
     #[test]

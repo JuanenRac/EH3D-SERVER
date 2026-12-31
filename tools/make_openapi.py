@@ -72,7 +72,8 @@ PROOF_DESC = ("A person types the password of the login again (`account_password
               "(`403 forbidden`) unless the switch `tokens_manage_accounts` is on.")
 
 SCHEMAS: dict[str, dict] = {
-    "ErrorBody": obj({"error": s("A code of the catalog (docs/error-codes.json)."), "detail": s("Words for a person; may be empty.")}, ["error", "detail"],
+    "ErrorBody": obj({"error": s("A code of the catalog (docs/error-codes.json)."), "detail": s("Words for a person; may be empty."),
+                      "certificate_shown": s("Only with `node_certificate_unconfirmed` and `node_certificate_changed`: the SHA-256 fingerprint the node shows.")}, ["error", "detail"],
                      description="Every refusal has this shape, with the status that fits the code."),
     "Ok": obj({"ok": {"type": "boolean", "const": True}}, ["ok"]),
     "OpenApiDocument": {"type": "object", "additionalProperties": True, "description": "The OpenAPI 3.1 document of the interface, the same as `docs/openapi.json` of the repository."},
@@ -444,10 +445,11 @@ op("GET", "/machines", "machines", "viewer", "List the machines", scope="machine
 op("POST", "/machines", "machines", "admin", "Create a machine", scope="machines:manage", body="Machine", errors=["bad_id", "bad_station", "bad_address", "bad_name", "bad_dcf", "bad_cfg", "bad_keepout", "machine_exists"],
    desc="`connection.kind` is `node`, `demo` (the simulator) or `grbl` (a serial port of the computer the server runs on).",
    example={"id": "bungard", "name": "Bungard CCD", "model": "ccd-mtc", "connection": {"kind": "demo"}})
-op("GET", "/machines/{id}", "machines", "viewer", "Read a machine", scope="machines:view", ok=(200, "Machine", "application/json"), errors=MACHINE_ERR)
+op("GET", "/machines/{id}", "machines", "viewer", "Read a machine", scope="machines:view", ok=(200, "Machine", "application/json"), errors=MACHINE_ERR,
+   desc="With the tag of this version in the `ETag` header: `PUT /machines/{id}` asks for it in `If-Match`.")
 op("PUT", "/machines/{id}", "machines", "admin", "Change a machine", scope="machines:manage", body="Machine", ok=(200, "Machine", "application/json"),
-   errors=MACHINE_ERR + ["bad_station", "bad_address", "token_needed", "bad_dcf", "bad_cfg", "bad_spindle", "bad_keepout", "machine_busy"],
-   desc="Not while a job runs on it. Secrets sent empty keep the stored value.")
+   errors=MACHINE_ERR + ["bad_station", "bad_address", "token_needed", "bad_dcf", "bad_cfg", "bad_spindle", "bad_keepout", "machine_busy", "precondition_required", "precondition_failed"],
+   desc="Not while a job runs on it. Secrets sent empty keep the stored value. Needs `If-Match` with the `ETag` of `GET /machines/{id}`: `428 precondition_required` without it, `412 precondition_failed` when the machine changed since it was read. The answer carries the new `ETag`.")
 op("DELETE", "/machines/{id}", "machines", "admin", "Remove a machine", scope="machines:manage", errors=MACHINE_ERR + ["machine_busy"])
 op("GET", "/machines/{id}/spindle", "machines", "viewer", "Read the spindle and its limits", scope="machines:view", ok=(200, "Spindle", "application/json"), errors=MACHINE_ERR)
 op("PUT", "/machines/{id}/spindle", "machines", "admin", "Set the spindle, its switch and its limits", scope="machines:manage", body="SpindleChange", ok=(200, "Spindle", "application/json"),
@@ -460,7 +462,7 @@ op("GET", "/fleet", "machines", "viewer", "Every machine at once, grouped by sta
 
 # -- jobs
 PLAN_ERR = ["bad_request", "no_work", "both_sources", "spindle_limit", "unknown_tool", "bad_tool", "bad_board", "out_of_table", "outside_course", "bad_ncd", "bad_dcf",
-            "bad_gcode", "bad_hole", "bad_path", "bad_rack", "bad_sorting", "cutter_does_not_fit", "too_big", "wrong_machine", "bad_keepout"]
+            "bad_gcode", "bad_hole", "bad_path", "bad_rack", "bad_sorting", "cutter_does_not_fit", "too_big", "wrong_machine", "bad_keepout", "course_unknown"]
 op("POST", "/machines/{id}/preview", "jobs", "operator", "Plan a job and show its view, creating nothing", scope="jobs:prepare", body="JobRequest",
    ok=(200, "JobView", "application/json"), errors=MACHINE_ERR + PLAN_ERR,
    example={"kind": "drill", "name": "board 1", "board_mm": 1.6, "tools": [{"number": 1, "feed_mm_min": 1000, "spindle_rpm": 24000}],
