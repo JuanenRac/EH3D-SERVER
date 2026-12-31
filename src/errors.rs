@@ -44,7 +44,7 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("bad_heater", 422, "The heater is not hotend, bed or chamber."),
     ("bad_hole", 422, "A hole has a coordinate that is not a number."),
     ("bad_id", 422, "The id of a machine is not made of lowercase letters, digits and hyphens (up to 32)."),
-    ("bad_keepout", 422, "A keep-out box of the machine does not read (name x0 y0 z0 x1 y1 z1 in mm, a box with volume), there are more than 100, or their margin is not from 0 to 100 mm."),
+    ("bad_keepout", 422, "A keep-out box of the machine or of the job does not read (name x0 y0 z0 x1 y1 z1 in mm, a box with volume), there are more than 100, or their margin is not from 0 to 100 mm."),
     ("bad_light", 422, "The query of the ring of LEDs of the drill head is not valid."),
     ("bad_mesh", 422, "The mesh to slice is not a closed STL or 3MF the slicer can read, or has no closed outline."),
     ("bad_name", 422, "A name is empty, too long or has characters that are not allowed."),

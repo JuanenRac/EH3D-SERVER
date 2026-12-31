@@ -3,14 +3,15 @@
 // Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
 // GPL-3.0-or-later - see LICENSE
 // =============================================================================
-//! Keep-out boxes of a machine: the places of the table where the tool must not go (a clamp, a vise, a fixture), and the look at the way back of a
-//! G-code job that goes on after a stop. The boxes are written like the `keepout` lines of EH3D-PHOENIX-CNC: `name x0 y0 z0 x1 y1 z1`, in mm of the
+//! Keep-out boxes: the places of the table where the tool must not go (a clamp, a vise, a fixture), and the look at the way back of a G-code job
+//! that goes on after a stop. A machine has its own (set by an administrator) and a G-code job may bring more (the ones of the program that sends
+//! it): both are tested, so a job can add places to keep out of and never take one of the machine away. The boxes are written like the `keepout` lines of EH3D-PHOENIX-CNC: `name x0 y0 z0 x1 y1 z1`, in mm of the
 //! coordinates of the machine. Only the straight moves of the sequence that takes the tool back are tested; the program itself is not.
 
 /// X, Y and Z in mm.
 type Point3 = [f64; 3];
 
-/// The most boxes a machine may have.
+/// The most boxes a machine may have, and the most a job may bring.
 pub const MAX_BOXES: usize = 100;
 /// How much bigger each box is tested when the machine does not say.
 pub const DEFAULT_MARGIN_MM: f64 = 1.0;
@@ -81,6 +82,13 @@ impl KeepOut {
         }
         true
     }
+}
+
+/// Whether these boxes and their margin can be tested: not more than [`MAX_BOXES`], each one reads and the margin is from 0 to 100 mm.
+pub fn readable(boxes: &[String], margin_mm: f64) -> bool {
+    boxes.len() <= MAX_BOXES
+        && (0.0..=100.0).contains(&margin_mm)
+        && boxes.iter().all(|b| KeepOut::parse(b).is_some())
 }
 
 /// Why the machine may not be taken back by the lines of `sequence` from where it is: a move of theirs goes through a box of `boxes`, or it cannot be

@@ -349,5 +349,6 @@ One new route, three new error codes (`bad_keepout`, `no_restart_waiting`, `rest
 * The confirmation sends `POST /api/v1/updates/restart` `{"id": restart.id, "jobs": [the ids shown], "confirm": true}`, only with the login of a person who is an administrator. On `409 restart_changed` read the view again and show it again; never repeat the confirmation by itself. Then follow the update as usual (`state`, `log`): a job the server can tell again keeps the restart from being done.
 * The machine pages show and edit `keepouts` (one line `name x0 y0 z0 x1 y1 z1` for each box, mm of the machine) and `keepout_margin_mm`, and answer `422 bad_keepout`.
 * A G-code job that is not resumed because of a box is `failed` and its `message` begins with `the job is not resumed` and names the box: show it as it comes.
+* A program that sends G-code jobs and has keep-out boxes of its own sends them in the request (`keepouts`, `keepout_margin_mm`). The server adds them to the ones of the machine and answers `422 bad_keepout` to one that does not read. The boxes of the machine stay an administrator's to set; the request cannot take one away.
 
 Pending to be synchronized: Studio, the Android app, the iOS app, and the programs that send G-code jobs.

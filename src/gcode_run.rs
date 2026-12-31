@@ -107,6 +107,9 @@ pub struct RunOptions {
     /// would go through one (see [`crate::keepout`]).
     pub keepouts: Vec<String>,
     pub keepout_margin_mm: f64,
+    /// The boxes that came with the job and their margin: tested besides the ones of the machine, never instead of them.
+    pub job_keepouts: Vec<String>,
+    pub job_keepout_margin_mm: f64,
 }
 
 impl Default for RunOptions {
@@ -123,6 +126,8 @@ impl Default for RunOptions {
             tolerance_mm: 0.05,
             keepouts: Vec::new(),
             keepout_margin_mm: crate::keepout::DEFAULT_MARGIN_MM,
+            job_keepouts: Vec::new(),
+            job_keepout_margin_mm: crate::keepout::DEFAULT_MARGIN_MM,
         }
     }
 }
@@ -595,7 +600,7 @@ fn resume_ready(
     Ok(())
 }
 
-/// Whether the sequence of a job that goes on keeps out of the boxes of the machine, from where the tool is now. Nothing is sent but the request
+/// Whether the sequence of a job that goes on keeps out of the boxes of the machine and of the job, from where the tool is now. Nothing is sent but the request
 /// of the state.
 fn way_back_clear(
     c: &mut dyn Controller,
@@ -603,20 +608,28 @@ fn way_back_clear(
     sequence: &[Entry],
 ) -> Result<(), String> {
     const REFUSED: &str = "the job is not resumed";
-    if shared.options.keepouts.is_empty() {
+    let own = &shared.options;
+    if own.keepouts.is_empty() && own.job_keepouts.is_empty() {
         return Ok(());
     }
     let status = c
         .status()
         .map_err(|e| format!("{REFUSED}: the state of the controller could not be read ({e})"))?;
     let (at, work) = (status.machine_mm, status.work_mm);
-    let refusal = crate::keepout::way_back_refusal(
-        sequence.iter().map(|e| e.text.as_str()),
-        [at[0], at[1], at[2]],
-        [work[0], work[1], work[2]],
-        &shared.options.keepouts,
-        shared.options.keepout_margin_mm,
-    );
+    let refusal = [
+        (&own.keepouts, own.keepout_margin_mm),
+        (&own.job_keepouts, own.job_keepout_margin_mm),
+    ]
+    .into_iter()
+    .find_map(|(boxes, margin_mm)| {
+        crate::keepout::way_back_refusal(
+            sequence.iter().map(|e| e.text.as_str()),
+            [at[0], at[1], at[2]],
+            [work[0], work[1], work[2]],
+            boxes,
+            margin_mm,
+        )
+    });
     refusal.map_or(Ok(()), |why| Err(format!("{REFUSED}: {why}")))
 }
 

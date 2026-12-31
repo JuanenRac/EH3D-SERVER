@@ -3,7 +3,7 @@
 // Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
 // GPL-3.0-or-later - see LICENSE
 // =============================================================================
-//! The keep-out boxes of a machine and a G-code job that goes on after a stop, through the real router with the simulator.
+//! The keep-out boxes of a machine and of a G-code job, and a job that goes on after a stop, through the real router with the simulator.
 
 mod common;
 
@@ -30,16 +30,31 @@ async fn put(s: &Server, boss: &str, record: Value) -> (StatusCode, Value) {
 
 /// Makes a job that goes on from the fourth line, starts it and gives it as it is once it asks the operator or ends.
 async fn go_on(s: &Server, boss: &str) -> Value {
+    run(
+        s,
+        boss,
+        json!({"kind": "gcode", "gcode": PROGRAM, "skip": 3}),
+    )
+    .await
+}
+
+/// Makes the job of `request` on `m1`, starts it and gives it as it is once it asks the operator or ends.
+async fn run(s: &Server, boss: &str, request: Value) -> Value {
     let (status, job) = call(
         s,
         Method::POST,
         "/api/v1/machines/m1/jobs",
         Some(boss),
-        Some(json!({"kind": "gcode", "gcode": PROGRAM, "skip": 3})),
+        Some(request),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{job}");
-    let path = format!("/api/v1/jobs/{}", job["id"].as_str().unwrap());
+    started(s, boss, job["id"].as_str().unwrap()).await
+}
+
+/// Starts a ready job and gives it as it is once it asks the operator or ends.
+async fn started(s: &Server, boss: &str, id: &str) -> Value {
+    let path = format!("/api/v1/jobs/{id}");
     let (status, body) = call(s, Method::POST, &format!("{path}/start"), Some(boss), None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     for _ in 0..600 {
@@ -100,4 +115,141 @@ async fn a_job_does_not_go_on_through_a_keep_out_box_and_says_which_one() {
     let job = go_on(&s, &boss).await;
     assert_eq!(job["state"], "waiting_operator", "{job}");
     assert_eq!(job["pause"]["kind"], "resume", "{job}");
+}
+
+/// A box on the way across too, apart from [`CLAMP`], and one that nothing goes near.
+const VISE: &str = "vise 22 12 4 28 18 6";
+const FAR: &str = "far 90 90 -5 99 99 9";
+
+/// A machine `m1` with these boxes.
+async fn mill(s: &Server, boss: &str, boxes: &[&str]) {
+    let record = json!({"id": "m1", "name": "mill", "connection": {"kind": "demo"}, "tool_head": "spindle", "keepouts": boxes});
+    let (status, body) = call(
+        s,
+        Method::POST,
+        "/api/v1/machines",
+        Some(boss),
+        Some(record),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+/// Why a job that goes on with these boxes of its own failed; nothing when it asks the operator instead.
+async fn refused_with(s: &Server, boss: &str, boxes: &[&str]) -> Option<String> {
+    let request = json!({"kind": "gcode", "gcode": PROGRAM, "skip": 3, "keepouts": boxes});
+    let job = run(s, boss, request).await;
+    match job["state"].as_str() {
+        Some("failed") => Some(job["message"].as_str().unwrap().to_string()),
+        Some("waiting_operator") => {
+            let path = format!("/api/v1/jobs/{}/cancel", job["id"].as_str().unwrap());
+            let (status, body) = call(s, Method::POST, &path, Some(boss), None).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            None
+        }
+        _ => panic!("{job}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_box_that_only_the_job_brings_is_kept_out_of() {
+    let s = common::server("keepout-job-only");
+    let boss = admin(&s).await;
+    mill(&s, &boss, &[]).await;
+    let why = refused_with(&s, &boss, &[CLAMP]).await.expect("refused");
+    assert!(why.contains("keep-out box clamp"), "{why}");
+
+    // the job made to go on from it keeps the boxes it came with
+    let (_, jobs) = call(&s, Method::GET, "/api/v1/jobs", Some(&boss), None).await;
+    let first = jobs[0]["id"].as_str().unwrap();
+    let path = format!("/api/v1/jobs/{first}/resume-from");
+    let (status, again) = call(
+        &s,
+        Method::POST,
+        &path,
+        Some(&boss),
+        Some(json!({"skip": 3})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    let again = started(&s, &boss, again["id"].as_str().unwrap()).await;
+    assert_eq!(again["state"], "failed", "{again}");
+    assert!(
+        again["message"]
+            .as_str()
+            .unwrap()
+            .contains("keep-out box clamp"),
+        "{again}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_never_takes_a_box_of_the_machine_away() {
+    let s = common::server("keepout-sum");
+    let boss = admin(&s).await;
+    mill(&s, &boss, &[CLAMP]).await;
+    // no boxes of its own, or one that is somewhere else, or one with the name of the machine's: the machine's still refuses
+    for boxes in [&[][..], &[FAR], &["clamp 90 90 -5 99 99 9"]] {
+        let why = refused_with(&s, &boss, boxes).await.expect("refused");
+        assert!(why.contains("keep-out box clamp"), "{boxes:?}: {why}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_boxes_of_the_machine_and_of_the_job_are_both_tested() {
+    let s = common::server("keepout-both");
+    let boss = admin(&s).await;
+    mill(&s, &boss, &[FAR]).await;
+    let why = refused_with(&s, &boss, &[VISE]).await.expect("refused");
+    assert!(why.contains("keep-out box vise"), "{why}");
+    // neither is in the way: the job asks the operator
+    assert_eq!(
+        refused_with(&s, &boss, &["other 90 0 -5 99 9 9"]).await,
+        None
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn boxes_of_a_job_that_do_not_read_are_refused_and_no_job_is_kept() {
+    let s = common::server("keepout-job-bad");
+    let boss = admin(&s).await;
+    mill(&s, &boss, &[]).await;
+    let many = vec![FAR; 101];
+    for (part, code) in [
+        (json!({"keepouts": ["clamp 1 2 3"]}), "bad_keepout"),
+        (
+            json!({"keepouts": [CLAMP, "flat 1 1 1 1 2 2"]}),
+            "bad_keepout",
+        ),
+        (json!({ "keepouts": many }), "bad_keepout"),
+        (
+            json!({"keepouts": [CLAMP], "keepout_margin_mm": -1}),
+            "bad_keepout",
+        ),
+        (
+            json!({"keepouts": [CLAMP], "keepout_margin_mm": 101}),
+            "bad_keepout",
+        ),
+        (json!({"keepouts": CLAMP}), "bad_request"),
+        (json!({"keepouts": [1, 2]}), "bad_request"),
+        (json!({"keepouts": null}), "bad_request"),
+        (json!({"keepout_margin_mm": "1"}), "bad_request"),
+    ] {
+        let mut request = json!({"kind": "gcode", "gcode": PROGRAM, "skip": 3});
+        for (key, value) in part.as_object().unwrap() {
+            request[key] = value.clone();
+        }
+        for route in ["/api/v1/machines/m1/jobs", "/api/v1/machines/m1/preview"] {
+            let (status, body) =
+                call(&s, Method::POST, route, Some(&boss), Some(request.clone())).await;
+            assert_eq!(
+                status,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{route} {part} {body}"
+            );
+            assert_eq!(body["error"], code, "{route} {part} {body}");
+        }
+    }
+    let (_, jobs) = call(&s, Method::GET, "/api/v1/jobs", Some(&boss), None).await;
+    assert_eq!(jobs, json!([]));
 }

@@ -465,6 +465,7 @@ impl AppState {
                     crate::gcode::resume_point(&g.gcode, g.skip)
                         .map_err(|why| StartError::Plan("bad_request", why))?,
                     g.restore_outputs,
+                    (g.keepouts.clone(), g.keepout_margin()),
                 ),
                 _ => Default::default(),
             };
@@ -527,7 +528,11 @@ impl AppState {
         machine: &crate::machines::MachineRecord,
         view: crate::plan::JobView,
         program: crate::gcode::Program,
-        (point, restore_outputs): (crate::gcode::ResumePoint, bool),
+        (point, restore_outputs, (job_keepouts, job_keepout_margin_mm)): (
+            crate::gcode::ResumePoint,
+            bool,
+            (Vec<String>, f64),
+        ),
         by: &str,
     ) -> Result<(), StartError> {
         let started_line;
@@ -580,6 +585,8 @@ impl AppState {
             tolerance_mm: self.cfg.resume_position_tolerance_um as f64 / 1000.0,
             keepouts: machine.keepouts.clone(),
             keepout_margin_mm: machine.keepout_margin(),
+            job_keepouts,
+            job_keepout_margin_mm,
         };
         let run = GcodeRun::start_with(
             machine.connection.clone(),
