@@ -73,6 +73,7 @@ All notable changes to this project are documented here.
 - Calibrating the camera of a head uses the scale the last check was made with, not the one saved now.
 - A file removed while the nightly backup is made no longer makes the whole copy fail, and the copy reaches the disk before it takes its name.
 - A `.bgcode` file with no G-code (cut before its program) is refused instead of being read as complete.
+- The announcement on the local network follows the address of the computer when it changes, instead of keeping the one it had when it started.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 
