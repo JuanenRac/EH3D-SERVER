@@ -31,6 +31,9 @@ All notable changes to this project are documented here.
 - The inspection of a program counts the lines that keep the motion of the line before and measures the arcs along their way.
 - The events websocket gives a token with a list of scopes only what those scopes let it read: without `machines:view`, no jobs, machines or nodes.
 - No job starts on a machine while its pick-and-place head is being checked or its dispenser or actuators are being switched on.
+- A laser program that moves Z is refused: the machine declares no travel of Z and the move went to the controller unchecked.
+- A manual list for a 3D printer that ends in relative distances or in inches is refused: the next list was judged as absolute millimetres.
+- A print on a Marlin or Bambu printer on the LAN starts when the name of its file is longer than the card takes or has blanks: the card gets a short name.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 

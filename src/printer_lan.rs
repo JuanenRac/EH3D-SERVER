@@ -53,6 +53,30 @@ fn card_name(name: &str) -> Result<String, DriverError> {
     }
 }
 
+/// The name a program gets on the card: the one the job carries when the card takes it, and a short one of its own when it does not (the identifier of an artifact is
+/// longer than a card takes). Anything that is not the name of a program is left as it is, and refused by [`card_name`].
+fn fit_name(name: &str) -> String {
+    let Some(stem) = name.strip_suffix(".gcode") else {
+        return name.to_string();
+    };
+    if card_name(name).is_ok() {
+        return name.to_string();
+    }
+    let kept: String = stem
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(17)
+        .collect();
+    let mark = hex::encode(Sha256::digest(name.as_bytes()));
+    format!("{kept}_{}.gco", &mark[..8])
+}
+
 /// The layer marks of a program as the number of bytes of the lines that come before each one, counted the way the card counts them (a line without its comment and its
 /// blanks, plus a line break; a line with nothing left is not kept), and the lines that are kept.
 fn layer_marks(text: &str) -> (Vec<u64>, Vec<String>) {
@@ -246,7 +270,7 @@ impl<L: SerialLink> PrinterDriver for MarlinDriver<L> {
     }
 
     fn start_print(&self, name: &str, gcode: &str) -> DriverResult<()> {
-        let file = card_name(name)?;
+        let file = card_name(&fit_name(name))?;
         if self.track.locked().active {
             return Err(DriverError::Refused("the printer is busy".into()));
         }
@@ -556,7 +580,7 @@ impl<L: BambuLink> PrinterDriver for BambuDriver<L> {
     }
 
     fn start_print(&self, name: &str, gcode: &str) -> DriverResult<()> {
-        let file = format!("{}.gcode", card_name(name)?);
+        let file = format!("{}.gcode", card_name(&fit_name(name))?);
         let report = self.link.report()?;
         if matches!(report.gcode_state, "RUNNING" | "PREPARE" | "PAUSE") {
             return Err(DriverError::Refused("the printer is busy".into()));
@@ -840,5 +864,18 @@ mod tests {
         d.simulate("none");
         assert!(d.state().is_ok());
         d.gcode("; only a comment").unwrap();
+    }
+
+    #[test]
+    fn a_program_with_a_long_name_or_blanks_starts_from_the_card_under_a_short_one() {
+        for name in [
+            format!("{}.gcode", "a".repeat(40)),
+            "my own part.gcode".to_string(),
+        ] {
+            let d = marlin(0.0, 0.01);
+            d.start_print(&name, PROGRAM).unwrap();
+            let shown = d.state().unwrap().job.name;
+            assert!(shown.len() <= 32 && !shown.contains(' '), "{shown}");
+        }
     }
 }
