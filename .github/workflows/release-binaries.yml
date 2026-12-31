@@ -107,7 +107,7 @@ jobs:
         shell: bash
         run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
       - name: Tests
-        run: cargo test --all-targets
+        run: cargo test --all-targets --features serial
       - name: Build
         run: cargo build --release --features serial
       # the CM5 runs Debian bookworm or newer (glibc 2.36): a build on a newer base would not start there, so the Linux packages are built on Ubuntu 22.04

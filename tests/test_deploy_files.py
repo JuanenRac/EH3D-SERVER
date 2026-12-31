@@ -114,6 +114,17 @@ class Documents(unittest.TestCase):
             self.assertTrue((ROOT / path).is_file(), path)
 
 
+class Workflows(unittest.TestCase):
+    def test_no_workflow_takes_the_latest_of_another_repository_of_the_suite(self):
+        for flow in (ROOT / ".github" / "workflows").glob("*.yml"):
+            text = flow.read_text(encoding="utf-8")
+            self.assertIsNone(re.search(r"git clone [^\n]*github\.com/JuanenRac/EH3D-", text), flow.name)
+
+    def test_the_binaries_are_tested_with_the_feature_they_are_built_with(self):
+        text = (ROOT / ".github" / "workflows" / "release-binaries.yml").read_text(encoding="utf-8")
+        self.assertIn("cargo test --all-targets --features serial", text)
+
+
 class Caddy(unittest.TestCase):
     def test_the_proxy_points_at_the_port_the_server_listens_on_by_default(self):
         text = (DEPLOY / "Caddyfile.example").read_text(encoding="utf-8")
