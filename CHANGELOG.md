@@ -58,6 +58,7 @@ All notable changes to this project are documented here.
 - A job the queue of a printer cannot start is tried three times and then left held with the reason and a notification, instead of being sent over and over without a word.
 - The check of a password no longer holds the lock every request needs, so several logins at once cannot delay a stop; wrong old passwords of a password change count by address also without the second step.
 - A dispenser or actuator can be switched off also on a head node that is switched off in the server.
+- Changing the address of the controller of a laser no longer leaves the new link without the connection the emergency stop uses, nor ends the job that waits for it.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 
