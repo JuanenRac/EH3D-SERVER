@@ -38,6 +38,12 @@ class ServerUnit(unittest.TestCase):
         self.assertGreaterEqual(int(self.unit["TimeoutStopSec"]), 10)
         self.assertEqual(self.unit["Restart"], "on-failure")
 
+    def test_the_longest_stop_a_setting_allows_fits_before_the_unit_kills_the_server(self):
+        config = (ROOT / "src" / "config.rs").read_text(encoding="utf-8")
+        longest = int(re.search(r'"grbl_stop_wait_s" => c\.grbl_stop_wait_s = number\(&key, value, \d+, (\d+)\)', config).group(1))
+        # the stop of every machine waits that long and 2 s more, and the server then takes a few seconds to end
+        self.assertGreaterEqual(int(self.unit["TimeoutStopSec"]), longest + 15)
+
     def test_it_is_hardened_but_can_use_the_serial_ports(self):
         self.assertEqual(self.unit["UMask"], "0077")
         self.assertIn("dialout", self.unit["SupplementaryGroups"].split())

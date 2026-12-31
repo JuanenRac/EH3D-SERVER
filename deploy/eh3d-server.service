@@ -14,7 +14,8 @@ Restart=on-failure
 RestartSec=5
 # a machine must never be left moving: on SIGTERM (the signal of systemctl stop) the server stops its jobs first and then exits
 KillSignal=SIGTERM
-TimeoutStopSec=15
+# the server may take up to the longest grbl_stop_wait_s (60 s) to stop its machines: the unit does not kill it before that
+TimeoutStopSec=90
 # what the server writes (the data folder, its backups) can be read by its user only: it holds the hashes of the passwords and the tokens of the nodes
 UMask=0077
 NoNewPrivileges=true
