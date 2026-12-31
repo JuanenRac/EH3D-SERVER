@@ -503,6 +503,7 @@ async fn octoprint_job_command(
 
 /// The name of the file that was uploaded last and still waits.
 fn last_waiting(s: &Shared, machine: &str) -> Result<String, ApiError> {
+    let owner = compat_identity(machine).owner();
     s.work
         .jobs
         .locked()
