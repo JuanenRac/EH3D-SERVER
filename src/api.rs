@@ -3081,6 +3081,17 @@ pub fn resync_message(missed: u64) -> String {
     json!({ "type": "resync", "missed": missed }).to_string()
 }
 
+/// Whether the scopes of a token let it read an event that has an owner: those of the projects ask for `projects:read`.
+fn may_read(who: &Identity, event: &str) -> bool {
+    who.allows("projects:read")
+        || serde_json::from_str::<Value>(event).ok().is_some_and(|v| {
+            !matches!(
+                v["type"].as_str(),
+                Some("project" | "project_removed" | "revision") | None
+            )
+        })
+}
+
 async fn relay(mut socket: WebSocket, s: Shared, token: String, mut who: Identity) {
     let mut rx = s.events.subscribe();
     let mut scoped = s.scoped.subscribe();
@@ -3092,9 +3103,15 @@ async fn relay(mut socket: WebSocket, s: Shared, token: String, mut who: Identit
     let mut ping = tokio::time::interval(std::time::Duration::from_secs(s.cfg.events_ping_s));
     ping.tick().await;
     let mut heard = std::time::Instant::now();
+    // a token with a list of scopes hears only what the same scopes let it read
     let hello = {
         let jobs = s.jobs.locked();
-        json!({ "type": "hello", "jobs": jobs.list().iter().map(JobRecord::summary).collect::<Vec<_>>() }).to_string()
+        let shown: Vec<_> = if who.allows("machines:view") {
+            jobs.list().iter().map(JobRecord::summary).collect()
+        } else {
+            Vec::new()
+        };
+        json!({ "type": "hello", "jobs": shown }).to_string()
     };
     if socket.send(Message::Text(hello)).await.is_err() {
         return;
@@ -3116,7 +3133,8 @@ async fn relay(mut socket: WebSocket, s: Shared, token: String, mut who: Identit
                 }
             },
             event = rx.recv() => match event {
-                Ok(text) => { if socket.send(Message::Text(text)).await.is_err() { return; } }
+                // everything on this channel is about a machine, its jobs or its nodes
+                Ok(text) => { if who.allows("machines:view") && socket.send(Message::Text(text)).await.is_err() { return; } }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(missed)) => {
                     if socket.send(Message::Text(resync_message(missed))).await.is_err() { return; }
                 }
@@ -3125,7 +3143,7 @@ async fn relay(mut socket: WebSocket, s: Shared, token: String, mut who: Identit
             event = scoped.recv() => match event {
                 // only the events of the things this client may see are sent; the rest are not even counted as missed
                 Ok(event) => {
-                    if event.audience.includes(&who) && socket.send(Message::Text(event.text)).await.is_err() { return; }
+                    if event.audience.includes(&who) && may_read(&who, &event.text) && socket.send(Message::Text(event.text)).await.is_err() { return; }
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(missed)) => {
                     if socket.send(Message::Text(resync_message(missed))).await.is_err() { return; }

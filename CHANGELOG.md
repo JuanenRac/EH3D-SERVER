@@ -29,6 +29,8 @@ All notable changes to this project are documented here.
 - A drill job is refused when the drill file has slots, repeats or routed paths, which were left out without a word; `skip_unread` drills the round holes alone.
 - A Gerber or drill file with a number out of any board is refused when it is read and could not keep a worker of the server busy for ever; the pad of each hole is found by its place.
 - The inspection of a program counts the lines that keep the motion of the line before and measures the arcs along their way.
+- The events websocket gives a token with a list of scopes only what those scopes let it read: without `machines:view`, no jobs, machines or nodes.
+- No job starts on a machine while its pick-and-place head is being checked or its dispenser or actuators are being switched on.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 

@@ -203,3 +203,37 @@ async fn the_events_of_a_task_reach_its_owner_and_the_administrators_and_nobody_
     );
     assert!(eb.is_empty(), "{eb:?}");
 }
+
+#[tokio::test]
+async fn a_token_without_the_scope_of_the_machines_hears_nothing_of_them() {
+    let r = start("scopes").await;
+    let only = ["projects:read".to_string()];
+    let (_, narrow) = r
+        .state
+        .auth
+        .locked()
+        .create_token_with(
+            "narrow",
+            Role::Viewer,
+            eh3d_server::jobs::now(),
+            None,
+            Some("custom"),
+            Some(&only),
+        )
+        .unwrap();
+    let (_, wide) = token(&r, "wide", Role::Viewer);
+    let (mut sn, mut sw) = (connect(&r, &narrow).await, connect(&r, &wide).await);
+    for s in [&mut sn, &mut sw] {
+        assert_eq!(
+            texts(s, Duration::from_millis(300)).await[0]["type"],
+            "hello"
+        );
+    }
+    r.state.publish(json!({"type": "machine", "id": "m1"}));
+    let (heard, all) = (
+        texts(&mut sn, Duration::from_millis(500)).await,
+        texts(&mut sw, Duration::from_millis(500)).await,
+    );
+    assert!(all.iter().any(|e| e["type"] == "machine"), "{all:?}");
+    assert!(heard.iter().all(|e| e["type"] != "machine"), "{heard:?}");
+}

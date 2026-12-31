@@ -38,6 +38,8 @@ struct Head {
     unparked: bool,
     /// A physical stop holds the node.
     latched: bool,
+    /// The check on itself takes this long to answer.
+    slow_check_ms: u64,
 }
 
 type Node = Arc<Mutex<Head>>;
@@ -151,6 +153,10 @@ async fn start_head(node: Node) -> String {
                     .lines()
                     .filter_map(|l| l.strip_prefix("Authorization: Bearer "))
                     .any(|t| t.trim() == TOKEN);
+                if path == "/api/selftest" {
+                    let wait = node.lock().unwrap().slow_check_ms;
+                    tokio::time::sleep(Duration::from_millis(wait)).await;
+                }
                 let (code, body) = {
                     let mut h = node.lock().unwrap();
                     if h.mute {
@@ -821,4 +827,36 @@ async fn a_passed_check_of_the_head_does_not_count_after_the_node_went_silent() 
         (409, Some("pnp_head_check_missing")),
         "{v}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_job_can_start_on_the_machine_while_the_head_is_being_checked() {
+    let s = nodes_on("pnph-held", true);
+    let boss = admin(&s).await;
+    let head = Node::default();
+    head.lock().unwrap().slow_check_ms = 800;
+    let (status, made) = call(
+        &s,
+        Method::POST,
+        "/api/v1/work/machines",
+        Some(&boss),
+        Some(
+            json!({"id": "placer", "name": "placer", "plugin": "pnp", "settings": {"sim_rate": 0}}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let id = register(&s, &boss, "head", &start_head(head.clone()).await, "placer").await;
+    let person = studio(&s, &boss).await;
+    unlock(&s, &person).await;
+    let meanwhile = async {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        // the mark a start of a job takes on its machine
+        s.state.node_updates.starting("placer").is_err()
+    };
+    let ((status, v), held) = tokio::join!(post(&s, &person, &id, "selftest", None), meanwhile);
+    assert_eq!(status, 200, "{v}");
+    assert!(held, "a job could start with the valves opening");
+    // and the machine is free again when the check has ended
+    assert!(s.state.node_updates.starting("placer").is_ok());
 }

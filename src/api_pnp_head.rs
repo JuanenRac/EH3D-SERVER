@@ -25,6 +25,7 @@ use serde_json::{json, Value};
 
 use crate::api::{ApiError, ApiJson, ApiResult, Authed, Shared};
 use crate::auth::{Identity, Role};
+use crate::node_update::Updating;
 use crate::pnp_head;
 use crate::pnp_nodes::{self, NodeError, NodeRecord};
 
@@ -125,6 +126,26 @@ async fn may_switch_on(
         ));
     }
     Ok(node)
+}
+
+/// Takes the machine of the node while something is being switched on: no job starts on it until the order ends. The job is looked at again with the machine taken,
+/// because the node was asked its status in between.
+fn reserve<'a>(s: &'a Shared, node: &NodeRecord) -> Result<Option<Updating<'a>>, ApiError> {
+    if node.machine.is_empty() {
+        return Ok(None);
+    }
+    let busy = || {
+        ApiError::new(
+            StatusCode::CONFLICT,
+            "pnp_node_busy",
+            "the machine of this node is in use: nothing else is switched on",
+        )
+    };
+    let held = s.node_updates.hold(&node.machine).map_err(|_| busy())?;
+    if crate::stop_all::active_job(s, &node.machine).is_some() {
+        return Err(busy());
+    }
+    Ok(Some(held))
 }
 
 /// What an order of switching off asks for: any valid login or token, and a head node that is switched on.
@@ -247,6 +268,11 @@ async fn actuator(
         } else {
             may_switch_on(&s, &who, &token, &id).await?
         };
+        let _held = if b.percent == 0 {
+            None
+        } else {
+            reserve(&s, &node)?
+        };
         let path = format!("/api/actuator?id={}&percent={}", b.actuator, b.percent);
         let v = ask(&node, "POST", &path, wait_of(&s)).await?;
         pnp_head::parse_actuator(&v["actuator"]).ok_or_else(bad_answer)
@@ -299,6 +325,11 @@ async fn dispenser(
             may_switch_off(&s, &id)?
         } else {
             may_switch_on(&s, &who, &token, &id).await?
+        };
+        let _held = if matches!(b.action, Dispense::Stop) {
+            None
+        } else {
+            reserve(&s, &node)?
         };
         let v = ask(
             &node,
@@ -400,6 +431,7 @@ async fn selftest(
 ) -> ApiResult {
     let order = async {
         let node = may_switch_on(&s, &who, &token, &id).await?;
+        let _held = reserve(&s, &node)?;
         let v = ask(&node, "POST", "/api/selftest", pnp_head::SELFTEST_WAIT)
             .await
             // a check that could not be run leaves no earlier one standing
