@@ -71,6 +71,7 @@ All notable changes to this project are documented here.
 - The documentation of the CNC and the 3D printer says that their emergency stop is open to any valid login, as it is.
 - A job that cannot be stored is not left in the queue nor in the memory of its machine.
 - Calibrating the camera of a head uses the scale the last check was made with, not the one saved now.
+- A file removed while the nightly backup is made no longer makes the whole copy fail, and the copy reaches the disk before it takes its name.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 
