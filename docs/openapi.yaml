@@ -5560,7 +5560,7 @@ paths:
       tags:
         - pnp
       summary: Confirm the parked nozzles of a head node
-      description: "Needed after every start of a head with motors (`status.parked` is false). For a person, never a token of a program or a phone, with the password typed again from every application, with no job on the machine of the node. It does not depend on `pnp_head_outputs_enabled`. The node refuses it after a physical stop (`pnp_node_refused`, `safe_state`). Simulator only. Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
+      description: "Needed after every start of a head with motors (`status.parked` is false). For a person, a phone included, never a token of a program, with the password typed again from every application, with no job on the machine of the node. It does not depend on `pnp_head_outputs_enabled`. The node refuses it after a physical stop (`pnp_node_refused`, `safe_state`). Simulator only. Role operator or higher. Scope `jobs:start` if the token is limited by scopes."
       x-role: operator
       x-scope: "jobs:start"
       x-error-codes:
