@@ -1110,6 +1110,7 @@ class UploadedRelease(unittest.TestCase):
         self.refused(self.install("kernel"), "say which components")
 
 
+@unittest.skipUnless(os.open in os.supports_dir_fd, "needs a system that opens a file inside an open folder (Linux)")
 class UploadedApp(unittest.TestCase):
     """The Android app uploaded from Studio: checked like any uploaded release (the signature is never left out) and left in the folder the server offers it from."""
 

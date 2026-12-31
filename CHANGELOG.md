@@ -79,6 +79,7 @@ All notable changes to this project are documented here.
 - The spoken status of a printer in Portuguese uses the word of Portugal for the print head.
 - The warning of a drill file without a unit says, in the eight languages, that the chosen format was used, instead of always naming mils.
 - The documentation of the head outputs says that a phone needs a recent unlock, not the password on every order.
+- The tests of the update helper that need Linux are skipped on Windows instead of failing.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 
