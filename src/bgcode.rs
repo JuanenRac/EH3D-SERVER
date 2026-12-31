@@ -402,6 +402,10 @@ pub fn read(bytes: &[u8], limits: &Limits) -> Result<Bgcode, BgError> {
         }
         at = end;
     }
+    // a file cut right before its first G-code block reads well block by block: there is no program in it
+    if file.gcode.is_empty() {
+        return bad("the file has no G-code: it is not complete");
+    }
     Ok(file)
 }
 
@@ -955,6 +959,21 @@ mod tests {
         let empty = write(&Bgcode::default(), &o).unwrap();
         assert_eq!(empty.len(), 10);
         assert_eq!(read(&empty, &Limits::default()).unwrap().gcode, "");
+    }
+
+    #[test]
+    fn a_file_with_no_g_code_is_not_read_as_a_program() {
+        let bytes = write(&sample(), &WriteOptions::default()).unwrap();
+        assert!(read(&bytes, &Limits::default()).is_ok());
+        let none = Bgcode {
+            gcode: String::new(),
+            ..sample()
+        };
+        let bytes = write(&none, &WriteOptions::default()).unwrap();
+        assert!(read(&bytes, &Limits::default())
+            .unwrap_err()
+            .detail
+            .contains("no G-code"));
     }
 
     #[test]
