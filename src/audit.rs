@@ -11,7 +11,7 @@
 //!
 //! The files are set aside at a size (`log_max_kb`): the full one becomes `<name>.1` and a new one starts, so they never grow without bound on the SD card of the CM5.
 
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -56,9 +56,18 @@ impl LogFile {
         }
         if let Ok(mut file) = std::fs::OpenOptions::new()
             .create(true)
+            .read(true)
             .append(true)
             .open(&self.path)
         {
+            // a line cut short by a loss of power is closed first, so that the new one is not lost with it
+            let mut last = [b'\n'];
+            if file.seek(SeekFrom::End(-1)).is_ok() {
+                let _ = file.read_exact(&mut last);
+            }
+            if last[0] != b'\n' {
+                let _ = writeln!(file);
+            }
             let _ = writeln!(file, "{line}");
         }
     }
@@ -330,5 +339,17 @@ mod tests {
         let now = std::fs::metadata(d.join("x.log")).unwrap().len();
         assert!(now <= 16 * 1024, "the file stays under its limit: {now}");
         assert!(d.join("x.log.1").exists());
+    }
+
+    #[test]
+    fn a_line_after_a_cut_one_is_written_on_its_own() {
+        let d = dir("cut");
+        std::fs::create_dir_all(&d).unwrap();
+        let path = d.join("log");
+        std::fs::write(&path, "one\ntwo cut sho").unwrap();
+        LogFile::new(path.clone(), true, 100).append("three");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text, "one\ntwo cut sho\nthree\n");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

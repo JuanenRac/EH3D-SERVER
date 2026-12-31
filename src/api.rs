@@ -3070,7 +3070,11 @@ async fn events(
     ws: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
     let (who, token) = identify_open(&s, &parts, &q)?;
-    Ok(ws.on_upgrade(move |socket| relay(socket, s, token, who)))
+    // the channel only tells: what a client sends is thrown away, so it is not let to be big
+    Ok(ws
+        .max_message_size(1024)
+        .max_frame_size(1024)
+        .on_upgrade(move |socket| relay(socket, s, token, who)))
 }
 
 /// How often the websocket asks again whether its session is still good.

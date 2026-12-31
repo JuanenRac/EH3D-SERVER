@@ -45,6 +45,12 @@ All notable changes to this project are documented here.
 - MQTT publishes the machines of the plugins (laser, CNC, 3D printers, pick and place) and counts their jobs.
 - A 3MF model in inches, centimetres or another unit is sliced at its size, and one that scales an object with a transform is refused.
 - A drilling or routing request with a displacement, a scale, a mirror, a turn or another origin is refused; it was accepted and not applied.
+- The phones are told of the jobs of the laser, the CNC, the 3D printers, the pick and place and the other plugins, not only of the Bungard machines.
+- After a loss of power the next line of the audit and of the job log is not glued to the cut one.
+- The live channel takes messages of at most 1 KB from a client.
+- A machine that cannot be saved to disk is not changed in memory either.
+- A restored backup also replaces the scheduled jobs.
+- Looking for updates with no network ends as an error and keeps the last list, instead of saying there is nothing new.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 

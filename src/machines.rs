@@ -373,8 +373,19 @@ impl Machines {
         if self.get(&record.id).is_some() {
             return Err(MachineError::Exists);
         }
-        self.list.push(record);
-        self.save()
+        let mut list = self.list.clone();
+        list.push(record);
+        self.keep(list)
+    }
+
+    /// Takes `list` as the machines only if the disk takes it.
+    fn keep(&mut self, list: Vec<MachineRecord>) -> Result<(), MachineError> {
+        let before = std::mem::replace(&mut self.list, list);
+        let saved = self.save();
+        if saved.is_err() {
+            self.list = before;
+        }
+        saved
     }
 
     /// Replaces a machine. A node's token that is left empty in `record` stays as it was, so the panel never has to know it.
@@ -396,8 +407,9 @@ impl Machines {
         }
         record.cfg = restore_secrets(&record.cfg, &self.list[index].cfg);
         record.validate()?;
-        self.list[index] = record;
-        self.save()
+        let mut list = self.list.clone();
+        list[index] = record;
+        self.keep(list)
     }
 
     /// Changes a machine in place with `change` and keeps the result only if it is valid.
@@ -414,8 +426,9 @@ impl Machines {
         let mut record = self.list[index].clone();
         change(&mut record);
         record.validate()?;
-        self.list[index] = record.clone();
-        self.save()?;
+        let mut list = self.list.clone();
+        list[index] = record.clone();
+        self.keep(list)?;
         Ok(record)
     }
 
@@ -425,8 +438,9 @@ impl Machines {
             .iter()
             .position(|m| m.id == id)
             .ok_or(MachineError::Unknown)?;
-        self.list.remove(index);
-        self.save()
+        let mut list = self.list.clone();
+        list.remove(index);
+        self.keep(list)
     }
 }
 

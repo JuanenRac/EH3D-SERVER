@@ -332,21 +332,60 @@ pub fn deliver(state: &Shared, sender: &mut Sender, event: &str, least: Role, no
 }
 
 /// Follows the events of the jobs and of the certificates of the nodes, and sends the notices. The switch is read for each one, so turning it off stops them at once.
+/// What an event of the queue of the plugins (laser, CNC, 3D printers, pick and place...) says in the shape of a `job` event, for the same notices. The jobs of
+/// the Bungard machines are told by their own events.
+pub fn work_job_event(kind: &str, data: &Value) -> Option<Value> {
+    if !matches!(kind, "job.created" | "job.state") || data["plugin"] == "bungard" {
+        return None;
+    }
+    let state = match data["state"].as_str()? {
+        "queued" => "ready",
+        "paused" => "waiting_operator",
+        "stopping" => "running",
+        other => other,
+    };
+    let id = format!("work:{}", data["id"].as_str()?);
+    Some(json!({"type": "job", "job": {"id": id, "state": state}}))
+}
+
 pub fn spawn(state: Shared) -> std::thread::JoinHandle<()> {
+    let mut feed = state.feed.subscribe();
+    let plugins = state.clone();
+    notify(plugins, move || loop {
+        match feed.blocking_recv() {
+            Ok(event) => {
+                if let Some(value) = work_job_event(&event.kind, &event.data) {
+                    return Some(value);
+                }
+            }
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
+        }
+    });
     let mut events = state.events.subscribe();
+    notify(state, move || loop {
+        match events.blocking_recv() {
+            Ok(text) => {
+                if let Ok(value) = serde_json::from_str::<Value>(&text) {
+                    return Some(value);
+                }
+            }
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
+        }
+    })
+}
+
+/// A thread that sends the notices the events of one source ask for.
+fn notify(
+    state: Shared,
+    mut next: impl FnMut() -> Option<Value> + Send + 'static,
+) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let mut seen: HashMap<String, String> = HashMap::new();
         let mut sender: Option<Sender> = None;
         let mut complained = false;
-        loop {
-            let text = match events.blocking_recv() {
-                Ok(text) => text,
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-            };
-            let Ok(value) = serde_json::from_str::<Value>(&text) else {
-                continue;
-            };
+        while let Some(value) = next() {
             let Some((event, least)) = event_notice(&mut seen, &value) else {
                 continue;
             };
@@ -376,6 +415,26 @@ mod tests {
     use super::*;
 
     const ACCOUNT: &str = r#"{"project_id":"my-project","client_email":"a@b.example","private_key":"x","token_uri":"https://oauth2.example/token"}"#;
+
+    #[test]
+    fn a_job_of_a_plugin_that_fails_is_told_like_any_other() {
+        let mut seen = HashMap::new();
+        let mut told = |kind: &str, state: &str, plugin: &str| {
+            let data = json!({"id": "j1", "state": state, "plugin": plugin});
+            work_job_event(kind, &data).and_then(|v| event_notice(&mut seen, &v))
+        };
+        assert_eq!(told("job.created", "queued", "printer3d"), None);
+        assert_eq!(told("job.state", "running", "printer3d"), None);
+        assert_eq!(
+            told("job.state", "paused", "printer3d"),
+            Some(("waiting", Role::Operator))
+        );
+        assert_eq!(
+            told("job.state", "failed", "printer3d"),
+            Some(("failed", Role::Operator))
+        );
+        assert_eq!(told("job.state", "failed", "bungard"), None);
+    }
 
     #[test]
     fn a_change_of_state_asks_for_one_of_three_notices() {

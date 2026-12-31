@@ -129,6 +129,18 @@ class UpdateHelper(unittest.TestCase):
         self.assertEqual([item["kind"] for item in history], ["unknown"])
         self.assertEqual(self.folder.read("status.json")["state"], "error")
 
+    def test_a_check_without_network_fails_and_keeps_the_last_list(self):
+        self.ask({"action": "check"})
+        before = self.folder.read("components.json")
+
+        def no_network(url, timeout=30):
+            raise OSError("no route to the host")
+
+        self.gh.get = no_network
+        self.ask({"action": "check"})
+        self.assertEqual(self.folder.read("status.json")["state"], "error")
+        self.assertEqual(self.folder.read("components.json"), before)
+
     def test_a_check_writes_what_the_latest_releases_are(self):
         self.assertTrue(self.ask({"action": "check"}))
         found = {c["id"]: c for c in self.folder.read("components.json")}

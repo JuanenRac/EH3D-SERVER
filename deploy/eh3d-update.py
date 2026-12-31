@@ -851,7 +851,7 @@ def undo(folder: Folder, config: dict, ids: list, run=subprocess.run) -> None:
 
 
 def check(folder: Folder, config: dict, get=http_get) -> list:
-    found = []
+    found, failed = [], []
     for comp_id, comp in config.items():
         folder.say("checking", f"{comp_id}: asking GitHub for the latest release of {comp['repo']}")
         try:
@@ -859,6 +859,11 @@ def check(folder: Folder, config: dict, get=http_get) -> list:
             found.append({"id": comp_id, "repo": comp["repo"], "latest": r["latest"], "url": r["url"], "published": r["published"], "notes": r["notes"]})
         except Exception as e:  # a repository without a release, or no network: said, and the rest goes on
             folder.say("checking", f"{comp_id}: {e}")
+            if "404" not in str(e):
+                failed.append(f"{comp_id}: {e}")
+    # nothing could be asked: that is not "no news", and the list of the last check stays
+    if failed and not found:
+        raise RuntimeError("the releases could not be asked: " + failed[0])
     folder.write("components.json", found)
     return found
 
