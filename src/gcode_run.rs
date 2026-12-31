@@ -1131,8 +1131,14 @@ mod tests {
     #[test]
     fn the_modes_a_program_is_planned_for_are_set_on_a_grbl_controller() {
         let told = Arc::new(Mutex::new(Vec::new()));
+        // the simulated GRBL and not the basic simulator, which knows nothing of the plane or the feed mode
+        let cable = Cabled {
+            machine: Arc::new(Mutex::new(GrblDevice::new(Flavor::Grbl))),
+            work_report: false,
+            per_line: Duration::ZERO,
+        };
         let mut c = Deaf {
-            inner: SimController::new(),
+            inner: GrblController::new(WireLink::new(cable, Impair::clean())),
             lines: 0,
             told: told.clone(),
         };
@@ -1141,13 +1147,13 @@ mod tests {
     }
 
     /// A controller whose state cannot be read once the lines are in, and which remembers what it was told.
-    struct Deaf {
-        inner: SimController,
+    struct Deaf<C = SimController> {
+        inner: C,
         lines: usize,
         told: Arc<Mutex<Vec<String>>>,
     }
 
-    impl Controller for Deaf {
+    impl<C: Controller> Controller for Deaf<C> {
         fn family(&self) -> eh3d_controller::Family {
             self.inner.family()
         }
