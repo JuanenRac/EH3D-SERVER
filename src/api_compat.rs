@@ -233,15 +233,21 @@ async fn blocking<T: Send + 'static>(
         .map_err(ApiError::from)
 }
 
-/// The job that waits in the queue of the machine under the name of a file the program uploaded.
+/// The job that waits in the queue of the machine under the name of a file the program uploaded. Only its own: what a person queued under the same name is not its.
 fn waiting_job(s: &Shared, machine: &str, filename: &str) -> Result<String, ApiError> {
     let name = base_name(filename);
+    let owner = compat_identity(machine).owner();
     s.work
         .jobs
         .locked()
         .list()
         .iter()
-        .find(|j| j.machine == machine && j.state == WorkState::Queued && j.name == name)
+        .find(|j| {
+            j.machine == machine
+                && j.owner == owner
+                && j.state == WorkState::Queued
+                && j.name == name
+        })
         .map(|j| j.id.clone())
         .ok_or_else(|| {
             ApiError::new(
@@ -353,11 +359,7 @@ async fn queue_upload(
             "the file is not text",
         )
     })?;
-    // a file with the name of one that waits replaces it: the old one is let go
-    if let Ok(old) = waiting_job(s, machine, &name) {
-        let (shared, by) = (s.clone(), compat_identity(machine));
-        blocking(move || shared.work_cancel(&old, &by)).await?;
-    }
+    let replaced = waiting_job(s, machine, &name).ok();
     let request = json!({"kind": "print", "text": text, "name": name});
     let (shared, by, m, n) = (
         s.clone(),
@@ -369,6 +371,11 @@ async fn queue_upload(
     let job =
         blocking(move || shared.work_create_with(&by, &m, Some(&n), "compat", &request, true))
             .await?;
+    // a file with the name of one that waits replaces it: the old one is let go only once the new one was taken
+    if let Some(old) = replaced {
+        let (shared, by) = (s.clone(), compat_identity(machine));
+        blocking(move || shared.work_cancel(&old, &by)).await?;
+    }
     audit_write(s, machine, "upload", &name);
     Ok((job.id, name))
 }
@@ -501,7 +508,7 @@ fn last_waiting(s: &Shared, machine: &str) -> Result<String, ApiError> {
         .locked()
         .list()
         .iter()
-        .filter(|j| j.machine == machine && j.state == WorkState::Queued)
+        .filter(|j| j.machine == machine && j.owner == owner && j.state == WorkState::Queued)
         .max_by_key(|j| j.created)
         .map(|j| j.name.clone())
         .ok_or_else(|| {
