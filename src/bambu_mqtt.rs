@@ -28,6 +28,8 @@ use crate::tls_pin::{self, Bounded, PinError, PinnedStream};
 const MAX_PACKET: usize = 4 * 1024 * 1024;
 /// How often the whole state is asked for again, in seconds.
 const REFRESH_S: u64 = 10;
+/// How long a printer may send no report before the last one is no longer taken as how it is now.
+const SILENT_AFTER: Duration = Duration::from_secs(3 * REFRESH_S);
 
 /// Why the conversation with the broker went wrong.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -332,6 +334,8 @@ struct Session {
     report: BambuReport,
     have_report: bool,
     asked: Instant,
+    /// When the last report came.
+    heard: Instant,
 }
 
 impl Session {
@@ -354,6 +358,7 @@ pub struct BambuTlsLink {
     timeout: Duration,
     session: Mutex<Option<Session>>,
     sequence: AtomicU32,
+    silent_after: Duration,
 }
 
 impl BambuTlsLink {
@@ -374,7 +379,14 @@ impl BambuTlsLink {
             timeout,
             session: Mutex::new(None),
             sequence: AtomicU32::new(1),
+            silent_after: SILENT_AFTER,
         }
+    }
+
+    /// The same link with another time of silence after which the printer counts as not answering.
+    pub fn silent_after(mut self, limit: Duration) -> BambuTlsLink {
+        self.silent_after = limit;
+        self
     }
 
     fn next_sequence(&self) -> u32 {
@@ -401,6 +413,7 @@ impl BambuTlsLink {
             report: empty_report(),
             have_report: false,
             asked: Instant::now(),
+            heard: Instant::now(),
         };
         let down = |e: MqttError| LinkError::Down(format!("the printer: {e:?}"));
         let client = format!("eh3d-server-{:08x}", std::process::id());
@@ -480,6 +493,7 @@ impl BambuTlsLink {
                             if merge_report(&mut session.report, &document) {
                                 got = true;
                                 session.have_report = true;
+                                session.heard = Instant::now();
                             }
                         }
                     }
@@ -530,6 +544,13 @@ impl BambuLink for BambuTlsLink {
                 wait
             };
             self.take_in(session, limit)?;
+            // nothing for a long while: one more wait for an answer, and without it the last report is not how the printer is now
+            if session.have_report && session.heard.elapsed() >= self.silent_after {
+                self.take_in(session, wait)?;
+                if session.heard.elapsed() >= self.silent_after {
+                    return Err(MqttError::Timeout);
+                }
+            }
             if session.have_report {
                 Ok(session.report.clone())
             } else {
@@ -881,5 +902,36 @@ mod tests {
         );
         assert!(matches!(link.report(), Err(LinkError::Down(_))));
         assert!(matches!(link.fingerprint(), Err(LinkError::Down(_))));
+    }
+
+    #[test]
+    fn a_printer_that_went_silent_is_not_told_with_its_last_report() {
+        let server = TestServer::start_with(1, |tls| {
+            let _ = read_packet(tls);
+            let _ = tls.write_all(&[0x20, 0x02, 0x00, 0x00]);
+            let _ = tls.flush();
+            let Ok(sub) = read_packet(tls) else { return };
+            let _ = tls.write_all(&[0x90, 0x03, sub.body[0], sub.body[1], 0x00]);
+            let _ = tls.flush();
+            let said = publish_packet(
+                "device/01P00A111111111/report",
+                br#"{"print":{"mc_percent":1}}"#,
+            );
+            let _ = tls.write_all(&said).and_then(|()| tls.flush());
+            // it listens and says nothing more
+            while read_packet(tls).is_ok() {}
+        });
+        let link = BambuTlsLink::new(
+            "127.0.0.1",
+            server.port,
+            "01P00A111111111",
+            Some("12345678"),
+            Some(&server.fingerprint),
+            Duration::from_millis(800),
+        )
+        .silent_after(Duration::from_millis(300));
+        assert_eq!(link.report().unwrap().percent, 1);
+        std::thread::sleep(Duration::from_millis(600));
+        assert!(matches!(link.report(), Err(LinkError::Down(_))));
     }
 }

@@ -23,6 +23,7 @@ use crate::bambu_mqtt::{
 use crate::config::ServerConfig;
 use crate::jobs::JobState;
 use crate::machines::Connection;
+use crate::plugins::WorkState;
 use crate::state::AppState;
 use crate::sync::Locked;
 use crate::tls_pin::{self, Bounded, PinnedStream};
@@ -150,18 +151,42 @@ pub fn snapshot(state: &AppState) -> BTreeMap<String, String> {
         .filter(|j| !j.state.finished())
         .map(|j| (j.machine.clone(), j.state, j.items_done, j.items_total))
         .collect();
+    // the machines of the plugins (laser, CNC, 3D printers, pick and place...) and their jobs are kept apart from the ones above
+    let others: Vec<(String, String)> = state
+        .work
+        .machines
+        .locked()
+        .list()
+        .iter()
+        .filter(|m| machines.iter().all(|x| x.0 != m.id))
+        .map(|m| (m.id.clone(), m.plugin.clone()))
+        .collect();
+    let other_jobs: Vec<(String, WorkState, u64)> = state
+        .work
+        .jobs
+        .locked()
+        .list()
+        .iter()
+        .filter(|j| !j.state.finished() && others.iter().any(|m| m.0 == j.machine))
+        .map(|j| (j.machine.clone(), j.state, j.percent()))
+        .collect();
     let count = |wanted: fn(JobState) -> bool| jobs.iter().filter(|j| wanted(j.1)).count();
+    let count_others =
+        |wanted: fn(WorkState) -> bool| other_jobs.iter().filter(|j| wanted(j.1)).count();
     let mut out = BTreeMap::new();
     out.insert(
         "server".to_string(),
         json!({
             "schema": 1,
             "version": env!("CARGO_PKG_VERSION"),
-            "machines": machines.len(),
+            "machines": machines.len() + others.len(),
             "jobs": {
-                "ready": count(|s| s == JobState::Ready),
-                "running": count(|s| matches!(s, JobState::Connecting | JobState::Running)),
-                "waiting_operator": count(|s| s == JobState::WaitingOperator),
+                "ready": count(|s| s == JobState::Ready)
+                    + count_others(|s| s == WorkState::Queued),
+                "running": count(|s| matches!(s, JobState::Connecting | JobState::Running))
+                    + count_others(|s| matches!(s, WorkState::Running | WorkState::Stopping)),
+                "waiting_operator": count(|s| s == JobState::WaitingOperator)
+                    + count_others(|s| s == WorkState::Paused),
             },
         })
         .to_string(),
@@ -178,6 +203,21 @@ pub fn snapshot(state: &AppState) -> BTreeMap<String, String> {
                 },
                 (done.saturating_mul(100) / (*total).max(1)).min(100),
             ),
+            None => ("idle", 0),
+        };
+        out.insert(
+            format!("machines/{id}"),
+            json!({"schema": 1, "kind": kind, "state": state_name, "progress_pct": progress})
+                .to_string(),
+        );
+    }
+    for (id, kind) in others {
+        let active = other_jobs
+            .iter()
+            .find(|j| j.0 == id && j.1 != WorkState::Queued);
+        let (state_name, progress) = match active {
+            Some((_, WorkState::Paused, percent)) => ("waiting_operator", *percent),
+            Some((_, _, percent)) => ("running", *percent),
             None => ("idle", 0),
         };
         out.insert(

@@ -41,6 +41,10 @@ All notable changes to this project are documented here.
 - An update can be asked again when the helper died half way and left its state as working.
 - A routing job whose way with all its passes is over 500 m is refused (`too_big`) before it is planned and can no longer take all the memory of the server.
 - `build.bat` and `run.bat` end with an error code when there is no program.
+- A Bambu Lab printer on the LAN that stops sending reports counts as not answering after 30 seconds, instead of being told with its last state.
+- MQTT publishes the machines of the plugins (laser, CNC, 3D printers, pick and place) and counts their jobs.
+- A 3MF model in inches, centimetres or another unit is sliced at its size, and one that scales an object with a transform is refused.
+- A drilling or routing request with a displacement, a scale, a mirror, a turn or another origin is refused; it was accepted and not applied.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 

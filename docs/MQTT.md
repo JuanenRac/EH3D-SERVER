@@ -42,7 +42,7 @@ is sent. `<prefix>` is `mqtt_topic_prefix`, or `eh3d`.
 {"jobs":{"ready":0,"running":1,"waiting_operator":0},"machines":2,"schema":1,"version":"0.4.5"}
 ```
 
-`running` counts the jobs that are connecting or running.
+`running` counts the jobs that are connecting or running. The machines of the plugins and their jobs are counted too: a queued job counts as `ready`, a paused one as `waiting_operator`.
 
 ### `<prefix>/machines/<id>`
 
@@ -54,7 +54,7 @@ is sent. `<prefix>` is `mqtt_topic_prefix`, or `eh3d`.
 
 | Field | Values |
 |---|---|
-| `kind` | `demo`, `node`, `grbl` |
+| `kind` | `demo`, `node`, `grbl`, or the plugin of the machine (`laser`, `printer3d`, `pnp` and the rest) |
 | `state` | `idle`, `connecting`, `running`, `waiting_operator` |
 | `progress_pct` | 0 to 100 of the job the machine is on; 0 when idle |
 

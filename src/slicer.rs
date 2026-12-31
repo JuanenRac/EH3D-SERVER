@@ -246,10 +246,56 @@ fn attribute(tag: &str, name: &str) -> Option<f64> {
     None
 }
 
+/// The millimetres of one unit of the model (the `unit` of `<model>`; millimetres when it is not said).
+fn model_unit_mm(xml: &str) -> Result<f64, SliceError> {
+    let head = xml
+        .split_once("<model")
+        .and_then(|(_, rest)| rest.split('>').next())
+        .unwrap_or("");
+    let Some(unit) = head
+        .split_once(" unit=\"")
+        .and_then(|(_, rest)| rest.split('"').next())
+    else {
+        return Ok(1.0);
+    };
+    Ok(match unit {
+        "micron" => 0.001,
+        "millimeter" => 1.0,
+        "centimeter" => 10.0,
+        "inch" => 25.4,
+        "foot" => 304.8,
+        "meter" => 1000.0,
+        _ => return bad_mesh("the unit of the 3MF model is not one of the format"),
+    })
+}
+
+/// Whether a `transform` of the model changes the size of what it places: a row of its turn is not of length 1.
+fn scales_an_object(xml: &str) -> bool {
+    xml.split(" transform=\"").skip(1).any(|rest| {
+        let values: Vec<f64> = rest
+            .split('"')
+            .next()
+            .unwrap_or("")
+            .split_whitespace()
+            .filter_map(|v| v.parse().ok())
+            .collect();
+        values.len() != 12
+            || values[..9]
+                .chunks(3)
+                .any(|row| (row.iter().map(|v| v * v).sum::<f64>().sqrt() - 1.0).abs() > 1e-3)
+    })
+}
+
 /// Reads a 3MF file whose model is stored or deflated (the objects with a mesh; the transforms of the build are not applied).
 pub fn parse_3mf(bytes: &[u8], max_triangles: usize) -> Result<Mesh, SliceError> {
     let model = zip_entry(bytes, "3D/3dmodel.model")?;
     let xml = String::from_utf8_lossy(&model);
+    let unit = model_unit_mm(&xml)?;
+    if scales_an_object(&xml) {
+        return bad_mesh(
+            "the 3MF scales an object with a transform, which is not applied here: export the model at its real size",
+        );
+    }
     let mut triangles = Vec::new();
     for object in xml.split("<object").skip(1) {
         let object = object.split("</object>").next().unwrap_or("");
@@ -262,7 +308,9 @@ pub fn parse_3mf(bytes: &[u8], max_triangles: usize) -> Result<Mesh, SliceError>
                 attribute(tag, "z"),
             ];
             match v {
-                [Some(x), Some(y), Some(z)] if finite([x, y, z]) => vertices.push([x, y, z]),
+                [Some(x), Some(y), Some(z)] if finite([x, y, z]) => {
+                    vertices.push([x * unit, y * unit, z * unit])
+                }
                 _ => return bad_mesh("a vertex of the 3MF model has not three numbers"),
             }
         }
@@ -1075,5 +1123,19 @@ mod tests {
         let e = slice(&tri, &profile(), &LIMITS).unwrap_err();
         assert_eq!(e.code, "bad_mesh");
         assert!(e.detail.contains("not closed"));
+    }
+
+    #[test]
+    fn a_3mf_in_another_unit_is_read_at_its_size_and_a_scaled_one_is_refused() {
+        let inches = PACKED_MODEL_XML.replace("<model>", r#"<model unit="inch">"#);
+        let zip = zip_of("3D/3dmodel.model", inches.as_bytes());
+        let mesh = parse_3mf(&zip, 10).unwrap();
+        assert!((mesh.triangles[1][2][2] - 254.0).abs() < 1e-9);
+        let scaled = PACKED_MODEL_XML.replace(
+            "</resources></model>",
+            r#"</resources><build><item objectid="1" transform="2 0 0 0 2 0 0 0 2 0 0 0"/></build></model>"#,
+        );
+        let zip = zip_of("3D/3dmodel.model", scaled.as_bytes());
+        assert_eq!(parse_3mf(&zip, 10).unwrap_err().code, "bad_mesh");
     }
 }

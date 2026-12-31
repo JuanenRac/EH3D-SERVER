@@ -120,6 +120,9 @@ pub struct GcodeRequest {
 
 #[derive(Deserialize, Debug, Default)]
 pub struct DrillRequest {
+    /// The fields the request has besides these: one that would move the work is refused, not ignored.
+    #[serde(flatten)]
+    pub other: BTreeMap<String, serde_json::Value>,
     pub name: Option<String>,
     /// Thickness of the board in mm; the machine's configuration file says when it is left out.
     pub board_mm: Option<f64>,
@@ -168,6 +171,9 @@ pub struct DrillFiles {
 
 #[derive(Deserialize, Debug, Default)]
 pub struct RouteRequest {
+    /// As in [`DrillRequest`].
+    #[serde(flatten)]
+    pub other: BTreeMap<String, serde_json::Value>,
     pub name: Option<String>,
     pub tools: Option<Vec<RouteToolIn>>,
     pub paths: Option<Vec<PathIn>>,
@@ -794,7 +800,31 @@ fn plan_gcode(machine: &MachineRecord, req: &GcodeRequest) -> Result<Planned, Pl
     })
 }
 
+/// A displacement, a scale, a mirror, a turn or another origin asked for in a request is not applied by the server: the work would be done somewhere else, so
+/// the request is refused. A value that changes nothing (zero, a scale of 1, false, null) is taken.
+fn refuse_moves(other: &BTreeMap<String, serde_json::Value>) -> Result<(), PlanError> {
+    let moves = other.iter().find(|(key, value)| {
+        let key = key.to_ascii_lowercase();
+        let named = ["offset", "scale", "mirror", "origin", "rotat"]
+            .iter()
+            .any(|w| key.contains(w));
+        let neutral = if key.contains("scale") { 1.0 } else { 0.0 };
+        named
+            && !(value.is_null()
+                || value.as_bool() == Some(false)
+                || value.as_f64() == Some(neutral))
+    });
+    match moves {
+        None => Ok(()),
+        Some((key, _)) => fail(
+            "bad_request",
+            format!("{key} is not applied by the server: send the holes or paths already moved"),
+        ),
+    }
+}
+
 fn plan_drill(machine: &MachineRecord, req: &DrillRequest) -> Result<Planned, PlanError> {
+    refuse_moves(&req.other)?;
     let settings = settings_of(&machine.dcf);
     let connection = machine.connection_config().map_err(|e| PlanError {
         code: e.code(),
@@ -1155,6 +1185,7 @@ fn bounds_of(points: impl Iterator<Item = (f64, f64)>) -> Option<[f64; 4]> {
 }
 
 fn plan_route(machine: &MachineRecord, req: &RouteRequest) -> Result<Planned, PlanError> {
+    refuse_moves(&req.other)?;
     // a machine keeps its routing constants in ROUTEPRO.RCF; without one the drilling file's are used
     let settings = settings_of(&machine.rcf).or_else(|| settings_of(&machine.dcf));
     let connection = machine.connection_config().map_err(|e| PlanError {
@@ -1668,6 +1699,22 @@ X2000Y1000
             "paths":[{"pen":1,"points_mm":[[0,0],[6000,0]]}]}"#;
         let refused = plan(&machine(), &serde_json::from_str(json).unwrap());
         assert_eq!(refused.err().map(|e| e.code), Some("too_big"));
+    }
+
+    #[test]
+    fn a_displacement_or_a_scale_the_server_does_not_apply_is_refused() {
+        let with = |extra: &str| {
+            let json = format!(
+                r#"{{"kind":"route",{extra}"tools":[{{"number":1,"depth_mm":1.7,"iterations":1,"feed_xy_mm_min":800,"feed_z_mm_min":300,"spindle_rpm":24000}}],
+                "paths":[{{"pen":1,"points_mm":[[10,10],[40,10]]}}]}}"#
+            );
+            plan(&machine(), &serde_json::from_str(&json).unwrap())
+                .err()
+                .map(|e| e.code)
+        };
+        assert_eq!(with(r#""offset_x_mm":10,"#), Some("bad_request"));
+        assert_eq!(with(r#""scale_y":2,"#), Some("bad_request"));
+        assert_eq!(with(r#""offset_x_mm":0,"scale_y":1,"#), None);
     }
 
     #[test]
