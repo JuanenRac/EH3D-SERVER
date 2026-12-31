@@ -218,11 +218,15 @@ impl MachinePlugin for CncPlugin {
         body: &Value,
         _by: &str,
     ) -> PluginResult<Value> {
+        if route == "emergency-stop" {
+            // as in `halt`: settings that cannot be read never keep the machine from being stopped and latched
+            let cfg = Self::config(st, machine).unwrap_or_default();
+            return Ok(self.stop_now(st, machine, &cfg).answer(json!({})));
+        }
         let cfg = Self::config(st, machine)?;
         match route {
             "position" => Ok(self.engine.position(machine)),
             "jog" => self.engine.jog(machine, &cfg, body),
-            "emergency-stop" => Ok(self.stop_now(st, machine, &cfg).answer(json!({}))),
             "release" => Ok(self.engine.release(machine)),
             _ => Err(PluginError::NotSupported(
                 "the machine has no such operation",
