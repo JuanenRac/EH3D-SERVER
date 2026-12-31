@@ -6,6 +6,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- The retention of an artifact is kept on disk when it is set; it was lost at the next start of the server.
 - A G-code program sent to a GRBL controller by the machine jobs sets millimetres, absolute distances, the XY plane, feed per minute and the first work coordinates before its first line.
 - A stencil is refused when the paste layer has openings drawn as regions or tracks, which were left out of the cut.
 - The design rule check fails a board whose errors are past the limit of findings.
