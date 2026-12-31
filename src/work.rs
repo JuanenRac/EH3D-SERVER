@@ -928,8 +928,16 @@ impl AppState {
         }
         let request = self.work_resolve_artifact(who, request)?;
         let mut prepared = plugin.prepare(self, machine, &request, &who.name)?;
-        self.work_store_output(who, plugin.kind(), &request, &mut prepared.view)?;
-        self.work_store_result(who, plugin.kind(), &request, &mut prepared.view)?;
+        // whatever fails from here on, the plugin lets go of what it kept for a job that is not going to exist
+        let stored = self
+            .work_store_output(who, plugin.kind(), &request, &mut prepared.view)
+            .and_then(|()| {
+                self.work_store_result(who, plugin.kind(), &request, &mut prepared.view)
+            });
+        if let Err(e) = stored {
+            plugin.discard(self, machine, &prepared.native_id, &who.name);
+            return Err(e);
+        }
         let at = now();
         let name = name
             .map(str::to_string)
@@ -978,7 +986,12 @@ impl AppState {
                 plugin.discard(self, machine, &job.native, &who.name);
                 return Err(WError::QueueFull.into());
             }
-            jobs.add(job.clone())?;
+            if let Err(e) = jobs.add(job.clone()) {
+                jobs.remove(&job.id);
+                drop(jobs);
+                plugin.discard(self, machine, &job.native, &who.name);
+                return Err(e.into());
+            }
         }
         self.announce_job("job.created", &job);
         Ok(job)

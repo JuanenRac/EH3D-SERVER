@@ -100,3 +100,25 @@ async fn a_job_the_queue_cannot_start_is_left_held_with_the_reason() {
         "{now}"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_that_cannot_be_saved_is_not_left_in_the_queue() {
+    let s = common::server("job-not-saved");
+    let boss = admin(&s).await;
+    make_machine(&s, &boss, "c1", "cnc").await;
+    // a folder where the temporary file of the job list goes: the list cannot be written
+    std::fs::create_dir_all(s.dir.join("work-jobs.tmp")).unwrap();
+    let (status, body) = call(
+        &s,
+        Method::POST,
+        "/api/v1/work/jobs",
+        Some(&boss),
+        Some(
+            json!({"machine": "c1", "request": {"kind": "gcode", "text": "G21\nG90\nG0 X1 Y1\n"}}),
+        ),
+    )
+    .await;
+    assert!(status.is_server_error(), "{status} {body}");
+    let (_, list) = call(&s, Method::GET, "/api/v1/work/jobs", Some(&boss), None).await;
+    assert_eq!(list["items"], json!([]), "{list}");
+}

@@ -69,6 +69,7 @@ All notable changes to this project are documented here.
 - Hiding a project, registering a phone or changing a printer that cannot be saved is undone in memory and on disk; a project that cannot be removed is not told as removed, and a project folder that cannot be read stops the start instead of showing no projects.
 - The documentation says which clients exist, which packages a release has, what the compatibility routes of a printer take and where the protocol is described.
 - The documentation of the CNC and the 3D printer says that their emergency stop is open to any valid login, as it is.
+- A job that cannot be stored is not left in the queue nor in the memory of its machine.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 
