@@ -449,7 +449,7 @@ op("GET", "/machines/{id}", "machines", "viewer", "Read a machine", scope="machi
    desc="With the tag of this version in the `ETag` header: `PUT /machines/{id}` asks for it in `If-Match`.")
 op("PUT", "/machines/{id}", "machines", "admin", "Change a machine", scope="machines:manage", body="Machine", ok=(200, "Machine", "application/json"),
    errors=MACHINE_ERR + ["bad_station", "bad_address", "token_needed", "bad_dcf", "bad_cfg", "bad_spindle", "bad_keepout", "machine_busy", "precondition_required", "precondition_failed"],
-   desc="Not while a job runs on it. Secrets sent empty keep the stored value. Needs `If-Match` with the `ETag` of `GET /machines/{id}`: `428 precondition_required` without it, `412 precondition_failed` when the machine changed since it was read. The answer carries the new `ETag`.")
+   desc="Not while a job runs on it. Secrets sent empty keep the stored value. Needs `If-Match` with the `ETag` of `GET /machines/{id}` (unless `machine_require_if_match` is off): `428 precondition_required` without it, `412 precondition_failed` when the machine changed since it was read. The answer carries the new `ETag`.")
 op("DELETE", "/machines/{id}", "machines", "admin", "Remove a machine", scope="machines:manage", errors=MACHINE_ERR + ["machine_busy"])
 op("GET", "/machines/{id}/spindle", "machines", "viewer", "Read the spindle and its limits", scope="machines:view", ok=(200, "Spindle", "application/json"), errors=MACHINE_ERR)
 op("PUT", "/machines/{id}/spindle", "machines", "admin", "Set the spindle, its switch and its limits", scope="machines:manage", body="SpindleChange", ok=(200, "Spindle", "application/json"),

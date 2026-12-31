@@ -6548,6 +6548,58 @@
       }
     },
     {
+      "key": "machine_require_if_match",
+      "group": "machines",
+      "type": "boolean",
+      "default": true,
+      "apply": "now",
+      "write": {
+        "via": "policy",
+        "method": "PUT",
+        "path": "/api/v1/auth/policy",
+        "body": {
+          "key": "machine_require_if_match",
+          "value": "<value>",
+          "confirm_weak": "<true when the new value is looser than recommended>"
+        }
+      },
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": true,
+      "secret": false,
+      "risk": "data",
+      "label": {
+        "en": "Require If-Match to save a machine",
+        "es": "Exigir If-Match al guardar una máquina",
+        "de": "If-Match beim Speichern einer Maschine verlangen",
+        "fr": "Exiger If-Match pour enregistrer une machine",
+        "it": "Richiedere If-Match per salvare una macchina",
+        "ja": "マシン保存に If-Match を必須化",
+        "zh": "保存机器时要求 If-Match",
+        "pt": "Exigir If-Match ao guardar uma máquina"
+      },
+      "help": {
+        "en": "Saving a machine that exists needs the tag of the version that was read; off: a program that sends no tag may write over a change it never saw.",
+        "es": "Guardar una máquina que ya existe exige la etiqueta de la versión leída; apagado: un programa que no la envía puede pisar un cambio que no vio.",
+        "de": "Das Speichern einer vorhandenen Maschine braucht das Tag der gelesenen Version; aus: ein Programm ohne Tag kann Ungesehenes überschreiben.",
+        "fr": "Enregistrer une machine existante exige l'étiquette de la version lue ; désactivé : un programme sans étiquette peut écraser un changement jamais vu.",
+        "it": "Salvare una macchina esistente richiede il tag della versione letta; spento: un programma senza tag può sovrascrivere una modifica mai vista.",
+        "ja": "既存のマシンの保存には読み込んだ版のタグが必要です。オフだと、タグを送らないプログラムが未確認の変更を上書きし得ます。",
+        "zh": "保存已有机器需要所读版本的标签；关闭后，不发送标签的程序可能覆盖从未见过的更改。",
+        "pt": "Guardar uma máquina existente exige a etiqueta da versão lida; desligado: um programa que não a envia pode sobrepor uma alteração que não viu."
+      },
+      "warning": {
+        "en": "Takes effect at once. Changing it points the server at other data; back up the data folder first.",
+        "es": "Se aplica al instante. Cambiarlo hace que el servidor use otros datos; antes conviene copiar la carpeta de datos.",
+        "de": "Wirkt sofort. Eine Änderung lässt den Server andere Daten verwenden; zuvor den Datenordner sichern.",
+        "fr": "Prend effet immédiatement. Le changer fait utiliser d'autres données au serveur ; sauvegarder d'abord le dossier de données.",
+        "it": "Ha effetto subito. Cambiarlo fa usare al server altri dati; prima conviene copiare la cartella dei dati.",
+        "ja": "すぐに反映されます。変更するとサーバーは別のデータを使います。先にデータフォルダーをバックアップしてください。",
+        "zh": "立即生效。更改后服务器将使用其他数据；请先备份数据文件夹。",
+        "pt": "Aplica-se de imediato. Alterá-lo faz o servidor usar outros dados; convém copiar antes a pasta de dados."
+      }
+    },
+    {
       "key": "node_versions_enabled",
       "group": "machines",
       "type": "boolean",

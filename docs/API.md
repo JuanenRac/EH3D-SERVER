@@ -45,7 +45,7 @@ A machine is how to reach it (a node over the network, or the simulator), the te
 | `GET /machines`, `GET /machines/:id` | viewer | the machines (each with its `station`, the short name of the bench, the room or the workshop it belongs to; empty when it has none) |
 | `GET /fleet` | viewer | every machine at once, grouped by station: `stations` (`id` and the `machines` in it), `machines` (`id`, `name`, `model`, `station`, `connection`, `state`: `idle`, `busy` or `waiting` for the operator, the active `job` with `percent`, `items_done`, `items_total`, `pause`, `tool` (the drill or pen at work now, or the one the operator is asked to put in; `null` for a G-code job), and the number of jobs `ready`) and a `summary` with the counts; with `pnp_nodes_enabled` on also `pnp_nodes` (the nodes of the pick-and-place machines: `registered`, `ready`, `not_ready`, `by_health`) |
 | `POST /machines` | admin | creates one |
-| `PUT /machines/:id`, `DELETE /machines/:id` | admin | changes or removes one (not while a job runs on it: `409 machine_busy`). A change needs `If-Match` with the `ETag` of `GET /machines/:id` (`428 precondition_required` without it, `412 precondition_failed` when it changed since it was read) |
+| `PUT /machines/:id`, `DELETE /machines/:id` | admin | changes or removes one (not while a job runs on it: `409 machine_busy`). A change needs `If-Match` with the `ETag` of `GET /machines/:id` (unless `machine_require_if_match` is off; `428 precondition_required` without it, `412 precondition_failed` when it changed since it was read) |
 | `POST /machines/:id/preview` | operator | plans a job and answers its view, creating nothing |
 | `POST /machines/:id/jobs` | operator | plans a job and keeps it **ready** |
 

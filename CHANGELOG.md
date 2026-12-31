@@ -6,7 +6,7 @@ All notable changes to this project are documented here.
 
 ### Before updating
 
-- Saving a machine that exists (`PUT /api/v1/machines/{id}`) now needs `If-Match` with the `ETag` of `GET /api/v1/machines/{id}` (`428 precondition_required` without it, `412 precondition_failed` when it changed). Apply a Studio that sends it together with this server.
+- Saving a machine that exists (`PUT /api/v1/machines/{id}`) now needs `If-Match` with the `ETag` of `GET /api/v1/machines/{id}` (`428 precondition_required` without it, `412 precondition_failed` when it changed). Apply a Studio that sends it together with this server. The switch `machine_require_if_match` (on; `server.cfg` or the security page) turns the requirement off.
 - A real machine (reached through its node) with no configuration file that says its course (`dcf`, or `rcf` for routing) no longer takes drilling or routing jobs (`422 course_unknown`).
 - Importing an `.eh3dproj` into a project that has files now needs `If-Match` with the `ETag` of the project (`428 precondition_required` without it, `412 precondition_failed` when it changed). Applications that do not send it can only import into an empty project until they are updated. `project_require_if_match = no` turns the check off, as for the other writes.
 

@@ -3652,7 +3652,7 @@
           "machines"
         ],
         "summary": "Change a machine",
-        "description": "Not while a job runs on it. Secrets sent empty keep the stored value. Needs `If-Match` with the `ETag` of `GET /machines/{id}`: `428 precondition_required` without it, `412 precondition_failed` when the machine changed since it was read. The answer carries the new `ETag`. Role admin. Scope `machines:manage` if the token is limited by scopes.",
+        "description": "Not while a job runs on it. Secrets sent empty keep the stored value. Needs `If-Match` with the `ETag` of `GET /machines/{id}` (unless `machine_require_if_match` is off): `428 precondition_required` without it, `412 precondition_failed` when the machine changed since it was read. The answer carries the new `ETag`. Role admin. Scope `machines:manage` if the token is limited by scopes.",
         "x-role": "admin",
         "x-scope": "machines:manage",
         "x-error-codes": [

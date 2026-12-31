@@ -1844,12 +1844,16 @@ async fn put_machine(
     let mut machines = s.machines.locked();
     let old = machines.get(&record.id).cloned();
     // two people never save over each other without knowing: a machine that is there is saved over the version that was read
+    // With `machine_require_if_match` off a save without the tag is taken; a tag that is sent is still checked.
     if let Some(old) = &old {
-        let Some(read) = &read else {
-            return Err(crate::pstore::PError::PreconditionRequired.into());
-        };
-        if !crate::pstore::tag_matches(read, &machine_tag(&old.public())) {
-            return Err(crate::pstore::PError::PreconditionFailed.into());
+        match &read {
+            Some(read) if !crate::pstore::tag_matches(read, &machine_tag(&old.public())) => {
+                return Err(crate::pstore::PError::PreconditionFailed.into());
+            }
+            None if s.policy.get().machine_require_if_match => {
+                return Err(crate::pstore::PError::PreconditionRequired.into());
+            }
+            _ => {}
         }
     }
     if let Some(old) = &old {

@@ -767,6 +767,11 @@ async fn policy(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
             h.is_safe("pnp_head_phone_outputs"),
         ),
         switch(
+            "machine_require_if_match",
+            json!(h.machine_require_if_match),
+            h.is_safe("machine_require_if_match"),
+        ),
+        switch(
             "mqtt_publish_enabled",
             json!(h.mqtt_publish_enabled),
             h.is_safe("mqtt_publish_enabled"),

@@ -68,7 +68,7 @@ A change of behaviour: `jog`, `laser/test-fire` and `hold` answer `409 hand_moti
 
 ## The contract of the settings
 
-`docs/settings-contract.json` lists every key of `server.cfg` (184 today): its group, type (`boolean`, `integer`, `string`, `list`), range, default and unit, whether a change is in
+`docs/settings-contract.json` lists every key of `server.cfg` (185 today): its group, type (`boolean`, `integer`, `string`, `list`), range, default and unit, whether a change is in
 force at once (`apply: "now"`) or read when the server starts (`apply: "restart"`), the route that writes it, the role and scope it needs, whether it is a secret, the kind of
 risk (`none`, `security`, `exposure`, `capacity`, `machine`, `data`) and three texts in each of the eight languages (en, es, de, fr, it, ja, zh and pt of Portugal): the `label`,
 a short `help` and the `warning` (how a change is applied and what it risks). The same document, with the value in force of every key that is not a secret in `values` and the
@@ -355,9 +355,9 @@ Pending to be synchronized: Studio, the Android app, the iOS app, and the progra
 
 ## A machine saved over the version that was read, and the fingerprint of a node
 
-* `PUT /api/v1/machines/{id}` needs `If-Match` with the `ETag` that `GET /api/v1/machines/{id}` answers: `428 precondition_required` without it, `412 precondition_failed` when the machine changed since it was read. On `412` read the machine again, show what changed and let the person decide; do not send it again by itself.
+* `PUT /api/v1/machines/{id}` needs `If-Match` with the `ETag` that `GET /api/v1/machines/{id}` answers (unless the switch `machine_require_if_match` is off; on by default, on the security page): `428 precondition_required` without it, `412 precondition_failed` when the machine changed since it was read. On `412` read the machine again, show what changed and let the person decide; do not send it again by itself.
 * `409 node_certificate_unconfirmed` and `409 node_certificate_changed` carry the fingerprint the node shows in `certificate_shown`: take it from there, not from the words of `detail`.
 * `422 course_unknown`: a real machine with no configuration file takes no drilling or routing job. Say that its machine file has to be added.
 * A job of a queue that starts by itself may become `held` after another job of the machine did not get to its end; its `message` says why: show it.
 
-Pending to be synchronized: Studio (the `If-Match` of the machine page), the Android app and the iOS app.
+Pending to be synchronized: Studio (the `If-Match` of the machine page and the copy of the settings contract). The phone applications do not save machines.

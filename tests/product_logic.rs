@@ -283,7 +283,8 @@ fn the_numbers_of_the_slicer_and_the_design_program_have_their_ranges() {
     bounds("design_max_parallel", 1, 64);
 }
 
-const SWITCHES: [&str; 31] = [
+const SWITCHES: [&str; 32] = [
+    "machine_require_if_match",
     "voice_engine",
     "exit_on_panic",
     "trust_forwarded_for",

@@ -9,7 +9,8 @@
 mod common;
 
 use axum::http::{Method, StatusCode};
-use common::{admin, call, call_as_the_file, send, server, user, Server};
+use common::{admin, call, call_as_the_file, send, server, server_with, user, Server};
+use eh3d_server::config::ServerConfig;
 use serde_json::{json, Value};
 
 /// A machine file of the manual layout: serial, version, folder, pattern and the 27 values.
@@ -80,6 +81,49 @@ async fn a_machine_is_saved_only_over_the_version_that_was_read() {
     assert_eq!(now["name"], "Two");
     let next = save(&s, &boss, Some(&first.header("etag")), "Three").await;
     assert_eq!(next.status, StatusCode::OK, "{}", next.json());
+}
+
+#[tokio::test]
+async fn the_tag_to_save_a_machine_is_a_switch_that_comes_on() {
+    let s = server_with("saved-over-off", |c| c.machine_require_if_match = false);
+    let boss = admin(&s).await;
+    let (status, body) = call(
+        &s,
+        Method::POST,
+        "/api/v1/machines",
+        Some(&boss),
+        Some(json!({"id": "m1", "name": "One", "connection": {"kind": "demo"}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let blind = save(&s, &boss, None, "Two").await;
+    assert_eq!(blind.status, StatusCode::OK, "{}", blind.json());
+    // a tag that is sent is still checked
+    let stale = save(&s, &boss, Some("\"0000\""), "Three").await;
+    assert_eq!(
+        stale.status,
+        StatusCode::PRECONDITION_FAILED,
+        "{}",
+        stale.json()
+    );
+    // it takes effect at once, and it comes on
+    let (status, answer) = call(
+        &s,
+        Method::PUT,
+        "/api/v1/auth/policy",
+        Some(&boss),
+        Some(json!({"key": "machine_require_if_match", "value": true})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let again = save(&s, &boss, None, "Four").await;
+    assert_eq!(
+        again.status,
+        StatusCode::PRECONDITION_REQUIRED,
+        "{}",
+        again.json()
+    );
+    assert!(ServerConfig::default().machine_require_if_match);
 }
 
 #[tokio::test]
