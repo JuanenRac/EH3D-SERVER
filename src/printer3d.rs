@@ -2958,8 +2958,13 @@ impl Printer3dEngine {
         }
         let state = self.jobs.locked().get(native_id).map_or(state, |j| j.state);
         if state.active() {
-            match self.poll(machine, cfg) {
-                Err(_) => {
+            // a printer that says it is offline has told nothing about the print
+            let looked = self
+                .poll(machine, cfg)
+                .ok()
+                .filter(|st| !(kind == "print" && st.state == "offline"));
+            match looked {
+                None => {
                     let give_up = {
                         let mut jobs = self.jobs.locked();
                         match jobs.get_mut(native_id) {
@@ -2988,7 +2993,7 @@ impl Printer3dEngine {
                         }
                     }
                 }
-                Ok(st) => {
+                Some(st) => {
                     let mut jobs = self.jobs.locked();
                     if let Some(j) = jobs.get_mut(native_id) {
                         j.missed = 0;
@@ -3212,6 +3217,7 @@ fn apply_state(
             }
         }
         "print" => {
+            let before = j.done;
             j.done = st.job.progress_pct.clamp(0.0, 100.0) as u64;
             match st.state {
                 "printing" | "preparing" | "pausing" | "finishing" => {
@@ -3238,10 +3244,15 @@ fn apply_state(
                     j.state = WorkState::Cancelled;
                     j.message = "the printer is in emergency".into();
                 }
-                "idle" | "offline" => {
-                    if j.seen_printing {
+                "idle" => {
+                    if j.seen_printing && (st.job.progress_pct >= 99.5 || before >= 99) {
                         j.state = WorkState::Done;
                         j.done = 100;
+                    } else if j.seen_printing {
+                        // switched off and on, or reset: the print did not get to its end and nobody said why
+                        j.state = WorkState::Failed;
+                        j.done = before;
+                        j.message = "the printer left the job before its end: look at it".into();
                     } else if started.is_some_and(|s| s.elapsed() > Duration::from_secs(30)) {
                         j.state = WorkState::Failed;
                         j.message = "the printer did not start the print".into();
