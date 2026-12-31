@@ -65,6 +65,7 @@ All notable changes to this project are documented here.
 - The light ring of the head is put back as it was also when the picture of an inspection fails.
 - The video of the camera of a head ends within 30 seconds when the login that opened it ends, like the events.
 - A file a program uploads replaces the waiting one of the same name only after it has been accepted, and never a job a person queued.
+- Releasing a printer behind OctoPrint after an emergency stop no longer says it was rearmed: it says to rearm it by hand.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 
