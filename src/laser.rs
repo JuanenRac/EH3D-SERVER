@@ -2084,6 +2084,15 @@ impl LaserEngine {
     }
 
     /// Whether the machine is latched by an emergency stop.
+    /// Latches the machine until it is released: an emergency stop does it with or without a job.
+    pub fn latch(&self, machine: &str) {
+        self.now
+            .locked()
+            .entry(machine.to_string())
+            .or_default()
+            .latched = true;
+    }
+
     pub fn latched(&self, machine: &str) -> bool {
         self.now.locked().get(machine).is_some_and(|m| m.latched)
     }

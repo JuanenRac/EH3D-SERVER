@@ -169,6 +169,10 @@ impl LaserPlugin {
         if let Some(id) = &job {
             let _ = self.engine.stop(id);
         }
+        // also with no job: whoever stops a laser does not want the next one to begin
+        if cfg.latch_on_stop {
+            self.engine.latch(machine);
+        }
         // whatever the settings say now, a job that waits for the link must not be sent after a stop
         self.links.stop_job(machine);
         let (sent, detail) = if cfg.grbl_link {
@@ -359,11 +363,11 @@ impl MachinePlugin for LaserPlugin {
         }
         let total = lines.len().to_string();
         // asked again with the jobs of the link in hand: a stop that arrived meanwhile has either latched the machine by now or finds the job there
-        let handed = self
-            .links
-            .submit_if(machine, RealJob::new(native_id, by, lines), || {
-                self.engine.may_send(native_id)
-            });
+        let handed =
+            self.links
+                .submit_if(machine, RealJob::with_modes(native_id, by, lines), || {
+                    self.engine.may_send(native_id)
+                });
         if let Err(why) = handed {
             self.engine.not_sent(native_id);
             return Err(match why {
@@ -403,15 +407,35 @@ impl MachinePlugin for LaserPlugin {
         st: &Arc<AppState>,
         machine: &str,
         native_id: &str,
-        _by: &str,
+        by: &str,
     ) -> PluginResult<()> {
-        if self.links.job(native_id).is_some() {
-            // the feed hold and the soft reset go to the controller now, not at the next turn of the link
-            if let Ok(cfg) = self.config(st, machine) {
-                self.links.emergency_stop(machine, &cfg);
-            }
+        let on_controller = self
+            .links
+            .job(native_id)
+            .is_some_and(|j| !j.state().finished());
+        if !on_controller {
+            return self.engine.stop(native_id);
         }
-        self.engine.stop(native_id)
+        // the feed hold and the soft reset go to the controller now, not at the next turn of the link; settings that cannot be read do not hold them back
+        let cfg = self.config(st, machine).unwrap_or_default();
+        let (sent, detail) = self.links.emergency_stop(machine, &cfg);
+        self.engine.stop(native_id)?;
+        if !sent {
+            st.audit.event(
+                "laser_emergency_stop",
+                &[
+                    ("machine", machine),
+                    ("by", by),
+                    ("job", native_id),
+                    ("controller", "not_sent"),
+                    ("detail", &detail),
+                ],
+            );
+            return Err(PluginError::Failed(
+                "the stop did not reach the controller: use the physical stop".into(),
+            ));
+        }
+        Ok(())
     }
 
     fn status(

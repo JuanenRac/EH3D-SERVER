@@ -125,7 +125,7 @@ async fn every_kind_that_moves_is_stopped_and_says_how_it_ended() {
         assert_eq!(of(&report, id)["asked"], "emergency_stop", "{id}");
         assert_eq!(of(&report, id)["outcome"], "stopped", "{id}: {report}");
     }
-    // a CNC machine and a printer are latched with or without a job; a laser is latched when its stop ends a job
+    // a CNC machine and a printer are latched with or without a job; a laser is latched by an emergency stop unless latch_on_stop is off
     for id in ["c1", "p1"] {
         assert_eq!(of(&report, id)["latched"], true, "{id}");
     }

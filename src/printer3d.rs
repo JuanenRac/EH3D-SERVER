@@ -3205,9 +3205,11 @@ impl Printer3dEngine {
     }
 
     fn end_waiting_for_stop(&self, machine: &str) {
-        for j in self.jobs.locked().values_mut().filter(|j| {
-            j.machine == machine && j.state == WorkState::Stopping && j.stop_pending
-        }) {
+        for j in
+            self.jobs.locked().values_mut().filter(|j| {
+                j.machine == machine && j.state == WorkState::Stopping && j.stop_pending
+            })
+        {
             j.state = WorkState::Cancelled;
             j.stop_pending = false;
             j.message =

@@ -6,6 +6,9 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- A laser job stopped while the controller cannot be reached is no longer answered as stopped: the answer says to use the physical stop, the job message does not say the stop was sent when it was not, and the stop goes first on the next connection.
+- The emergency stop of a laser latches it also when it has no job.
+- A job sent to a GRBL controller sets millimetres, absolute distances, the XY plane, feed per minute, the first work coordinates and the beam off before its first line.
 - A job that is thrown away while a 3D printer is being told to print it is cancelled on the printer.
 - An emergency stop that does not reach a 3D printer is sent again until the printer takes it or an administrator releases the machine; the job stays stopping meanwhile and is not told as cancelled.
 - A print that the printer leaves before its end (switched off, reset) is told as failed and no longer as done, and a printer that says it is offline counts as not answering.
