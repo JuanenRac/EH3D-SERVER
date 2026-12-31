@@ -3035,16 +3035,14 @@ impl Printer3dEngine {
         Ok(json!({"heaters": heaters, "history": history, "t_s": st.t_s}))
     }
 
-    /// Sets the target of a heater: refused above the limit of the machine, whoever asks.
+    /// Sets the target of a heater: refused above the limit of the machine, whoever asks. A target of 0 switches the heater off and, like a stop, is
+    /// sent always: also with the orders switched off and to a latched machine.
     pub fn set_temperature(
         &self,
         machine: &str,
         cfg: &PrinterConfig,
         body: &Value,
     ) -> PluginResult<Value> {
-        if let Some(why) = self.latched(machine) {
-            return Err(latched_error(&why));
-        }
         let heater = body
             .get("heater")
             .and_then(Value::as_str)
@@ -3073,14 +3071,20 @@ impl Printer3dEngine {
             }
             .into());
         }
-        orders_allowed(cfg)?;
+        let heating = target > 0.0;
+        if heating {
+            if let Some(why) = self.latched(machine) {
+                return Err(latched_error(&why));
+            }
+            orders_allowed(cfg)?;
+        }
         let driver = self.driver(machine, cfg)?;
         let orders = self.orders(machine);
         let _held = orders.locked();
         self.not_idle(machine);
         let sent = driver.set_target(heater, target);
         // also with no answer: the printer may have taken the target after the stop
-        if let Some(why) = self.latched(machine) {
+        if let Some(why) = self.latched(machine).filter(|_| heating) {
             let _ = driver.set_target(heater, 0.0);
             return Err(latched_error(&why));
         }
