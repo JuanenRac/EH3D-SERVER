@@ -171,11 +171,11 @@ With `updates_dir` in `server.cfg` the Studio (Updates page, for an administrato
 sudo install -d -o eh3d /var/lib/eh3d-updates                      # the shared folder: updates_dir = /var/lib/eh3d-updates
 sudo install -d /usr/local/lib/eh3d
 sudo install deploy/eh3d-update.py /usr/local/lib/eh3d/
-sudo install deploy/eh3d-update.service deploy/eh3d-update.path /etc/systemd/system/
+sudo install deploy/eh3d-update.service deploy/eh3d-update.path deploy/eh3d-update-recover.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now eh3d-update.path
 ```
 
-The helper runs as root (it replaces `/opt/eh3d-server` and `/opt/eh3d-studio` and restarts the service), takes the file of the release (`eh3d-server-VERSION-linux-ARCH.tar.gz`, `eh3d-studio-VERSION.tar.gz`), checks it against the SHA-256 that the release publishes beside it, refuses an archive with names outside its folder, and keeps the old folder as `.previous` so that a bad update can be put back by hand. After the restart of the server the helper asks a few times whether the service is up: a version that does not stay up is moved aside (`.failed`), the one before is put back and started, and the status says so. `python3 -I tests/test_update_helper.py` tests it without network or systemd.
+The helper runs as root (it replaces `/opt/eh3d-server` and `/opt/eh3d-studio` and restarts the service), takes the file of the release (`eh3d-server-VERSION-linux-ARCH.tar.gz`, `eh3d-studio-VERSION.tar.gz`), checks it against the SHA-256 that the release publishes beside it, refuses an archive with names outside its folder, and keeps the old folder as `.previous` so that a bad update can be put back by hand. After the restart of the server the helper asks a few times whether the service is up: a version that does not stay up is moved aside (`.failed`), the one before is put back and started, and the status says so. A power cut in the middle of the change can leave `/opt/eh3d-server` missing: `eh3d-update-recover.service`, which `eh3d-server.service` asks for, puts `.previous` back once at each start of the machine, before the server. A server installed before this has to copy that unit and the new `eh3d-server.service` once by hand. It has not been tried with a real power cut. `python3 -I tests/test_update_helper.py` tests it without network or systemd.
 
 **A restart never stops a job.** While a request that restarts the server waits or runs, the server starts no job (`409 update_pending`), and every half second it writes `jobs.json` in the shared folder (`{"active": n, "at": <unix seconds>}`, how many jobs are open). Just before the restart, the helper reads it once more (a job may have begun after the request was made): if one is open it waits up to two minutes for it to end, and if one still is it does not restart the service: the new version is installed and says so in the status, and runs at the next restart. The helper reads at most 4 KiB, never follows a link and trusts no mark that is damaged, older than half a minute or dated in the future. Such a mark does not tell that no job runs (the server may be stuck with a machine moving): the helper waits the same two minutes for a good one and, without it, does not restart the service; it leaves `restart-pending.json` and a person confirms the restart in Studio or the app, seeing what is stopped (`docs/API.md`). With no `jobs.json` at all the restart goes on. If the server does not answer at all, restart it by hand: `sudo systemctl restart eh3d-server`.
 
@@ -225,7 +225,7 @@ echo $V | sudo tee /opt/eh3d-server/.eh3d-version
 sudo install -d -o eh3d /var/lib/eh3d-updates
 sudo install -d /usr/local/lib/eh3d
 sudo install $P/deploy/eh3d-update.py /usr/local/lib/eh3d/
-sudo install -m 644 $P/deploy/eh3d-update.service $P/deploy/eh3d-update.path /etc/systemd/system/
+sudo install -m 644 $P/deploy/eh3d-update.service $P/deploy/eh3d-update.path $P/deploy/eh3d-update-recover.service /etc/systemd/system/
 ```
 
 In `/etc/eh3d-server/server.cfg` make sure of `updates_dir = /var/lib/eh3d-updates` and `studio_dir = /opt/eh3d-studio`. Then the pages of Studio (again with its own version after `W=`), and start:

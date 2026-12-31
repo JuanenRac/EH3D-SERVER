@@ -1,8 +1,9 @@
 # systemd unit for the EH3D server on the CM5 (or any Linux). Install: see docs/DEPLOY.md.
 [Unit]
 Description=EH3D server
-After=network-online.target
-Wants=network-online.target
+After=network-online.target eh3d-update-recover.service
+# the recovery of an interrupted update runs first: without it a power cut can leave no /opt/eh3d-server to start
+Wants=network-online.target eh3d-update-recover.service
 
 [Service]
 User=eh3d

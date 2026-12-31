@@ -1,0 +1,13 @@
+[Unit]
+Description=EH3D update helper: puts back the version of a service that an interrupted update left without its folder
+Documentation=https://github.com/JuanenRac/EH3D-SERVER
+Before=eh3d-server.service
+
+[Service]
+Type=oneshot
+# once for each start of the machine: a restart of the server during an update does not run it again
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 /usr/local/lib/eh3d/eh3d-update.py --dir /var/lib/eh3d-updates --recover
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true

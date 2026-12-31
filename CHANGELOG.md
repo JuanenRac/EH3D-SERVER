@@ -16,6 +16,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- A power cut in the middle of an update can no longer leave the machine without `/opt/eh3d-server`: the helper writes the new files to disk before the change and a new unit (`eh3d-update-recover.service`, asked for by `eh3d-server.service`) puts the version before back at the start of the machine. A server installed before has to copy the two units once by hand. Not tried with a real power cut.
 - Two people who save the same machine no longer write over each other without knowing.
 - A drilling or routing job of a real machine whose course is not known was judged inside any course; it is now refused.
 - After a print that did not get to its end (stopped, cancelled or failed), a queue that starts by itself holds the jobs that wait on that machine until a person starts one.
