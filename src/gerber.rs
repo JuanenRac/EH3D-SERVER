@@ -861,14 +861,13 @@ pub struct Drc {
     pub findings: Vec<Finding>,
     pub total: usize,
     pub truncated: bool,
+    /// The errors found, also the ones past the limit of findings.
+    pub error_total: usize,
 }
 
 impl Drc {
     pub fn errors(&self) -> usize {
-        self.findings
-            .iter()
-            .filter(|f| f.severity == "error")
-            .count()
+        self.error_total
     }
 
     pub fn verdict(&self) -> &'static str {
@@ -965,9 +964,13 @@ pub fn run_drc(layers: &[Layer], rules: &Rules, max_findings: usize) -> Drc {
         findings: Vec::new(),
         total: 0,
         truncated: false,
+        error_total: 0,
     };
     let push = |out: &mut Drc, f: Finding| {
         out.total += 1;
+        if f.severity == "error" {
+            out.error_total += 1;
+        }
         if out.findings.len() < max_findings {
             out.findings.push(f);
         } else {

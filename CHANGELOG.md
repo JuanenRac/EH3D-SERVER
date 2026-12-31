@@ -6,6 +6,9 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- A G-code program sent to a GRBL controller by the machine jobs sets millimetres, absolute distances, the XY plane, feed per minute and the first work coordinates before its first line.
+- A stencil is refused when the paste layer has openings drawn as regions or tracks, which were left out of the cut.
+- The design rule check fails a board whose errors are past the limit of findings.
 - A laser job stopped while the controller cannot be reached is no longer answered as stopped: the answer says to use the physical stop, the job message does not say the stop was sent when it was not, and the stop goes first on the next connection.
 - The emergency stop of a laser latches it also when it has no job.
 - A job sent to a GRBL controller sets millimetres, absolute distances, the XY plane, feed per minute, the first work coordinates and the beam off before its first line.

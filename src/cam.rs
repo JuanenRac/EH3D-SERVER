@@ -1017,6 +1017,11 @@ fn make_stencil(
                 "the job needs a paste layer (name it in `layer` if there are several)".into(),
             )
         })?;
+    if layer.regions > 0 || !layer.tracks.is_empty() {
+        return Err(bad(
+            "the paste layer has openings drawn as regions or tracks: the stencil would be cut without them",
+        ));
+    }
     if layer.flashes.is_empty() {
         return Err(PluginError::Coded(
             "missing_layer",
