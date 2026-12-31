@@ -54,6 +54,8 @@ All notable changes to this project are documented here.
 - Verifying a program says whether the travel was checked, and reports a first rapid move that goes into the material.
 - A new address for a node needs its token again: the kept token is not sent to the new one.
 - An emergency stop is carried out whatever body comes with it, and a CNC machine whose stored settings cannot be read is still stopped and latched.
+- A printer that does not answer no longer delays the reading of the other machines, the stop of a laser whose door is opened or the job mark the update helper reads.
+- A job the queue of a printer cannot start is tried three times and then left held with the reason and a notification, instead of being sent over and over without a word.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 

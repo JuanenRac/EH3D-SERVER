@@ -42,3 +42,61 @@ async fn an_emergency_stop_with_a_body_that_is_not_json_stops_all_the_same() {
         assert_eq!(reply.status, StatusCode::OK, "{id}: {}", reply.json());
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_the_queue_cannot_start_is_left_held_with_the_reason() {
+    let s = common::server("queue-gives-up");
+    let boss = admin(&s).await;
+    let (status, body) = common::call_as_the_file(
+        &s,
+        Method::POST,
+        "/api/v1/work/machines",
+        Some(&boss),
+        Some(json!({"id": "p1", "name": "p1", "plugin": "printer3d",
+            "settings": {"model": "bambu_a1", "sim_rate": 0, "step_ms": 20, "auto_start_queue": true}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    // the machine is kept while the job is made and the printer is latched by an emergency stop, so that the start the queue tries then fails
+    let kept = s.state.node_updates.hold("p1").unwrap();
+    let (status, job) = call(
+        &s,
+        Method::POST,
+        "/api/v1/work/jobs",
+        Some(&boss),
+        Some(json!({"machine": "p1", "request": {"kind": "print", "text": "G28\nG1 X10 Y10 F600\n"}, "name": "part"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{job}");
+    let (status, body) = call(
+        &s,
+        Method::POST,
+        "/api/v1/work/machines/p1/emergency-stop",
+        Some(&boss),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    drop(kept);
+    let path = format!("/api/v1/work/jobs/{}", job["id"].as_str().unwrap());
+    let mut now = Value::Null;
+    for _ in 0..100 {
+        s.state.work_refresh_all();
+        now = call(&s, Method::GET, &path, Some(&boss), None).await.1;
+        if now["held"] == json!(true) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    assert_eq!(
+        (now["state"].clone(), now["held"].clone()),
+        (json!("queued"), json!(true)),
+        "{now}"
+    );
+    assert!(
+        now["message"]
+            .as_str()
+            .is_some_and(|m| m.starts_with("the queue could not start it")),
+        "{now}"
+    );
+}
