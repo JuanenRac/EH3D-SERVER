@@ -203,13 +203,13 @@ One new switch of the security page, `bambu_remember_certificate` (off by defaul
 
 Four keys are new in the contract, all with `write.via = "file"` in the group `machines` (a client shows them and says where they are set): the switch `node_versions_enabled` (off by default) and the texts `node_version_feeder`, `node_version_head` and `node_version_drill_head`. One error code is new, `node_versions_off` (501, needs its sentence in the eight languages), and one route, `GET /api/v1/nodes/versions` (viewer, `machines:view`). A client copies the new `docs/settings-contract.json` and `docs/error-codes.json`, regenerates its client of `docs/openapi.json` and shows, where it lists the nodes, `version`, `expected` and `state` of each one, with a notice while `notice` is true. `version` and `expected` may be `null` (unknown, never zero). A client offers **no** update of a node: `update` is `at_the_node`, so it only says that the node is updated at its own panel.
 
-Pending to be synchronized: Studio, the Android app, the iOS app and the panels of the machines.
+Studio has it. Pending to be synchronized: the Android app, the iOS app and the panels of the machines.
 
 ### What the clients take from the outputs of a head
 
 One key is new in the contract, `pnp_head_outputs_enabled` (off by default, `write.via = "file"`, group `pnp_nodes`), and four error codes that need their sentence in the eight languages: `pnp_head_outputs_off` (501), `pnp_node_busy`, `pnp_node_refused` (both 409) and `pnp_node_unreachable` (502). The routes are under `/api/v1/pnp/nodes/{id}`: `GET outputs`, `POST actuator` (`{"actuator": 1..4, "percent": 0..100}`), `POST dispenser` (`{"action": "pulse" | "prime" | "stop"}`) and `POST selftest`; a node has `last_selftest` (`null` until a person orders a check). A client copies `docs/settings-contract.json`, `docs/error-codes.json` and `docs/openapi.json`. On a head node, Studio shows the actuators and the dispenser and offers the check; before switching anything on it asks for the confirmation of the person and, on `403 motion_locked`, for the password (`POST /api/v1/auth/motion-unlock`), as for a jog. Stopping and switching off need neither. A phone switches nothing on (`403 phone_start_refused`) unless `pnp_head_phone_outputs` is on (see below); otherwise it may offer only to stop and to switch off. No client sends an order on its own, and the check is never run without the person asking for it.
 
-Pending to be synchronized: Studio, the Android app, the iOS app and the panels of the machines.
+Studio has it. Pending to be synchronized: the Android app, the iOS app and the panels of the machines.
 
 ## The rule for the server
 
@@ -333,4 +333,4 @@ A head node with motors starts with `status.parked` false (`GET /api/v1/pnp/node
 * Phones offer it too (role `operator`, after the password): neither `pnp_head_phone_outputs` nor `auth_start_needs_station` applies to it. A server of before this change answers a phone `403 phone_start_refused`.
 * `status.parked` follows at the next poll of the node (or `POST /api/v1/pnp/nodes/{id}/poll`).
 
-Pending to be synchronized: Studio and the pick-and-place program. The Android app has the button; the iOS app has it in its source, not built yet.
+Pending to be synchronized: the pick-and-place program. Studio and the Android app have the button; the iOS app has it in its source, not built yet.
