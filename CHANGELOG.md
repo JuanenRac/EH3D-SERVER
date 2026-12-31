@@ -6,6 +6,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- A damaged inspection profile is answered as an error and no longer replaced by the standard one without a word.
 - The connection of a machine cannot be changed while a job runs or is held on it (`409 machine_busy`), so that a stop still reaches the controller that has the job.
 - A client of the event stream that names an event from before a restart of the server is told to read everything again and gets the new events.
 - A project write whose record cannot be saved no longer removes the bytes of the version that stays.
