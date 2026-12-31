@@ -361,6 +361,22 @@ async fn change_machine(
         }
         None => None,
     };
+    // where the machine is reached does not change under a job: its stop has to get to the controller that has it
+    if let Some(new) = &settings {
+        let moved = ["connection", "grbl_link", "grbl_address"]
+            .iter()
+            .any(|key| new.get(key) != current.settings.get(key));
+        let running = s
+            .work
+            .jobs
+            .locked()
+            .list()
+            .iter()
+            .any(|j| j.machine == id && j.state.active());
+        if moved && running {
+            return Err(WError::MachineBusy.into());
+        }
+    }
     // the comparison and the change are made under one lock, so that two changes cannot loosen a limit between them
     let machine = {
         let mut book = s.work.machines.locked();
