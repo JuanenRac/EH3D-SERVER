@@ -8,7 +8,7 @@ All notable changes to this project are documented here.
 
 ### Added
 
-- **A person can confirm the parked nozzles of a head node through the server** (`POST /api/v1/pnp/nodes/{id}/parked` with `{"confirm": true}`): a head with motors moves no nozzle after a start until somebody does. It is for an operator who types the password again, never a token of a program or a phone, with no job on the machine of the node; every attempt is audited. A node says `parked` in its status. Tried against a head in memory only; there is no board.
+- **A person can confirm the parked nozzles of a head node through the server** (`POST /api/v1/pnp/nodes/{id}/parked` with `{"confirm": true}`): a head with motors moves no nozzle after a start until somebody does. It is for an operator who types the password again, from a phone too, never a token of a program, with no job on the machine of the node; every attempt is audited. A node says `parked` in its status. Tried against a head in memory only; there is no board.
 
 ### Changed
 

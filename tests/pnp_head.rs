@@ -703,14 +703,13 @@ async fn a_person_with_the_password_confirms_the_parked_nozzles_and_nobody_else(
     add_user(&s, &boss, "view1", "viewer").await;
     let viewer = login(&s, "view1", "studio").await;
     let program = scoped_token(&s, &boss, "operator", &["jobs:start"]).await;
-    let phone = login(&s, "oper1", "android").await;
-    unlock(&s, &phone).await;
+    let viewer_phone = login(&s, "view1", "android").await;
     // a desktop program that may jog without typing the password still has to type it here
     let desktop = login(&s, "oper1", "phoenix-pnp").await;
     for (token, code) in [
         (&viewer, "forbidden"),
+        (&viewer_phone, "forbidden"),
         (&program, "forbidden"),
-        (&phone, "phone_start_refused"),
         (&desktop, "motion_locked"),
         (&person, "motion_locked"),
     ] {
@@ -736,6 +735,32 @@ async fn a_person_with_the_password_confirms_the_parked_nozzles_and_nobody_else(
     unlock(&s, &desktop).await;
     let (got, v) = post(&s, &desktop, &id, "parked", yes_parked()).await;
     assert_eq!(got, 200, "{v}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_confirms_the_parked_nozzles_only_with_the_password() {
+    // the switch of the outputs from a phone stays off: it has nothing to do with this confirmation
+    let s = nodes_on("pnph-parked-phone", false);
+    let boss = admin(&s).await;
+    let head = Node::default();
+    head.lock().unwrap().unparked = true;
+    let id = register(&s, &boss, "head", &start_head(head.clone()).await, "").await;
+    add_user(&s, &boss, "oper1", "operator").await;
+    for app in ["android", "ios"] {
+        let phone = login(&s, "oper1", app).await;
+        let (got, v) = post(&s, &phone, &id, "parked", yes_parked()).await;
+        assert_eq!(
+            (got, v["error"].as_str()),
+            (403, Some("motion_locked")),
+            "{app}: {v}"
+        );
+        assert!(orders(&head).is_empty(), "{:?}", orders(&head));
+    }
+    let phone = login(&s, "oper1", "android").await;
+    unlock(&s, &phone).await;
+    let (got, v) = post(&s, &phone, &id, "parked", yes_parked()).await;
+    assert_eq!((got, v["parked"].as_bool()), (200, Some(true)), "{v}");
+    assert_eq!(orders(&head), ["POST /api/parked"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

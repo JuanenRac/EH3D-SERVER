@@ -11,8 +11,8 @@
 //! phone is refused unless the switch `pnp_head_phone_outputs` is on (off by default), and then it always types the password again. Switching off and stopping are open to any valid login or token, with the switch on or off: they only make the machine safer.
 //!
 //! The confirmation of the parked nozzles is the word of a person who looked at the head, needed after every start of the node: the role `operator` and the scope
-//! `jobs:start`, never a token of a program or a phone, the password typed again from every application, and no job running on the machine of the node. It switches
-//! nothing on, so it does not depend on `pnp_head_outputs_enabled`; the node itself refuses it after a physical stop.
+//! `jobs:start`, never a token of a program, a phone included, the password typed again from every application, and no job running on the machine of the node. It switches
+//! nothing on, so it does not depend on `pnp_head_outputs_enabled` or `pnp_head_phone_outputs`; the node itself refuses it after a physical stop.
 
 use std::time::Duration;
 
@@ -341,13 +341,6 @@ fn may_confirm_parked(
             StatusCode::FORBIDDEN,
             "forbidden",
             "a person confirms the parked nozzles of a head, never a token of a program",
-        ));
-    }
-    if crate::api_work::from_a_phone(s, who, token) {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "phone_start_refused",
-            "a phone does not confirm the parked nozzles of a head",
         ));
     }
     let node = head_node(s, id)?;

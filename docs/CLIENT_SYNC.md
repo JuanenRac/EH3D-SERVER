@@ -328,9 +328,9 @@ A head node with motors starts with `status.parked` false (`GET /api/v1/pnp/node
 
 * `POST /api/v1/pnp/nodes/{id}/parked` with `{"confirm": true}` answers `200` `{"ok": true, "parked": true, "evidence": "simulator", "simulator_only": true}`.
 * Offer it on a head node while `status.parked` is exactly `false` (a status without the key is a firmware that does not ask). Ask the person to look at the head and confirm, each time; never send it by itself, at the start of a job or after a reconnection.
-* On `403 motion_locked` ask for the password, send `POST /api/v1/auth/motion-unlock` `{"password"}` and send the confirmation again. It is asked of every application, also one that never types it to jog. Keep no password.
-* Show the words of the code on a refusal: `403 forbidden` (a token of a program, a viewer), `403 phone_start_refused` (phones do not offer it), `409 pnp_node_busy` (stop the job first), `409 pnp_node_refused` (the message ends with the word of the node: `safe_state` after a physical stop, `token_rejected`, `not_supported_by_its_firmware`), `502 pnp_node_unreachable`, `409 pnp_node_disabled`, `404 unknown_pnp_node`, `501 pnp_nodes_off`, `422 bad_request`.
-* With `auth_start_needs_station` on, a login that was not made at a registered station counts as a phone (`403 phone_start_refused`): a desktop program logs in with its `station_key`.
+* On `403 motion_locked` ask for the password, send `POST /api/v1/auth/motion-unlock` `{"password"}` and send the confirmation again. It is asked of every application, a phone included, also one that never types it to jog. Keep no password.
+* Show the words of the code on a refusal: `403 forbidden` (a token of a program, a viewer), `409 pnp_node_busy` (stop the job first), `409 pnp_node_refused` (the message ends with the word of the node: `safe_state` after a physical stop, `token_rejected`, `not_supported_by_its_firmware`), `502 pnp_node_unreachable`, `409 pnp_node_disabled`, `404 unknown_pnp_node`, `501 pnp_nodes_off`, `422 bad_request`.
+* Phones offer it too (role `operator`, after the password): neither `pnp_head_phone_outputs` nor `auth_start_needs_station` applies to it. A server of before this change answers a phone `403 phone_start_refused`.
 * `status.parked` follows at the next poll of the node (or `POST /api/v1/pnp/nodes/{id}/poll`).
 
-Pending to be synchronized: Studio and the pick-and-place program.
+Pending to be synchronized: Studio and the pick-and-place program. The Android app has the button; the iOS app has it in its source, not built yet.

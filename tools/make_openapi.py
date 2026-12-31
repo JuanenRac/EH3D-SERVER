@@ -588,7 +588,7 @@ op("POST", "/pnp/nodes/{id}/selftest", "pnp", "operator", "Run the check of a he
    errors=HEAD_ON_ERR, desc="It opens each valve; the server never runs it by itself." + HEAD_ON)
 op("POST", "/pnp/nodes/{id}/parked", "pnp", "operator", "Confirm the parked nozzles of a head node", scope="jobs:start", body="PnpParkedOrder", ok=(200, "PnpParkedAnswer", "application/json"),
    errors=HEAD_ERR + ["forbidden", "phone_start_refused", "motion_locked", "pnp_node_busy", "bad_request"], example={"confirm": True},
-   desc="Needed after every start of a head with motors (`status.parked` is false). For a person, never a token of a program or a phone, with the password typed again from every application, with no job on the machine of the node. It does not depend on `pnp_head_outputs_enabled`. The node refuses it after a physical stop (`pnp_node_refused`, `safe_state`). Simulator only.")
+   desc="Needed after every start of a head with motors (`status.parked` is false). For a person, a phone included, never a token of a program, with the password typed again from every application, with no job on the machine of the node. It does not depend on `pnp_head_outputs_enabled`. The node refuses it after a physical stop (`pnp_node_refused`, `safe_state`). Simulator only.")
 
 # -- the update of the firmware of the nodes (docs/NODE_UPDATE.md)
 SCHEMAS.update({
