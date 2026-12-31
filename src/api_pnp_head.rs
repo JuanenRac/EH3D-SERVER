@@ -148,9 +148,14 @@ fn reserve<'a>(s: &'a Shared, node: &NodeRecord) -> Result<Option<Updating<'a>>,
     Ok(Some(held))
 }
 
-/// What an order of switching off asks for: any valid login or token, and a head node that is switched on.
+/// What an order of switching off asks for: any valid login or token, and a registered head node. It goes also to a node that is switched off here, and with the nodes off:
+/// what was left switched on has to be switched off from the server too.
 fn may_switch_off(s: &Shared, id: &str) -> Result<NodeRecord, ApiError> {
-    head_node(s, id)
+    let node = s.pnp_nodes.target(id).ok_or(NodeError::Unknown)?;
+    if node.kind != "head" {
+        return Err(NodeError::Bad("only a head node has a dispenser and actuators".into()).into());
+    }
+    Ok(node)
 }
 
 fn unreachable() -> ApiError {

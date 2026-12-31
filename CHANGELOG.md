@@ -57,6 +57,7 @@ All notable changes to this project are documented here.
 - A printer that does not answer no longer delays the reading of the other machines, the stop of a laser whose door is opened or the job mark the update helper reads.
 - A job the queue of a printer cannot start is tried three times and then left held with the reason and a notification, instead of being sent over and over without a word.
 - The check of a password no longer holds the lock every request needs, so several logins at once cannot delay a stop; wrong old passwords of a password change count by address also without the second step.
+- A dispenser or actuator can be switched off also on a head node that is switched off in the server.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 
