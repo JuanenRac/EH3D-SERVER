@@ -443,7 +443,7 @@ op("POST", "/machines", "machines", "admin", "Create a machine", scope="machines
    example={"id": "bungard", "name": "Bungard CCD", "model": "ccd-mtc", "connection": {"kind": "demo"}})
 op("GET", "/machines/{id}", "machines", "viewer", "Read a machine", scope="machines:view", ok=(200, "Machine", "application/json"), errors=MACHINE_ERR)
 op("PUT", "/machines/{id}", "machines", "admin", "Change a machine", scope="machines:manage", body="Machine", ok=(200, "Machine", "application/json"),
-   errors=MACHINE_ERR + ["bad_station", "bad_address", "bad_dcf", "bad_cfg", "bad_spindle", "bad_keepout", "machine_busy"],
+   errors=MACHINE_ERR + ["bad_station", "bad_address", "token_needed", "bad_dcf", "bad_cfg", "bad_spindle", "bad_keepout", "machine_busy"],
    desc="Not while a job runs on it. Secrets sent empty keep the stored value.")
 op("DELETE", "/machines/{id}", "machines", "admin", "Remove a machine", scope="machines:manage", errors=MACHINE_ERR + ["machine_busy"])
 op("GET", "/machines/{id}/spindle", "machines", "viewer", "Read the spindle and its limits", scope="machines:view", ok=(200, "Spindle", "application/json"), errors=MACHINE_ERR)

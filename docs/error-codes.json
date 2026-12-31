@@ -1120,6 +1120,11 @@
     "status": 429
   },
   {
+    "code": "token_needed",
+    "description": "A node was given a new address without its token: the kept token is not sent to another address.",
+    "status": 422
+  },
+  {
     "code": "too_big",
     "description": "The request or the work is bigger than the server accepts (413 for a body over max_body_mb).",
     "status": 422

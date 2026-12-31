@@ -236,6 +236,7 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("test_fire_refused", 422, "A test fire asks for more power than test_fire_max_pct of the laser machine."),
     ("thermal_runaway", 409, "A heater is far from its target for too long or is past its limit: the printer was stopped and the machine is latched until an administrator releases it."),
     ("throttled", 429, "Too many wrong passwords, or too many tickets waiting: try again later."),
+    ("token_needed", 422, "A node was given a new address without its token: the kept token is not sent to another address."),
     ("too_big", 422, "The request or the work is bigger than the server accepts (413 for a body over max_body_mb)."),
     ("too_many_clients", 429, "As many clients listen to the stream of events as events_clients_max allows."),
     ("too_many_holes", 422, "More holes than one inspection takes."),

@@ -61,7 +61,7 @@ impl LogFile {
             .open(&self.path)
         {
             // a line cut short by a loss of power is closed first, so that the new one is not lost with it
-            let mut last = [b'\n'];
+            let mut last = *b"\n";
             if file.seek(SeekFrom::End(-1)).is_ok() {
                 let _ = file.read_exact(&mut last);
             }

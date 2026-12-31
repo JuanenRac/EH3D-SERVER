@@ -245,7 +245,7 @@ async fn a_big_message_of_a_client_closes_the_live_channel() {
     let mut stream = connect(&r, &boss).await;
     // one text frame of 2048 bytes, masked with zeros
     let mut message = vec![0x81, 0xFE, 0x08, 0x00, 0, 0, 0, 0];
-    message.extend(std::iter::repeat(b'a').take(2048));
+    message.extend([b'a'; 2048]);
     stream.write_all(&message).await.unwrap();
     let closed = tokio::time::timeout(Duration::from_secs(5), async {
         while let Some((op, _)) = frame(&mut stream).await {
