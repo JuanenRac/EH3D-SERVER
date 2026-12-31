@@ -79,7 +79,7 @@ impl From<HeadError> for InspectError {
 }
 
 async fn call(
-    address: &str,
+    address: &head::Place,
     token: &str,
     method: &str,
     path: &str,
@@ -99,7 +99,7 @@ fn level_and_ceiling(body: &[u8]) -> Option<(bool, u32, u32)> {
 
 /// The whole check.
 pub async fn run(
-    address: &str,
+    address: &head::Place,
     token: &str,
     profile: Profile,
     params: Params,

@@ -4,8 +4,14 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- The node of the drill head can be reached over HTTPS: `head_address = https://host` and `head_certificate` (the SHA-256 fingerprint of its certificate) in the configuration of the machine. The token is sent only after the node showed that certificate, and never over plain HTTP for such a machine.
+
 ### Fixed
 
+- A node registered for firmware updates as `http` that only answers over HTTPS says so, instead of that its server updates are off.
+- A node of the drill head that keeps the connection open after its answer is no longer told as not answering.
 - The latch of an emergency stop of a laser, CNC or 3D printer machine is kept on disk and is still there after the server starts again.
 - A stop of the server (also a restart for an update) stops the laser, CNC and other jobs of the machine plugins that run or are held, and from then on starts and resumes nothing. A 3D printer goes on with its print.
 - The check of a pick-and-place head no longer counts once the node stops answering or starts again.

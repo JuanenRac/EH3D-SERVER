@@ -26,7 +26,7 @@ With no confirmed fingerprint nothing is asked of the node nor sent to it (`409 
 
 **The administrators are told**, once for each change: a notification `node.certificate_changed` (`data`: the node, its name and its machine) and, with `push_enabled` on, a message to their phones (`docs/API.md`). Neither carries a fingerprint, an address or a key. The change is noticed when the server talks to the node (`info`, `certificate`, `image` or `send`): no task asks the nodes by itself.
 
-A node registered as `http` is reached over plain HTTP as before (a node in its HTTPS-only mode still answers these two routes over HTTP while its server updates are on). The scheme of a registered node cannot be edited: revoke it and register it again.
+A node registered as `http` is reached over plain HTTP. A node in its HTTPS-only mode answers plain HTTP with a redirect (`308`), also on these two routes: the server says `409 node_update_disabled` with the reason that the node answers only over HTTPS. Revoke it and register it again with the scheme `https`. The scheme of a registered node cannot be edited: revoke it and register it again.
 
 ## The contract of the node: `eh3d-node-update/1`
 

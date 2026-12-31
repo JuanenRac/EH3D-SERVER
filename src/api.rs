@@ -2594,8 +2594,8 @@ async fn delete_job(
 
 // ---- the node of the drill head, through the server
 
-/// The address and the token of the node of this machine's drill head, from the machine's configuration.
-fn head_of(s: &Shared, id: &str) -> Result<(String, String), ApiError> {
+/// Where the node of this machine's drill head is and its token, from the machine's configuration.
+fn head_of(s: &Shared, id: &str) -> Result<(head::Place, String), ApiError> {
     let machine = machine_of(s, id)?;
     let c = machine.connection_config()?;
     if c.head_address.trim().is_empty() {
@@ -2605,7 +2605,11 @@ fn head_of(s: &Shared, id: &str) -> Result<(String, String), ApiError> {
             "this machine has no node of the drill head: set head_address in its configuration",
         ));
     }
-    Ok((c.head_address, c.head_token))
+    let place = head::Place {
+        address: c.head_address,
+        certificate: machine.head_certificate()?,
+    };
+    Ok((place, c.head_token))
 }
 
 fn head_error(e: HeadError) -> ApiError {
@@ -2619,6 +2623,21 @@ fn head_error(e: HeadError) -> ApiError {
             StatusCode::BAD_GATEWAY,
             "head_unreachable",
             "the node of the drill head does not answer",
+        ),
+        HeadError::Unconfirmed(shown) => ApiError::new(
+            StatusCode::CONFLICT,
+            "node_certificate_unconfirmed",
+            format!("nothing was sent: set head_certificate in the configuration of the machine to the fingerprint of the panel of the node; the node at head_address shows {shown}"),
+        ),
+        HeadError::CertificateChanged(shown) => ApiError::new(
+            StatusCode::CONFLICT,
+            "node_certificate_changed",
+            format!("the node of the drill head shows another certificate ({shown}) than head_certificate: nothing was sent"),
+        ),
+        HeadError::HttpsOnly => ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "head_refused",
+            "the node of the drill head answers only over HTTPS: write head_address as https://host and set head_certificate",
         ),
     }
 }
@@ -2641,8 +2660,8 @@ async fn head_status(
 ) -> Result<Response, ApiError> {
     need(&who, Role::Viewer)?;
     need_scope(&who, "machines:view")?;
-    let (address, token) = head_of(&s, &id)?;
-    let (status, ct, body) = head::fetch(&address, &token, "GET", "/api/status")
+    let (place, token) = head_of(&s, &id)?;
+    let (status, ct, body) = head::fetch(&place, &token, "GET", "/api/status")
         .await
         .map_err(head_error)?;
     if status != 200 {
@@ -2669,7 +2688,7 @@ async fn head_measure(
 ) -> Result<Response, ApiError> {
     need(&who, Role::Operator)?;
     need_scope(&who, "jobs:prepare")?;
-    let (address, token) = head_of(&s, &id)?;
+    let (place, token) = head_of(&s, &id)?;
     let path = match q.samples {
         Some(n) if (1..=31).contains(&n) => format!("/api/measure?samples={n}"),
         Some(_) => {
@@ -2681,7 +2700,7 @@ async fn head_measure(
         }
         None => "/api/measure".to_string(),
     };
-    let (status, ct, body) = head::fetch(&address, &token, "POST", &path)
+    let (status, ct, body) = head::fetch(&place, &token, "POST", &path)
         .await
         .map_err(head_error)?;
     Ok(pass_on(status, ct, body))
@@ -2695,8 +2714,8 @@ async fn head_light(
 ) -> Result<Response, ApiError> {
     need(&who, Role::Viewer)?;
     need_scope(&who, "machines:view")?;
-    let (address, token) = head_of(&s, &id)?;
-    let (status, ct, body) = head::fetch(&address, &token, "GET", "/api/light")
+    let (place, token) = head_of(&s, &id)?;
+    let (status, ct, body) = head::fetch(&place, &token, "GET", "/api/light")
         .await
         .map_err(head_error)?;
     Ok(pass_on(status, ct, body))
@@ -2719,13 +2738,13 @@ async fn head_light_set(
             "the request for the light has signs that the node does not use",
         ));
     }
-    let (address, token) = head_of(&s, &id)?;
+    let (place, token) = head_of(&s, &id)?;
     let path = if query.is_empty() {
         "/api/light".to_string()
     } else {
         format!("/api/light?{query}")
     };
-    let (status, ct, body) = head::fetch(&address, &token, "POST", &path)
+    let (status, ct, body) = head::fetch(&place, &token, "POST", &path)
         .await
         .map_err(head_error)?;
     Ok(pass_on(status, ct, body))
@@ -2739,9 +2758,9 @@ async fn head_snapshot(
 ) -> Result<Response, ApiError> {
     need(&who, Role::Viewer)?;
     need_scope(&who, "machines:view")?;
-    let (address, token) = head_of(&s, &id)?;
+    let (place, token) = head_of(&s, &id)?;
     let (status, ct, body) =
-        head::fetch_limit(&address, &token, "GET", "/api/snapshot", 6 * 1024 * 1024)
+        head::fetch_limit(&place, &token, "GET", "/api/snapshot", 6 * 1024 * 1024)
             .await
             .map_err(head_error)?;
     Ok(pass_on(status, ct, body))
@@ -2860,7 +2879,7 @@ async fn inspect_run(
 ) -> ApiResult {
     need(&who, Role::Operator)?;
     need_scope(&who, "jobs:prepare")?;
-    let (address, token) = head_of(&s, &id)?;
+    let (place, token) = head_of(&s, &id)?;
     let b: InspectBody = optional_object(&body)?;
     let mut profile = profile_of(&s, &id)?;
     if let Some(over) = &b.profile {
@@ -2890,7 +2909,7 @@ async fn inspect_run(
         cue: b.cue,
         restore_light: b.restore_light,
     };
-    let report = inspect::run(&address, &token, profile, params)
+    let report = inspect::run(&place, &token, profile, params)
         .await
         .map_err(|e| match e {
             InspectError::Head(e) => head_error(e),
@@ -2988,8 +3007,8 @@ async fn head_stream(
 ) -> Result<Response, ApiError> {
     let (who, _token) = identify_open(&s, &parts, &q)?;
     need_scope(&who, "machines:view")?;
-    let (address, head_token) = head_of(&s, &id)?;
-    let answer = head::open(&address, &head_token, "GET", "/stream")
+    let (place, head_token) = head_of(&s, &id)?;
+    let answer = head::open(&place, &head_token, "GET", "/stream")
         .await
         .map_err(head_error)?;
     if answer.status != 200 {
