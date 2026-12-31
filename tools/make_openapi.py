@@ -890,8 +890,9 @@ op("DELETE", STORE + "/{id}/lock", "store", "operator", "Let the editing lock go
    query=[q("force", B, "An administrator takes the lock away from somebody else.")])
 op("POST", STORE + "/{id}/import", "store", "operator", "Import an .eh3dproj container into a project", scope="projects:write", body=BINARY, body_media="application/octet-stream",
    ok=(200, "StoreImportResult", "application/json"),
-   errors=STORE_ERR + ["bad_container", "bad_filename", "file_too_big", "project_quota", "locked", "too_big"],
-   desc="The container is opened with the bounds of the container library of EH3D-COMMON (names, sizes, integrity record) as 1.0 or 1.1, and every entry becomes a new version of the file of that name; "
+   errors=STORE_ERR + ["bad_container", "bad_filename", "file_too_big", "project_quota", "locked", "too_big", "precondition_required", "precondition_failed"],
+   desc="A project that has or had files needs `If-Match` with the `ETag` of the project (unless `project_require_if_match` is off): `428 precondition_required` without it, `412 precondition_failed` when the project changed since it was read. "
+        "The answer carries the new `ETag`. The container is opened with the bounds of the container library of EH3D-COMMON (names, sizes, integrity record) as 1.0 or 1.1, and every entry becomes a new version of the file of that name; "
         "the entries that did not change make none. Everything or nothing.")
 op("GET", STORE + "/{id}/export", "store", "viewer", "Export a project as an .eh3dproj container", scope="projects:read", ok=(200, BINARY, "application/zip"),
    errors=STORE_ERR + ["bad_container", "blob_damaged", "sources_admin_only"], query=[q("spec", {"type": "string", "enum": ["1.0", "1.1"]}, "The version of the container (1.0 first, then 1.1, without it).")],

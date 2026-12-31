@@ -516,12 +516,14 @@ async fn import_container(
     State(s): State<Shared>,
     Authed(who, _): Authed,
     Path((app, id)): Path<(String, String)>,
+    headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
-) -> ApiResult {
+) -> Result<Response, ApiError> {
     crate::api::need(&who, Role::Operator)?;
     crate::api::need_scope(&who, "projects:write")?;
     app_of(&s, &app)?;
     let bytes = bytes_of(body)?;
+    let tag = if_match(&headers);
     let (max_file, max_project) = {
         let book = s.pstore.book.locked();
         // the project has to be there before anybody spends time on the container
@@ -531,9 +533,11 @@ async fn import_container(
     let entries = blocking(move || read_container(&bytes, max_file, max_project)).await?;
     let state = s.clone();
     let (a, i, w) = (app.clone(), id.clone(), who.clone());
-    let done = blocking(move || {
+    let (done, meta) = blocking(move || {
         let mut book = state.pstore.book.locked();
-        book.import(&a, &i, &w, entries, now())
+        let done = book.import(&a, &i, &w, entries, tag.as_deref(), now())?;
+        let meta = book.visible(&a, &i, &w)?.clone();
+        Ok::<_, PError>((done, meta))
     })
     .await?;
     let changed = done.iter().filter(|(_, _, created)| *created).count();
@@ -551,7 +555,9 @@ async fn import_container(
         .iter()
         .map(|(name, v, created)| json!({ "name": name, "version": v.n, "unchanged": !created }))
         .collect();
-    Ok(Json(
+    Ok(with_etag(
+        StatusCode::OK,
+        &meta,
         json!({ "imported": changed, "unchanged": done.len() - changed, "files": files }),
     ))
 }

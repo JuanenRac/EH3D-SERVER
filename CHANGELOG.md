@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Before updating
+
+- Importing an `.eh3dproj` into a project that has files now needs `If-Match` with the `ETag` of the project (`428 precondition_required` without it, `412 precondition_failed` when it changed). Applications that do not send it can only import into an empty project until they are updated. `project_require_if_match = no` turns the check off, as for the other writes.
+
 ### Fixed
 
 - The latch of an emergency stop of a laser, CNC or 3D printer machine is kept on disk and is still there after the server starts again.
@@ -82,6 +86,7 @@ All notable changes to this project are documented here.
 - The tests of the update helper that need Linux are skipped on Windows instead of failing.
 - The checks against the head node firmware and the documentation use fixed commits of those repositories, and the binaries are tested with the serial feature they are built with.
 - The sender of the phone notices forgets the jobs that were removed.
+- A project import no longer puts an old container over the later work of somebody else without a word.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 

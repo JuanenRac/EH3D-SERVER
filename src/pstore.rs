@@ -785,17 +785,22 @@ impl PBook {
         self.commit(work)
     }
 
-    /// Writes many files at once, each as a new version (the ones that did not change are left). Everything or nothing.
+    /// Writes many files at once, each as a new version (the ones that did not change are left). Everything or nothing. A project that has or had files needs
+    /// `if_match`, the tag of the project it was read with, unless the settings say otherwise: a container made from an older state does not go over later work.
     pub fn import(
         &mut self,
         app: &str,
         id: &str,
         who: &Identity,
         entries: Vec<(String, Vec<u8>)>,
+        if_match: Option<&str>,
         at: u64,
     ) -> Result<Vec<(String, Version, bool)>, PError> {
         let mut work = self.visible_copy(app, id, who)?;
         check_lock(&work, who, at)?;
+        if !work.files.is_empty() || if_match.is_some() {
+            self.precondition(if_match, &work.rev.to_string())?;
+        }
         let mut done = Vec::new();
         for (name, bytes) in &entries {
             match apply_put(
