@@ -133,6 +133,11 @@ pub fn event_notice(
             let before = seen.insert(id.to_string(), after.to_string());
             notice_for(before.as_deref(), after).map(|event| (event, Role::Operator))
         }
+        // a job that was removed is not remembered for good
+        "job_removed" => {
+            seen.remove(value["id"].as_str()?);
+            None
+        }
         "node_certificate_changed" => Some(("node_certificate", Role::Admin)),
         _ => None,
     }
@@ -419,6 +424,21 @@ mod tests {
     use super::*;
 
     const ACCOUNT: &str = r#"{"project_id":"my-project","client_email":"a@b.example","private_key":"x","token_uri":"https://oauth2.example/token"}"#;
+
+    #[test]
+    fn a_job_that_was_removed_is_forgotten() {
+        let mut seen = HashMap::new();
+        event_notice(
+            &mut seen,
+            &serde_json::json!({"type": "job", "job": {"id": "j1", "state": "running"}}),
+        );
+        assert_eq!(seen.len(), 1);
+        event_notice(
+            &mut seen,
+            &serde_json::json!({"type": "job_removed", "id": "j1"}),
+        );
+        assert!(seen.is_empty());
+    }
 
     #[test]
     fn a_phone_that_cannot_be_saved_is_not_registered_in_memory_either() {

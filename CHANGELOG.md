@@ -81,6 +81,7 @@ All notable changes to this project are documented here.
 - The documentation of the head outputs says that a phone needs a recent unlock, not the password on every order.
 - The tests of the update helper that need Linux are skipped on Windows instead of failing.
 - The checks against the head node firmware and the documentation use fixed commits of those repositories, and the binaries are tested with the serial feature they are built with.
+- The sender of the phone notices forgets the jobs that were removed.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 
