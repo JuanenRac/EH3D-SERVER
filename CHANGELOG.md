@@ -4,6 +4,9 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **A heater can always be switched off (safety; tested with models of a printer, nothing was tried on a printer):** `PUT /work/machines/{id}/temperatures` with a `target_c` of 0 is sent also with `printer3d_lan_enabled` off and to a latched machine, as the stops are. Any target over 0 is still refused in both cases.
+- **A heater left hot with no job is switched off also with the orders switched off, and it is told:** the switching off after `printer_idle_heat_off_min` minutes (30 by default; `printer_idle_heat_off` switches it off) is no longer held back by `printer3d_lan_enabled`, and it makes a notification `printer.heaters_off` for everybody.
+
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 
 ### Before updating

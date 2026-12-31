@@ -131,14 +131,7 @@ async fn switching_a_left_heater_off_is_told_in_the_notifications() {
     assert_eq!(status, StatusCode::CREATED, "{body}");
     heat(&s, &boss).await;
     looks(&s, Instant::now(), 31);
-    let (status, body) = call(
-        &s,
-        Method::GET,
-        "/api/v1/notifications",
-        Some(&boss),
-        None,
-    )
-    .await;
+    let (status, body) = call(&s, Method::GET, "/api/v1/notifications", Some(&boss), None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let told: Vec<&Value> = body["notifications"]
         .as_array()
