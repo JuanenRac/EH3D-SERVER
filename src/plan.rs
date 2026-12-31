@@ -37,6 +37,8 @@ use crate::machines::MachineRecord;
 
 /// The most holes or points one job may carry.
 pub const MAX_POINTS: usize = 200_000;
+/// The longest way a routing job may cut, all its passes counted: every step of the motors along it is kept in memory while the job lives.
+pub const MAX_ROUTE_MM: f64 = 500_000.0;
 
 /// The most work the compensation of the cutter of one job may take, counted in tests of a point against a side: ROUTEPRO checks every point of the way it
 /// makes against the whole path, which grows with the square of the size of a path. A board with thousands of points takes a small part of this.
@@ -1294,6 +1296,34 @@ fn plan_route(machine: &MachineRecord, req: &RouteRequest) -> Result<Planned, Pl
             );
         }
     }
+    // the way is measured before it is planned: the plan holds every step of it, pass by pass
+    let (mut way, mut here) = (0.0f64, (0.0f64, 0.0f64));
+    for p in &paths {
+        let passes = tool_rows
+            .iter()
+            .find(|t| t.number == p.pen)
+            .map_or(1.0, |t| t.iterations as f64);
+        let mut length = 0.0f64;
+        for (i, &(x, y)) in p.points.iter().enumerate() {
+            let next = (f64::from(x) * UNIT_MM, f64::from(y) * UNIT_MM);
+            let d = (next.0 - here.0).hypot(next.1 - here.1);
+            if i == 0 {
+                way += d;
+            } else {
+                length += d;
+            }
+            here = next;
+        }
+        way += length * passes;
+    }
+    if way > MAX_ROUTE_MM {
+        return fail(
+            "too_big",
+            format!(
+                "the way of the job, with its passes, is over {MAX_ROUTE_MM} mm: send fewer paths or passes"
+            ),
+        );
+    }
     if let Some(g) = &guard {
         for &pen in &pens {
             if let Some(t) = tool_rows.iter().find(|t| t.number == pen) {
@@ -1630,6 +1660,14 @@ X2000Y1000
             "paths":[{"pen":1,"points_mm":[[10,10],[40,10],[40,30],[10,30],[10,10]]}]}"#;
         let routed = plan(&machine(), &serde_json::from_str(json).unwrap()).unwrap();
         assert!(routed.view.dry_run.as_ref().unwrap().within_course);
+    }
+
+    #[test]
+    fn a_route_longer_than_the_memory_takes_is_refused_before_it_is_planned() {
+        let json = r#"{"kind":"route","tools":[{"number":1,"depth_mm":1.7,"iterations":100,"feed_xy_mm_min":800,"feed_z_mm_min":300,"spindle_rpm":24000}],
+            "paths":[{"pen":1,"points_mm":[[0,0],[6000,0]]}]}"#;
+        let refused = plan(&machine(), &serde_json::from_str(json).unwrap());
+        assert_eq!(refused.err().map(|e| e.code), Some("too_big"));
     }
 
     #[test]

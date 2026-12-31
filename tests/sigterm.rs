@@ -7,14 +7,24 @@
 //! status, as Ctrl-C does. Only on systems that have signals.
 #![cfg(unix)]
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 #[test]
 fn sigterm_stops_the_server_in_order_with_a_success_status() {
-    let dir = std::env::temp_dir().join(format!("eh3d-server-sigterm-{}", std::process::id()));
+    stopped_with("plain", false);
+}
+
+#[test]
+fn sigterm_ends_the_server_though_a_client_never_finishes_its_request() {
+    stopped_with("held", true);
+}
+
+fn stopped_with(name: &str, held: bool) {
+    let dir =
+        std::env::temp_dir().join(format!("eh3d-server-sigterm-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let cfg = dir.join("server.cfg");
@@ -44,14 +54,23 @@ fn sigterm_stops_the_server_in_order_with_a_success_status() {
 
     // it is up when it says it listens (the set-up code line comes first)
     let limit = Instant::now() + Duration::from_secs(30);
-    loop {
+    let address = loop {
         let line = rx
             .recv_timeout(limit.saturating_duration_since(Instant::now()))
             .expect("the server did not say it was listening");
-        if line.contains("listening on") {
-            break;
+        if let Some((_, address)) = line.split_once("listening on ") {
+            break address.trim().to_string();
         }
-    }
+    };
+    // a request whose body never comes: it is in progress for as long as the connection is open
+    let _client = held.then(|| {
+        let mut client = std::net::TcpStream::connect(&address).unwrap();
+        client
+            .write_all(b"POST /api/v1/auth/login HTTP/1.1\r\nHost: test\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{")
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        client
+    });
 
     let sent = Command::new("kill")
         .arg("-TERM")

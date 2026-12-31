@@ -263,11 +263,19 @@ impl Updates {
         }
     }
 
-    /// Whether the helper is working or has a request waiting.
+    /// Whether the helper is working or has a request waiting. A working status that nobody has touched for `RESTART_STALE` is what a helper that died left behind
+    /// (a power cut, no memory): it does not keep the next request out.
     pub fn busy(&self) -> bool {
-        let working = read_json(&self.dir.join("status.json"))
-            .and_then(|s| s.get("state").and_then(Value::as_str).map(str::to_string))
-            .is_some_and(|s| s == "checking" || s == "updating");
+        let status = self.dir.join("status.json");
+        let old = std::fs::metadata(&status)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|at| SystemTime::now().duration_since(at).ok())
+            .is_some_and(|age| age >= RESTART_STALE);
+        let working = !old
+            && read_json(&status)
+                .and_then(|s| s.get("state").and_then(Value::as_str).map(str::to_string))
+                .is_some_and(|s| s == "checking" || s == "updating");
         working || self.dir.join("request.json").exists()
     }
 
@@ -800,6 +808,23 @@ mod tests {
         std::fs::write(d.join("status.json"), r#"{"state":"updating"}"#).unwrap();
         assert!(u.request("check", &[]).is_err());
         std::fs::write(d.join("status.json"), r#"{"state":"done"}"#).unwrap();
+        u.request("check", &[]).unwrap();
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_status_left_by_a_helper_that_died_does_not_keep_the_next_request_out() {
+        let d = dir("dead");
+        let u = Updates::new(d.clone(), "0.0.1", None);
+        let status = d.join("status.json");
+        std::fs::write(&status, r#"{"state":"updating"}"#).unwrap();
+        assert!(u.request("check", &[]).is_err());
+        std::fs::File::options()
+            .write(true)
+            .open(&status)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(3600))
+            .unwrap();
         u.request("check", &[]).unwrap();
         let _ = std::fs::remove_dir_all(&d);
     }

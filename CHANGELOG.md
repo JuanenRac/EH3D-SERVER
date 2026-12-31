@@ -37,6 +37,10 @@ All notable changes to this project are documented here.
 - A damaged file of the artifact store or of the project store is written again when its bytes are uploaded once more, and an upload made in parts reaches the disk before its record.
 - A user or a token that cannot be saved is not created, changed or removed in memory either.
 - A `.bgcode` with more than 32 thumbnails, or thumbnails over the size of a block in all, is refused and can no longer take all the memory.
+- The server ends a few seconds after its machines are stopped when a client is still connected; a restart or an update waited for it until the service manager killed it.
+- An update can be asked again when the helper died half way and left its state as working.
+- A routing job whose way with all its passes is over 500 m is refused (`too_big`) before it is planned and can no longer take all the memory of the server.
+- `build.bat` and `run.bat` end with an error code when there is no program.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 
