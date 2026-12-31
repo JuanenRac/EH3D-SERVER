@@ -1028,7 +1028,10 @@ pub(crate) fn update_pending() -> ApiError {
 
 /// The update and its undoing restart the server, which stops every running job: neither is done while one runs.
 fn no_job_running(s: &Shared) -> Result<(), ApiError> {
-    if s.jobs.locked().list().iter().any(|j| j.state.active()) {
+    let drilling = s.jobs.locked().list().iter().any(|j| j.state.active());
+    // the jobs of the machine plugins too
+    let working = s.work.jobs.locked().list().iter().any(|j| j.state.active());
+    if drilling || working {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             "machines_busy",
@@ -2744,6 +2747,17 @@ async fn head_snapshot(
     Ok(pass_on(status, ct, body))
 }
 
+/// The saved profile of a machine; one that cannot be read is said, and the standard one is not used in its place.
+fn profile_of(s: &Shared, id: &str) -> Result<eh3d_inspect::Profile, ApiError> {
+    inspect::try_load_profile(&s.cfg.data_dir, id).map_err(|e| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "store",
+            format!("the profile cannot be read: {e}"),
+        )
+    })
+}
+
 /// The profile of the analyser of this machine: the tolerances and which checks are on.
 async fn inspect_profile(
     State(s): State<Shared>,
@@ -2753,7 +2767,7 @@ async fn inspect_profile(
     need(&who, Role::Viewer)?;
     need_scope(&who, "machines:view")?;
     machine_of(&s, &id)?;
-    let p = inspect::load_profile(&s.cfg.data_dir, &id);
+    let p = profile_of(&s, &id)?;
     Ok(Json(p.to_json()))
 }
 
@@ -2768,7 +2782,15 @@ async fn inspect_profile_put(
     need(&who, Role::Operator)?;
     need_scope(&who, "jobs:prepare")?;
     machine_of(&s, &id)?;
-    let mut base = inspect::load_profile(&s.cfg.data_dir, &id);
+    // a preset replaces a profile that cannot be read; anything else would save the standard one over it
+    let preset = body
+        .get("preset")
+        .and_then(Value::as_str)
+        .is_some_and(|name| eh3d_inspect::Profile::preset(name).is_some());
+    let mut base = match profile_of(&s, &id) {
+        Err(_) if preset => eh3d_inspect::Profile::default(),
+        read => read?,
+    };
     let mut body = body;
     let mut rejected: Vec<String> = Vec::new();
     if let Some(name) = body.get("preset").and_then(Value::as_str) {
@@ -2840,7 +2862,7 @@ async fn inspect_run(
     need_scope(&who, "jobs:prepare")?;
     let (address, token) = head_of(&s, &id)?;
     let b: InspectBody = optional_object(&body)?;
-    let mut profile = inspect::load_profile(&s.cfg.data_dir, &id);
+    let mut profile = profile_of(&s, &id)?;
     if let Some(over) = &b.profile {
         let (p, _) = eh3d_inspect::Profile::from_json_over(&profile, &over.to_string())
             .map_err(|e| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "bad_profile", e))?;
@@ -2907,7 +2929,7 @@ async fn inspect_calibrate(
             "check a hole first: the scale comes from its width",
         )
     })?;
-    let mut profile = inspect::load_profile(&s.cfg.data_dir, &id);
+    let mut profile = profile_of(&s, &id)?;
     let hole = last["holes"].as_array().and_then(|holes| {
         holes.iter().find(|h| {
             h["found"] == json!(true) && h["expected_dia_mm"].as_f64().unwrap_or(0.0) > 0.0

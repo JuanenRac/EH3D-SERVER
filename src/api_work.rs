@@ -361,6 +361,22 @@ async fn change_machine(
         }
         None => None,
     };
+    // where the machine is reached does not change under a job: its stop has to get to the controller that has it
+    if let Some(new) = &settings {
+        let moved = ["connection", "grbl_link", "grbl_address"]
+            .iter()
+            .any(|key| new.get(key) != current.settings.get(key));
+        let running = s
+            .work
+            .jobs
+            .locked()
+            .list()
+            .iter()
+            .any(|j| j.machine == id && j.state.active());
+        if moved && running {
+            return Err(WError::MachineBusy.into());
+        }
+    }
     // the comparison and the change are made under one lock, so that two changes cannot loosen a limit between them
     let machine = {
         let mut book = s.work.machines.locked();
@@ -1782,7 +1798,7 @@ async fn stream_events(
         checked: tokio::time::Instant::now(),
         rx,
         backlog: VecDeque::new(),
-        high: last.unwrap_or(newest),
+        high: last.map_or(newest, |last| last.min(newest)),
         hello: None,
         who,
         token,
@@ -1793,7 +1809,8 @@ async fn stream_events(
     let mut gap = false;
     if let Some(last) = last {
         let kept = s.feed.since(last);
-        gap = last < newest && kept.first().is_none_or(|e| e.id > last + 1);
+        // a number past the newest one is from before a restart, which began the numbers again
+        gap = last > newest || (last < newest && kept.first().is_none_or(|e| e.id > last + 1));
         for e in kept {
             if live.allowed(&e) {
                 live.backlog.push_back(e);

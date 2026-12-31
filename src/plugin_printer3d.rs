@@ -113,6 +113,14 @@ impl MachinePlugin for Printer3dPlugin {
         "printer3d"
     }
 
+    fn restore(&self, st: &Arc<AppState>) -> std::io::Result<()> {
+        self.engine.restore_latches(&st.cfg.data_dir)
+    }
+
+    fn stops_at_shutdown(&self) -> bool {
+        false
+    }
+
     fn title(&self) -> &'static str {
         "3D printers: prints that a person starts, limits of temperature by model, watched heaters and an emergency stop that latches (simulator, Moonraker, OctoPrint)"
     }

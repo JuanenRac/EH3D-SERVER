@@ -18,6 +18,7 @@ use std::sync::Mutex;
 
 use serde_json::{json, Value};
 
+use crate::latches::Latches;
 use crate::plugins::{PluginError, PluginResult, PluginStatus, Prepared, WorkState};
 use crate::simclock::{finished_items, SimClock};
 use crate::sync::Locked;
@@ -2038,6 +2039,8 @@ pub struct LaserEngine {
     now: Mutex<HashMap<String, MachineNow>>,
     /// The last reading of the inputs each machine sent, and when it came.
     readings: Mutex<HashMap<String, (Inputs, std::time::Instant)>>,
+    /// The latched machines on the disk.
+    latches: Latches,
 }
 
 /// The refusal of a job on a machine that an emergency stop latched.
@@ -2065,6 +2068,25 @@ fn text_of(request: &Value) -> PluginResult<String> {
 }
 
 impl LaserEngine {
+    /// Takes up the latches kept by the server that ran before, and keeps them from now on.
+    pub fn restore_latches(&self, data_dir: &std::path::Path) -> std::io::Result<()> {
+        for machine in self.latches.open(data_dir, "laser")?.into_keys() {
+            self.now.locked().entry(machine).or_default().latched = true;
+        }
+        Ok(())
+    }
+
+    fn keep_latches(&self) {
+        self.latches.keep(|| {
+            self.now
+                .locked()
+                .iter()
+                .filter(|(_, m)| m.latched)
+                .map(|(id, _)| (id.clone(), "emergency stop".to_string()))
+                .collect()
+        });
+    }
+
     /// Whether a job is running or held on the machine.
     pub fn busy(&self, machine: &str) -> bool {
         self.jobs
@@ -2084,6 +2106,16 @@ impl LaserEngine {
     }
 
     /// Whether the machine is latched by an emergency stop.
+    /// Latches the machine until it is released: an emergency stop does it with or without a job.
+    pub fn latch(&self, machine: &str) {
+        self.now
+            .locked()
+            .entry(machine.to_string())
+            .or_default()
+            .latched = true;
+        self.keep_latches();
+    }
+
     pub fn latched(&self, machine: &str) -> bool {
         self.now.locked().get(machine).is_some_and(|m| m.latched)
     }
@@ -2408,6 +2440,9 @@ impl LaserEngine {
         if latch {
             rt.latched = true;
         }
+        drop(now);
+        drop(jobs);
+        self.keep_latches();
         Ok(())
     }
 
@@ -2443,6 +2478,9 @@ impl LaserEngine {
         rt.s = 0.0;
         rt.beam = false;
         rt.latched = true;
+        drop(now);
+        drop(jobs);
+        self.keep_latches();
         true
     }
 
@@ -2560,6 +2598,8 @@ impl LaserEngine {
         let rt = now.entry(machine.to_string()).or_default();
         let was = rt.latched;
         rt.latched = false;
+        drop(now);
+        self.keep_latches();
         json!({ "released": was, "estop_latched": false })
     }
 
@@ -2687,6 +2727,9 @@ impl LaserEngine {
         if state == WorkState::Failed && sent && job.latch_on_stop {
             rt.latched = true;
         }
+        drop(now);
+        drop(jobs);
+        self.keep_latches();
     }
 
     pub fn discard(&self, native_id: &str) {

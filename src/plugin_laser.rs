@@ -169,6 +169,10 @@ impl LaserPlugin {
         if let Some(id) = &job {
             let _ = self.engine.stop(id);
         }
+        // also with no job: whoever stops a laser does not want the next one to begin
+        if cfg.latch_on_stop {
+            self.engine.latch(machine);
+        }
         // whatever the settings say now, a job that waits for the link must not be sent after a stop
         self.links.stop_job(machine);
         let (sent, detail) = if cfg.grbl_link {
@@ -233,6 +237,10 @@ impl LaserPlugin {
 impl MachinePlugin for LaserPlugin {
     fn kind(&self) -> &'static str {
         "laser"
+    }
+
+    fn restore(&self, st: &Arc<AppState>) -> std::io::Result<()> {
+        self.engine.restore_latches(&st.cfg.data_dir)
     }
 
     fn title(&self) -> &'static str {
@@ -359,11 +367,11 @@ impl MachinePlugin for LaserPlugin {
         }
         let total = lines.len().to_string();
         // asked again with the jobs of the link in hand: a stop that arrived meanwhile has either latched the machine by now or finds the job there
-        let handed = self
-            .links
-            .submit_if(machine, RealJob::new(native_id, by, lines), || {
-                self.engine.may_send(native_id)
-            });
+        let handed =
+            self.links
+                .submit_if(machine, RealJob::with_modes(native_id, by, lines), || {
+                    self.engine.may_send(native_id)
+                });
         if let Err(why) = handed {
             self.engine.not_sent(native_id);
             return Err(match why {
@@ -403,15 +411,35 @@ impl MachinePlugin for LaserPlugin {
         st: &Arc<AppState>,
         machine: &str,
         native_id: &str,
-        _by: &str,
+        by: &str,
     ) -> PluginResult<()> {
-        if self.links.job(native_id).is_some() {
-            // the feed hold and the soft reset go to the controller now, not at the next turn of the link
-            if let Ok(cfg) = self.config(st, machine) {
-                self.links.emergency_stop(machine, &cfg);
-            }
+        let on_controller = self
+            .links
+            .job(native_id)
+            .is_some_and(|j| !j.state().finished());
+        if !on_controller {
+            return self.engine.stop(native_id);
         }
-        self.engine.stop(native_id)
+        // the feed hold and the soft reset go to the controller now, not at the next turn of the link; settings that cannot be read do not hold them back
+        let cfg = self.config(st, machine).unwrap_or_default();
+        let (sent, detail) = self.links.emergency_stop(machine, &cfg);
+        self.engine.stop(native_id)?;
+        if !sent {
+            st.audit.event(
+                "laser_emergency_stop",
+                &[
+                    ("machine", machine),
+                    ("by", by),
+                    ("job", native_id),
+                    ("controller", "not_sent"),
+                    ("detail", &detail),
+                ],
+            );
+            return Err(PluginError::Failed(
+                "the stop did not reach the controller: use the physical stop".into(),
+            ));
+        }
+        Ok(())
     }
 
     fn status(
@@ -491,5 +519,42 @@ impl MachinePlugin for LaserPlugin {
                 "the machine has no such operation",
             )),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::ServerConfig;
+
+    #[test]
+    fn a_stop_that_cannot_reach_the_controller_is_not_told_as_done() {
+        let dir =
+            std::env::temp_dir().join(format!("eh3d-server-laser-stop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let st = AppState::open(ServerConfig {
+            data_dir: dir.clone(),
+            ..ServerConfig::default()
+        })
+        .unwrap();
+        let plugin = LaserPlugin::default();
+        // no link to a controller: the feed hold and the soft reset have nowhere to go
+        let cfg = LaserConfig::from_settings(&json!({"interlock_source": "simulator"})).unwrap();
+        let prepared = plugin
+            .engine
+            .prepare(
+                "l1",
+                &cfg,
+                &json!({"kind": "gcode", "text": "M4 S100\nG1 X10 F600\nM5"}),
+            )
+            .unwrap();
+        let lines = plugin.engine.start_real("l1", &prepared.native_id).unwrap();
+        plugin
+            .links
+            .submit("l1", RealJob::new(&prepared.native_id, "juan", lines))
+            .unwrap();
+        let stopped = plugin.stop(&st, "l1", &prepared.native_id, "juan");
+        assert!(stopped.is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

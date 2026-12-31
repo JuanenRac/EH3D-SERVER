@@ -1223,6 +1223,10 @@ impl MachinePlugin for BambuPlugin {
         "bambu"
     }
 
+    fn stops_at_shutdown(&self) -> bool {
+        false
+    }
+
     fn title(&self) -> &'static str {
         "Bambu Lab printers: the state of a printer (heaters, job, layers, fans, lights, AMS, alerts) from a simulated print or a capture, and a few orders that are off by default (light, fan, temperatures, hold, stop)"
     }

@@ -370,7 +370,9 @@ fn left_out(name: &str, top: bool) -> bool {
     if name.ends_with(".tmp") || name.ends_with(".cfg") || name.ends_with(".cfg.bak") {
         return true;
     }
-    top && (name == "sessions.json"
+    // a latch is about this machine now: it is neither saved nor brought back
+    top && (name.starts_with("latches-")
+        || name == "sessions.json"
         || name == "sessions-update.json"
         || name == ".health-probe"
         || name == "slice-tmp"

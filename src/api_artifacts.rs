@@ -216,9 +216,17 @@ async fn set_retention(
     }
     let mut store = s.artifacts.store.locked();
     let record = store.get_mut(&id).ok_or(ArtifactError::Unknown)?;
+    let before = (record.retention, record.keep_until);
     record.retention = b.retention;
     record.keep_until = b.until;
     let view = record.view();
+    // kept on the disk before it is answered: a record that cannot be written stays as it was
+    if let Err(e) = store.save() {
+        if let Some(record) = store.get_mut(&id) {
+            (record.retention, record.keep_until) = before;
+        }
+        return Err(e.into());
+    }
     drop(store);
     crate::api::note(&s, "artifact_retention", &who, &[("artifact", &id)]);
     Ok(axum::Json(view))

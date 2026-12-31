@@ -400,7 +400,10 @@ async fn selftest(
 ) -> ApiResult {
     let order = async {
         let node = may_switch_on(&s, &who, &token, &id).await?;
-        let v = ask(&node, "POST", "/api/selftest", pnp_head::SELFTEST_WAIT).await?;
+        let v = ask(&node, "POST", "/api/selftest", pnp_head::SELFTEST_WAIT)
+            .await
+            // a check that could not be run leaves no earlier one standing
+            .inspect_err(|_| s.pnp_nodes.forget_selftest(&id))?;
         pnp_head::parse_selftest(&v).ok_or_else(bad_answer)
     }
     .await;

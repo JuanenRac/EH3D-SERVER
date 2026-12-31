@@ -24,7 +24,7 @@
 //! (fail-safe). The link starts the first time the server is asked about the machine and ends when the machine is gone, the switch is turned off or the
 //! address changes. Tried against a simulated controller only, not on a machine.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -281,11 +281,27 @@ pub struct RealJob {
     state: Mutex<RealState>,
     hold: AtomicBool,
     stop: AtomicBool,
+    /// The feed hold and the soft reset could not be written: the link owes them to the controller.
+    undelivered: AtomicBool,
+    /// Whether [`MODES`] goes before the first line.
+    modes: bool,
 }
 
 impl RealJob {
     pub fn new(native_id: &str, by: &str, lines: Vec<String>) -> Arc<RealJob> {
+        Arc::new(Self::plain(native_id, by, lines))
+    }
+
+    /// A job that sets the units and the modes of the controller before its first line: what a job or a hand left set there does not reach it.
+    pub fn with_modes(native_id: &str, by: &str, lines: Vec<String>) -> Arc<RealJob> {
         Arc::new(RealJob {
+            modes: true,
+            ..Self::plain(native_id, by, lines)
+        })
+    }
+
+    fn plain(native_id: &str, by: &str, lines: Vec<String>) -> RealJob {
+        RealJob {
             native_id: native_id.to_string(),
             by: by.to_string(),
             lines,
@@ -294,7 +310,9 @@ impl RealJob {
             state: Mutex::new(RealState::Waiting),
             hold: AtomicBool::new(false),
             stop: AtomicBool::new(false),
-        })
+            undelivered: AtomicBool::new(false),
+            modes: false,
+        }
     }
 
     pub fn state(&self) -> RealState {
@@ -340,6 +358,9 @@ impl RealJob {
     }
 }
 
+/// Millimetres, absolute distances, the XY plane, feed per minute, the first work coordinates and the beam off: the lines of a job are planned for this.
+const MODES: &str = "G21G90G17G94G54M5S0";
+
 /// How a job is sent to the controller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StreamOptions {
@@ -361,8 +382,14 @@ impl StreamOptions {
     }
 }
 
-fn emergency<T: LineTransport>(t: &mut T) {
-    let _ = t.write_all(&ESTOP_BYTES);
+/// Writes the feed hold and the soft reset, and says what became of them: a job is not told they were sent when the line took nothing.
+fn held_up<T: LineTransport>(t: &mut T, job: &RealJob) -> &'static str {
+    if t.write_all(&ESTOP_BYTES).is_ok() {
+        "feed hold and soft reset sent to the controller"
+    } else {
+        job.undelivered.store(true, Ordering::SeqCst);
+        "the stop could not be sent to the controller: use the physical stop"
+    }
 }
 
 /// Sends the lines of the job to the controller (see the head of this file); `on_report` is given every status report and ends the job with its reason
@@ -384,7 +411,6 @@ fn stream_inner<T: LineTransport>(
     o: StreamOptions,
     on_report: &mut impl FnMut(&str) -> Result<(), String>,
 ) -> RealState {
-    const HELD_UP: &str = "feed hold and soft reset sent to the controller";
     // looked at before anything is sent
     if job.stop.load(Ordering::SeqCst) {
         return RealState::Stopped(
@@ -421,21 +447,36 @@ fn stream_inner<T: LineTransport>(
     job.set(RealState::Running);
     let mut next = 0usize;
     let mut in_flight: VecDeque<usize> = VecDeque::new();
+    // how many of the lines in flight are not lines of the job
+    let mut before = 0usize;
+    if job.modes {
+        job.sent.store(true, Ordering::SeqCst);
+        if let Err(e) = t.write_all(format!("{MODES}\n").as_bytes()) {
+            let stopped = held_up(t, job);
+            return RealState::Failed(format!(
+                "the connection to the controller failed: {e}; {stopped}"
+            ));
+        }
+        in_flight.push_back(MODES.len() + 1);
+        before = 1;
+    }
     let mut held = false;
     let mut asked_at: Option<Instant> = None;
     let mut last_ask = Instant::now();
     loop {
         if job.stop.load(Ordering::SeqCst) {
-            emergency(t);
-            return RealState::Stopped(format!("emergency stop: {HELD_UP}"));
+            let stopped = held_up(t, job);
+            return RealState::Stopped(format!("emergency stop: {stopped}"));
         }
         let want_hold = job.hold.load(Ordering::SeqCst);
         if want_hold != held {
             let byte = if want_hold { b'!' } else { b'~' };
             job.sent.store(true, Ordering::SeqCst);
             if let Err(e) = t.write_all(&[byte]) {
-                emergency(t);
-                return RealState::Failed(format!("the connection to the controller failed: {e}"));
+                let stopped = held_up(t, job);
+                return RealState::Failed(format!(
+                    "the connection to the controller failed: {e}; {stopped}"
+                ));
             }
             held = want_hold;
             job.set(if held {
@@ -453,9 +494,9 @@ fn stream_inner<T: LineTransport>(
                 }
                 job.sent.store(true, Ordering::SeqCst);
                 if let Err(e) = t.write_all(format!("{line}\n").as_bytes()) {
-                    emergency(t);
+                    let stopped = held_up(t, job);
                     return RealState::Failed(format!(
-                        "the connection to the controller failed: {e}; {HELD_UP}"
+                        "the connection to the controller failed: {e}; {stopped}"
                     ));
                 }
                 in_flight.push_back(line.len() + 1);
@@ -464,16 +505,16 @@ fn stream_inner<T: LineTransport>(
         }
         match asked_at {
             Some(at) if at.elapsed() > o.timeout => {
-                emergency(t);
+                let stopped = held_up(t, job);
                 return RealState::Failed(format!(
-                    "the controller sent no status report in time; {HELD_UP}"
+                    "the controller sent no status report in time; {stopped}"
                 ));
             }
             None if last_ask.elapsed() >= o.poll => {
                 if let Err(e) = t.write_all(b"?") {
-                    emergency(t);
+                    let stopped = held_up(t, job);
                     return RealState::Failed(format!(
-                        "the connection to the controller failed: {e}; {HELD_UP}"
+                        "the connection to the controller failed: {e}; {stopped}"
                     ));
                 }
                 asked_at = Some(Instant::now());
@@ -485,47 +526,56 @@ fn stream_inner<T: LineTransport>(
             Ok(Some(l)) => l,
             Ok(None) => continue,
             Err(e) => {
-                emergency(t);
+                let stopped = held_up(t, job);
                 return RealState::Failed(format!(
-                    "the connection to the controller failed: {e}; {HELD_UP}"
+                    "the connection to the controller failed: {e}; {stopped}"
                 ));
             }
         };
         let l = line.trim();
         if l == "ok" {
             if in_flight.pop_front().is_none() {
-                emergency(t);
+                let stopped = held_up(t, job);
                 return RealState::Failed(format!(
-                    "the controller answered a line that was not sent; {HELD_UP}"
+                    "the controller answered a line that was not sent; {stopped}"
                 ));
             }
-            job.acked.fetch_add(1, Ordering::SeqCst);
+            if before > 0 {
+                before -= 1;
+            } else {
+                job.acked.fetch_add(1, Ordering::SeqCst);
+            }
         } else if let Some(code) = l.strip_prefix("error:") {
-            emergency(t);
+            let stopped = held_up(t, job);
+            if before > 0 {
+                return RealState::Failed(format!(
+                    "the line that sets the units and the modes was refused with error:{code}; {stopped}"
+                ));
+            }
             // GRBL answers the lines in the order they went: the refused one is the first not yet answered
             let n = job.acked() + 1;
             let text = job.lines.get(n - 1).map_or("", String::as_str);
             return RealState::Failed(format!(
-                "line {n} ({text}) was refused with error:{code}; {HELD_UP}"
+                "line {n} ({text}) was refused with error:{code}; {stopped}"
             ));
         } else if let Some(code) = l.strip_prefix("ALARM:") {
-            emergency(t);
-            return RealState::Failed(format!("the controller raised ALARM:{code}; {HELD_UP}"));
+            let stopped = held_up(t, job);
+            return RealState::Failed(format!("the controller raised ALARM:{code}; {stopped}"));
         } else if l.starts_with("Grbl") {
-            emergency(t);
+            let stopped = held_up(t, job);
             return RealState::Failed(format!(
-                "the controller restarted by itself while the job ran; {HELD_UP}"
+                "the controller restarted by itself while the job ran; {stopped}"
             ));
         } else if let Some(report) = report_of_line(l) {
             asked_at = None;
             if let Err(why) = on_report(&report) {
-                emergency(t);
-                return RealState::Failed(format!("{why}; {HELD_UP}"));
+                let stopped = held_up(t, job);
+                return RealState::Failed(format!("{why}; {stopped}"));
             }
             let state = state_of(&report);
             if state == "Alarm" {
-                emergency(t);
-                return RealState::Failed(format!("the controller is in alarm; {HELD_UP}"));
+                let stopped = held_up(t, job);
+                return RealState::Failed(format!("the controller is in alarm; {stopped}"));
             }
             if next == job.lines.len() && in_flight.is_empty() && state == "Idle" {
                 return RealState::Done;
@@ -563,6 +613,8 @@ pub struct GrblLinks {
     jobs: Mutex<HashMap<String, Arc<RealJob>>>,
     /// A second handle of the connection of each link, for the emergency stop from any thread.
     writers: Mutex<HashMap<String, TcpStream>>,
+    /// The machines whose controller did not get an emergency stop: it goes first on the next connection.
+    owed: Mutex<HashSet<String>>,
 }
 
 impl GrblLinks {
@@ -640,41 +692,50 @@ impl GrblLinks {
         if let Some(job) = self.jobs().get(machine) {
             job.stop();
         }
-        if let Some(w) = self.writers().get(machine) {
+        let sent = || {
+            (
+                true,
+                "feed hold and soft reset sent to the controller".to_string(),
+            )
+        };
+        let through_link = self.writers().get(machine).map(|w| {
             let mut w: &TcpStream = w;
-            return match w.write_all(&ESTOP_BYTES) {
-                Ok(()) => (
-                    true,
-                    "feed hold and soft reset sent to the controller".into(),
-                ),
-                Err(e) => (
-                    false,
-                    format!("the connection to the controller failed: {e}"),
-                ),
-            };
+            w.write_all(&ESTOP_BYTES)
+                .map_err(|e| format!("the connection to the controller failed: {e}"))
+        });
+        if let Some(Ok(())) = through_link {
+            return sent();
         }
         if !cfg.grbl_link {
-            return (
-                false,
-                "the machine has no link to a controller (grbl_link = off)".into(),
-            );
+            let why = match through_link {
+                Some(Err(e)) => e,
+                _ => "the machine has no link to a controller (grbl_link = off)".into(),
+            };
+            return (false, why);
         }
-        match connect(
+        // with no connection of the link, or one that took nothing, a new one
+        let fresh = connect(
             &cfg.grbl_address,
             Duration::from_millis(cfg.grbl_timeout_ms),
-        ) {
-            Ok(mut s) => match s.write_all(&ESTOP_BYTES) {
-                Ok(()) => (
-                    true,
-                    "feed hold and soft reset sent to the controller".into(),
-                ),
-                Err(e) => (
-                    false,
-                    format!("the connection to the controller failed: {e}"),
-                ),
-            },
-            Err(e) => (false, e),
+        )
+        .and_then(|mut s| {
+            s.write_all(&ESTOP_BYTES)
+                .map_err(|e| format!("the connection to the controller failed: {e}"))
+        });
+        match fresh {
+            Ok(()) => {
+                self.owed().remove(machine);
+                sent()
+            }
+            Err(e) => {
+                self.owed().insert(machine.to_string());
+                (false, e)
+            }
         }
+    }
+
+    fn owed(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+        self.owed.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Writes real-time bytes (the overrides of GRBL) to the connection of the link of the machine at once. Nothing is written without a connection: the answer says so.
@@ -770,7 +831,16 @@ impl GrblLinks {
             if stream.is_none() {
                 match connect(address, timeout) {
                     Ok(s) => {
-                        let line = TcpLine::new(s);
+                        let mut line = TcpLine::new(s);
+                        if self.owed().contains(machine) {
+                            if line.write_all(&ESTOP_BYTES).is_err() {
+                                failures += 1;
+                                std::thread::sleep(backoff(cfg.grbl_poll_ms, failures));
+                                continue;
+                            }
+                            self.owed().remove(machine);
+                            event("stop_sent_late", address);
+                        }
                         if let Some(w) = line.writer() {
                             self.writers().insert(machine.to_string(), w);
                         }
@@ -807,6 +877,9 @@ impl GrblLinks {
                     });
                     interlock(&cfg, inputs)
                 });
+                if job.undelivered.load(Ordering::SeqCst) {
+                    self.owed().insert(machine.to_string());
+                }
                 let detail = format!(
                     "{}: {} of {} lines answered{}",
                     job.native_id,
@@ -1533,5 +1606,33 @@ mod tests {
         // a machine with no link cannot be reached, and says so
         let (sent, detail) = links.emergency_stop("l4", &LaserConfig::default());
         assert!(!sent && detail.contains("grbl_link"), "{detail}");
+    }
+
+    /// The line of [`FakeTransport`] cut after some lines were taken: nothing more can be written to it.
+    struct Cut(FakeTransport);
+
+    impl LineTransport for Cut {
+        fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+            if self.0.lines.len() >= 5 {
+                return Err(io::Error::new(io::ErrorKind::BrokenPipe, "cut"));
+            }
+            self.0.write_all(bytes)
+        }
+
+        fn read_line(&mut self, timeout: Duration) -> io::Result<Option<String>> {
+            self.0.read_line(timeout)
+        }
+    }
+
+    #[test]
+    fn a_stop_that_could_not_be_written_is_not_told_as_sent() {
+        let mut g = Cut(FakeTransport::new(128));
+        let job = RealJob::new("w9", "ana", program(40));
+        let end = stream_job(&mut g, &job, quick(), |_| Ok(()));
+        let RealState::Failed(why) = end else {
+            panic!("{end:?}")
+        };
+        assert!(!why.contains("soft reset sent"), "{why}");
+        assert!(why.contains("physical stop"), "{why}");
     }
 }

@@ -16,6 +16,7 @@ use std::sync::Mutex;
 use serde_json::{json, Value};
 
 use crate::gcode::{self, Entry};
+use crate::latches::Latches;
 use crate::plugins::{PluginError, PluginResult, PluginStatus, Prepared, WorkState};
 use crate::simjobs::{evenly, flag_in, known_keys, num, number_in, round2, SimBook};
 use crate::sync::Locked;
@@ -1009,6 +1010,8 @@ pub struct CncEngine {
     book: SimBook,
     paths: Mutex<HashMap<String, JobPath>>,
     now: Mutex<HashMap<String, MachineNow>>,
+    /// The latched machines on the disk.
+    latches: Latches,
 }
 
 fn latched_error() -> PluginError {
@@ -1019,6 +1022,25 @@ fn latched_error() -> PluginError {
 }
 
 impl CncEngine {
+    /// Takes up the latches kept by the server that ran before, and keeps them from now on.
+    pub fn restore_latches(&self, data_dir: &std::path::Path) -> std::io::Result<()> {
+        for machine in self.latches.open(data_dir, "cnc")?.into_keys() {
+            self.now.locked().entry(machine).or_default().latched = true;
+        }
+        Ok(())
+    }
+
+    fn keep_latches(&self) {
+        self.latches.keep(|| {
+            self.now
+                .locked()
+                .iter()
+                .filter(|(_, m)| m.latched)
+                .map(|(id, _)| (id.clone(), "emergency stop".to_string()))
+                .collect()
+        });
+    }
+
     pub fn busy(&self, machine: &str) -> bool {
         self.book.busy(machine)
     }
@@ -1318,7 +1340,10 @@ impl CncEngine {
         if cfg.latch_on_stop {
             rt.latched = true;
         }
-        json!({ "stopped": stopped, "latched": rt.latched })
+        let latched = rt.latched;
+        drop(now);
+        self.keep_latches();
+        json!({ "stopped": stopped, "latched": latched })
     }
 
     /// An administrator looked at the machine: the latch is released.
@@ -1327,6 +1352,8 @@ impl CncEngine {
         let rt = now.entry(machine.to_string()).or_default();
         let was = rt.latched;
         rt.latched = false;
+        drop(now);
+        self.keep_latches();
         json!({ "released": was, "latched": false })
     }
 }

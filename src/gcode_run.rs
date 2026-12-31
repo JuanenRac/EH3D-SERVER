@@ -698,6 +698,16 @@ fn wait_held(shared: &Shared, hold: Hold) -> bool {
     }
 }
 
+/// The units and modes the programs are planned for: millimetres, absolute distances, the XY plane, feed per minute and the first work coordinates.
+const MODES: &str = "G21 G90 G17 G94 G54";
+
+/// What a job or a hand left set on a GRBL controller does not reach the next program.
+fn set_modes(c: &mut dyn Controller) -> Result<(), String> {
+    alarm_of(c)?;
+    c.send_line(MODES)
+        .map_err(|e| format!("setting the units and the modes ({MODES}): {e}"))
+}
+
 fn run(
     connection: &Connection,
     lines: &[Entry],
@@ -708,6 +718,10 @@ fn run(
     shared: &Shared,
 ) -> Result<GState, String> {
     let mut c = open(connection, timeouts, shared)?;
+    // a resumed program carries the modes it needs in its own sequence
+    if matches!(connection, Connection::Grbl { .. }) && !resume {
+        set_modes(c.as_mut())?;
+    }
     // the simulator of a demo machine is made anew for each job: it is put where the machine was left, as a real one would still be
     if let (Connection::Demo, Some([x, y, z])) = (connection, shared.options.expected_mm) {
         for line in ["G21 G90".to_string(), format!("G0 X{x} Y{y} Z{z}")] {
@@ -1080,14 +1094,32 @@ mod tests {
         assert_eq!(told.lock().unwrap().as_slice(), ["pause", "resume"]);
     }
 
+    #[test]
+    fn the_modes_a_program_is_planned_for_are_set_on_a_grbl_controller() {
+        let told = Arc::new(Mutex::new(Vec::new()));
+        // the simulated GRBL and not the basic simulator, which knows nothing of the plane or the feed mode
+        let cable = Cabled {
+            machine: Arc::new(Mutex::new(GrblDevice::new(Flavor::Grbl))),
+            work_report: false,
+            per_line: Duration::ZERO,
+        };
+        let mut c = Deaf {
+            inner: GrblController::new(WireLink::new(cable, Impair::clean())),
+            lines: 0,
+            told: told.clone(),
+        };
+        assert_eq!(set_modes(&mut c), Ok(()));
+        assert_eq!(told.lock().unwrap().as_slice(), [MODES]);
+    }
+
     /// A controller whose state cannot be read once the lines are in, and which remembers what it was told.
-    struct Deaf {
-        inner: SimController,
+    struct Deaf<C = SimController> {
+        inner: C,
         lines: usize,
         told: Arc<Mutex<Vec<String>>>,
     }
 
-    impl Controller for Deaf {
+    impl<C: Controller> Controller for Deaf<C> {
         fn family(&self) -> eh3d_controller::Family {
             self.inner.family()
         }

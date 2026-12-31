@@ -90,7 +90,10 @@ fn lost() -> ApiError {
 
 /// No backup and no restore while a machine moves: the key derivation and the copy load the computer that feeds it.
 fn no_job_running(s: &Shared) -> Result<(), ApiError> {
-    let active = s.jobs.locked().list().iter().any(|j| j.state.active())
+    // the jobs of the machine plugins too
+    let working = s.work.jobs.locked().list().iter().any(|j| j.state.active());
+    let active = working
+        || s.jobs.locked().list().iter().any(|j| j.state.active())
         || !s.runs.locked().is_empty()
         || !s.gcode_runs.locked().is_empty();
     if active {

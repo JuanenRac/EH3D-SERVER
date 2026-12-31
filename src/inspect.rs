@@ -36,6 +36,16 @@ pub fn load_profile(data_dir: &Path, machine: &str) -> Profile {
         .unwrap_or_default()
 }
 
+/// The same, for a caller that has to know that a saved profile cannot be read instead of going on with the standard one.
+pub fn try_load_profile(data_dir: &Path, machine: &str) -> std::io::Result<Profile> {
+    match store::read_json::<Value>(&profile_path(data_dir, machine))? {
+        None => Ok(Profile::default()),
+        Some(v) => Profile::from_json(&v.to_string())
+            .map(|(p, _)| p)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e)),
+    }
+}
+
 pub fn save_profile(data_dir: &Path, machine: &str, p: &Profile) -> std::io::Result<()> {
     store::write_json(&profile_path(data_dir, machine), &p.to_json())
 }

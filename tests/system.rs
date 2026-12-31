@@ -321,3 +321,44 @@ async fn a_backup_and_a_restore_ask_for_the_password_of_the_login_again() {
     assert!(audit.contains("identity_refused"));
     assert!(!audit.contains("not the password"));
 }
+
+#[tokio::test]
+async fn no_backup_is_made_while_a_job_of_a_machine_plugin_runs() {
+    let s = with_backup("backup-busy-plugin");
+    let boss = admin(&s).await;
+    let (status, body) = call(
+        &s,
+        Method::POST,
+        "/api/v1/work/machines",
+        Some(&boss),
+        Some(json!({"id": "d1", "name": "d1", "plugin": "demo", "settings": {"step_ms": 200}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, job) = call(
+        &s,
+        Method::POST,
+        "/api/v1/work/jobs",
+        Some(&boss),
+        Some(json!({"machine": "d1", "request": {"kind": "demo", "steps": 500}, "name": "run", "app": "studio"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{job}");
+    let id = job["id"].as_str().unwrap();
+    let (status, body) = call(
+        &s,
+        Method::POST,
+        &format!("/api/v1/work/jobs/{id}/start"),
+        Some(&boss),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, bytes) = make(&s, &boss, SECRET).await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "{}",
+        String::from_utf8_lossy(&bytes)
+    );
+}

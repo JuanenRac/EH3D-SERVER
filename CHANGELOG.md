@@ -4,6 +4,27 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- The latch of an emergency stop of a laser, CNC or 3D printer machine is kept on disk and is still there after the server starts again.
+- A stop of the server (also a restart for an update) stops the laser, CNC and other jobs of the machine plugins that run or are held, and from then on starts and resumes nothing. A 3D printer goes on with its print.
+- The check of a pick-and-place head no longer counts once the node stops answering or starts again.
+- A damaged inspection profile is answered as an error and no longer replaced by the standard one without a word.
+- The connection of a machine cannot be changed while a job runs or is held on it (`409 machine_busy`), so that a stop still reaches the controller that has the job.
+- A client of the event stream that names an event from before a restart of the server is told to read everything again and gets the new events.
+- A project write whose record cannot be saved no longer removes the bytes of the version that stays.
+- No update, backup or restore is started while a job of a machine plugin runs (they restart the server or take its data).
+- The retention of an artifact is kept on disk when it is set; it was lost at the next start of the server.
+- A G-code program sent to a GRBL controller by the machine jobs sets millimetres, absolute distances, the XY plane, feed per minute and the first work coordinates before its first line.
+- A stencil is refused when the paste layer has openings drawn as regions or tracks, which were left out of the cut.
+- The design rule check fails a board whose errors are past the limit of findings.
+- A laser job stopped while the controller cannot be reached is no longer answered as stopped: the answer says to use the physical stop, the job message does not say the stop was sent when it was not, and the stop goes first on the next connection.
+- The emergency stop of a laser latches it also when it has no job.
+- A job sent to a GRBL controller sets millimetres, absolute distances, the XY plane, feed per minute, the first work coordinates and the beam off before its first line.
+- A job that is thrown away while a 3D printer is being told to print it is cancelled on the printer.
+- An emergency stop that does not reach a 3D printer is sent again until the printer takes it or an administrator releases the machine; the job stays stopping meanwhile and is not told as cancelled.
+- A print that the printer leaves before its end (switched off, reset) is told as failed and no longer as done, and a printer that says it is offline counts as not answering.
+- A new version of the server that does not start is taken out by the update helper and the one before is put back and started.
 - **A heater can always be switched off (safety; tested with models of a printer, nothing was tried on a printer):** `PUT /work/machines/{id}/temperatures` with a `target_c` of 0 is sent also with `printer3d_lan_enabled` off and to a latched machine, as the stops are. Any target over 0 is still refused in both cases.
 - **A heater left hot with no job is switched off also with the orders switched off, and it is told:** the switching off after `printer_idle_heat_off_min` minutes (30 by default; `printer_idle_heat_off` switches it off) is no longer held back by `printer3d_lan_enabled`, and it makes a notification `printer.heaters_off` for everybody.
 
