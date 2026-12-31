@@ -36,6 +36,10 @@ A client never chains the last two answers and never sends either by itself. `ca
 
 A client that edits machines offers the member `tool_head` (`laser`, `spindle` or empty) and, not sending it, leaves it as it was.
 
+## The switch of the orders to Klipper and OctoPrint printers
+
+One new switch, `printer3d_lan_enabled` (group `machines`, `write.via = "policy"`, **on** by default), and one new error code, `printer_lan_off` (`409`), which needs its sentence in the eight languages. The page that draws the settings from the contract shows the switch by itself; switching it **on** again lowers the security, so it sends `account_password` (and `code`). A client keeps pause, cancel and the emergency stop of a 3D printer usable whatever the switch says. Studio has the copy of the contract and of the error codes; the Android and iOS apps have still to copy them.
+
 ## Updating the firmware of a drilling node
 
 One new switch, `node_update_enabled` (group `machines`, `write.via = "policy"`, off by default), and the routes under `/api/v1/node-updates` (`docs/NODE_UPDATE.md`). The new error codes, each needs its sentence in the eight languages: `node_update_off`, `unknown_update_node`, `bad_update_node`, `update_node_exists`, `bad_firmware_image`, `firmware_unsigned`, `firmware_wrong_node`, `firmware_not_newer`, `node_unreachable`, `node_update_disabled`, `node_update_refused` and `nothing_staged`. A client shows the screen only while `GET /api/v1/node-updates` answers `enabled: true` and only to a person who is an administrator; shows the key once, when the node is registered; sends the image, shows `from_version` and `version`, asks for the confirmation and only then sends `confirm: true`; says that the node restarts and asks `info` again to show the version. It never sends the confirmation by itself. For the other nodes the update is still made at their panel.
@@ -64,7 +68,7 @@ A change of behaviour: `jog`, `laser/test-fire` and `hold` answer `409 hand_moti
 
 ## The contract of the settings
 
-`docs/settings-contract.json` lists every key of `server.cfg` (173 today): its group, type (`boolean`, `integer`, `string`, `list`), range, default and unit, whether a change is in
+`docs/settings-contract.json` lists every key of `server.cfg` (184 today): its group, type (`boolean`, `integer`, `string`, `list`), range, default and unit, whether a change is in
 force at once (`apply: "now"`) or read when the server starts (`apply: "restart"`), the route that writes it, the role and scope it needs, whether it is a secret, the kind of
 risk (`none`, `security`, `exposure`, `capacity`, `machine`, `data`) and three texts in each of the eight languages (en, es, de, fr, it, ja, zh and pt of Portugal): the `label`,
 a short `help` and the `warning` (how a change is applied and what it risks). The same document, with the value in force of every key that is not a secret in `values` and the

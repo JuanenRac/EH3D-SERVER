@@ -4324,6 +4324,58 @@
       }
     },
     {
+      "key": "printer3d_lan_enabled",
+      "group": "machines",
+      "type": "boolean",
+      "default": true,
+      "apply": "now",
+      "write": {
+        "via": "policy",
+        "method": "PUT",
+        "path": "/api/v1/auth/policy",
+        "body": {
+          "key": "printer3d_lan_enabled",
+          "value": "<value>",
+          "confirm_weak": "<true when the new value is looser than recommended>"
+        }
+      },
+      "role": "admin",
+      "scope": "admin:policy",
+      "confirm_when_looser": true,
+      "secret": false,
+      "risk": "exposure",
+      "label": {
+        "en": "Orders to Klipper and OctoPrint printers",
+        "es": "Órdenes a impresoras Klipper y OctoPrint",
+        "de": "Befehle an Klipper- und OctoPrint-Drucker",
+        "fr": "Ordres aux imprimantes Klipper et OctoPrint",
+        "it": "Comandi alle stampanti Klipper e OctoPrint",
+        "ja": "Klipper と OctoPrint のプリンターへの命令",
+        "zh": "向 Klipper 和 OctoPrint 打印机发送指令",
+        "pt": "Ordens para impressoras Klipper e OctoPrint"
+      },
+      "help": {
+        "en": "On: the server prints, heats and moves on real printers. Off: it reads them and can only pause, cancel, switch heaters off and send the emergency stop.",
+        "es": "Encendido: el servidor imprime, calienta y mueve impresoras reales. Apagado: las lee y solo puede pausar, cancelar, apagar calentadores y enviar la parada de emergencia.",
+        "de": "An: Der Server druckt, heizt und bewegt echte Drucker. Aus: Er liest sie und kann nur pausieren, abbrechen, Heizungen ausschalten und den Not-Halt senden.",
+        "fr": "Activé : le serveur imprime, chauffe et déplace de vraies imprimantes. Désactivé : il les lit et peut seulement mettre en pause, annuler, couper les chauffages et envoyer l'arrêt d'urgence.",
+        "it": "Acceso: il server stampa, riscalda e muove stampanti reali. Spento: le legge e può solo mettere in pausa, annullare, spegnere i riscaldatori e inviare l'arresto di emergenza.",
+        "ja": "オン: サーバーは実機で印刷・加熱・移動を行います。オフ: 読み取りに加え、一時停止、キャンセル、ヒーターのオフ、非常停止のみ送れます。",
+        "zh": "开启：服务器可在真实打印机上打印、加热和移动。关闭：只读取状态，仅能暂停、取消、关闭加热器和发送急停。",
+        "pt": "Ligado: o servidor imprime, aquece e move impressoras reais. Desligado: lê-as e só pode pausar, cancelar, desligar os aquecedores e enviar a paragem de emergência."
+      },
+      "warning": {
+        "en": "Takes effect at once. Turning it on makes the server, or a feature of it, reachable from outside or lets it run a program.",
+        "es": "Se aplica al instante. Activarlo hace accesible el servidor, o una función suya, desde fuera o le permite ejecutar un programa.",
+        "de": "Wirkt sofort. Aktiviert, ist der Server oder eine Funktion von außen erreichbar oder führt ein Programm aus.",
+        "fr": "Prend effet immédiatement. Activé, il rend le serveur, ou une fonction, joignable de l'extérieur ou lui fait exécuter un programme.",
+        "it": "Ha effetto subito. Attivandolo il server, o una sua funzione, diventa raggiungibile dall'esterno o può eseguire un programma.",
+        "ja": "すぐに反映されます。有効にすると、サーバーまたはその機能が外部から到達可能になるか、プログラムを実行します。",
+        "zh": "立即生效。开启后，服务器或其某项功能可从外部访问，或会运行外部程序。",
+        "pt": "Aplica-se de imediato. Ativado, torna o servidor, ou uma função dele, acessível a partir do exterior ou deixa-o executar um programa."
+      }
+    },
+    {
       "key": "push_enabled",
       "group": "network",
       "type": "boolean",

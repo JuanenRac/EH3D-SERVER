@@ -52,6 +52,7 @@ impl Printer3dPlugin {
             timeout_s: st.cfg.bambu_lan_timeout_s,
         };
         cfg.public_addresses = st.cfg.printer_public_addresses;
+        cfg.orders = st.policy.printer_orders();
         Ok(cfg)
     }
 }

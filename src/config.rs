@@ -66,6 +66,9 @@ pub struct ServerConfig {
     /// Whether the server reaches a real Bambu Lab printer over the LAN (MQTT over TLS on `bambu_lan_port`, the certificate of the printer pinned by its fingerprint). Off by
     /// default: with it off, only the simulated printer (`host` is `sim`) is served. It is a switch of the security page and takes effect at once.
     pub bambu_lan_enabled: bool,
+    /// Whether orders leave for a 3D printer behind Klipper (Moonraker) or OctoPrint. On by default. Off: its state is still read and nothing is sent to it but the
+    /// emergency stop. It is a switch of the security page and takes effect at once.
+    pub printer3d_lan_enabled: bool,
     /// The port of the MQTT broker of a Bambu Lab printer in LAN mode (1 to 65535).
     pub bambu_lan_port: u16,
     /// How long, in seconds, the connection to a Bambu Lab printer and each of its answers may take (1 to 60).
@@ -488,6 +491,7 @@ impl Default for ServerConfig {
             compat_write: false,
             slice_enabled: false,
             bambu_lan_enabled: false,
+            printer3d_lan_enabled: true,
             bambu_lan_port: 8883,
             bambu_lan_timeout_s: 5,
             bambu_allow_files_read: false,
@@ -996,6 +1000,7 @@ pub fn parse(text: &str) -> Result<ServerConfig, String> {
             "compat_write" => c.compat_write = flag(&key, value).map_err(at)?,
             "slice_enabled" => c.slice_enabled = flag(&key, value).map_err(at)?,
             "bambu_lan_enabled" => c.bambu_lan_enabled = flag(&key, value).map_err(at)?,
+            "printer3d_lan_enabled" => c.printer3d_lan_enabled = flag(&key, value).map_err(at)?,
             "bambu_lan_port" => {
                 c.bambu_lan_port = number(&key, value, 1, 65_535).map_err(at)? as u16
             }
