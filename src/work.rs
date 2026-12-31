@@ -1228,6 +1228,9 @@ impl AppState {
         if self.update_restart_pending() {
             return Err(WError::UpdatePending.into());
         }
+        if self.closing() {
+            return Err(WError::MachineBusy.into());
+        }
         if let Some(h) = hash {
             let authorized_other = job
                 .authorization
@@ -1297,6 +1300,9 @@ impl AppState {
         let job = self.work_job(id)?;
         if job.state != WorkState::Paused {
             return Err(WError::NotInState.into());
+        }
+        if self.closing() {
+            return Err(WError::MachineBusy.into());
         }
         let plugin = self.work_plugin(&job)?;
         plugin.resume(self, &job.machine, &job.native)?;
@@ -1445,7 +1451,7 @@ impl AppState {
 
     /// The machines whose plugin says that the queue starts by itself (a switch of the machine, off by default) take the oldest queued job when they are free.
     fn work_auto_start(self: &Arc<Self>) {
-        if self.update_restart_pending() {
+        if self.closing() || self.update_restart_pending() {
             return;
         }
         let waiting: Vec<(String, String, String, String)> = {

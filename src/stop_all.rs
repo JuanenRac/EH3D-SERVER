@@ -146,6 +146,56 @@ pub fn active_job(st: &Arc<AppState>, machine: &str) -> Option<String> {
         .map(|j| j.id.clone())
 }
 
+/// For the end of the server: the stop of every machine that has a job of the queue running or held, except the ones that go on by themselves (a 3D printer runs
+/// its program). Each on a thread of its own, and no longer than `limit` is waited for them.
+pub fn halt_running(st: &Arc<AppState>, limit: Duration) {
+    let who = Identity {
+        name: "server".into(),
+        role: crate::auth::Role::Admin,
+        is_token: false,
+        token_id: None,
+        scopes: None,
+        template: None,
+        uid: None,
+        expires: None,
+    };
+    let (told, heard) = mpsc::channel::<()>();
+    let mut asked_of = 0usize;
+    for plugin in st.plugins.all() {
+        if !plugin.moves() || !plugin.stops_at_shutdown() {
+            continue;
+        }
+        for m in plugin.machines(st) {
+            if active_job(st, &m.id).is_none() {
+                continue;
+            }
+            let (st, plugin, who, told) = (st.clone(), plugin.clone(), who.clone(), told.clone());
+            let spawned = std::thread::Builder::new()
+                .name("shutdown-stop".into())
+                .spawn(move || {
+                    let _ = catch_unwind(AssertUnwindSafe(|| plugin.halt(&st, &m.id, &who)));
+                    let _ = told.send(());
+                });
+            match spawned {
+                Ok(_) => asked_of += 1,
+                Err(e) => {
+                    eprintln!("eh3d-server: a thread of the stop at the end did not start ({e})")
+                }
+            }
+        }
+    }
+    drop(told);
+    let end = Instant::now() + limit;
+    for _ in 0..asked_of {
+        if heard
+            .recv_timeout(end.saturating_duration_since(Instant::now()))
+            .is_err()
+        {
+            break;
+        }
+    }
+}
+
 /// The stop of a machine with no emergency stop of its own: the job of the queue that is active on it is stopped, and the plugin is read again.
 pub fn halt_by_job(
     st: &Arc<AppState>,

@@ -67,6 +67,8 @@ pub struct AppState {
     pub started: std::time::Instant,
     /// Whether a backup or a restore is in progress (one at a time).
     pub backup_busy: Arc<std::sync::atomic::AtomicBool>,
+    /// The server is stopping: nothing is started or resumed any more.
+    closing: std::sync::atomic::AtomicBool,
     pub auth: Mutex<Auth>,
     pub machines: Mutex<Machines>,
     /// The limits of the deleted machines. Taken after the book of the machines, never before it.
@@ -129,6 +131,9 @@ pub struct AppState {
     /// The 3D printers the server watches (read only) and what they said last.
     pub printers: crate::printers::Printers,
 }
+
+/// How long the end of the server waits for the machines of the plugins to take their stop (the service has 15 seconds).
+const SHUTDOWN_STOP_WAIT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, PartialEq)]
 pub enum StartError {
@@ -311,6 +316,7 @@ impl AppState {
             settings_writing: Default::default(),
             started: std::time::Instant::now(),
             backup_busy: Default::default(),
+            closing: Default::default(),
             auth: Mutex::new(auth),
             machines: Mutex::new(machines),
             limit_memory: Mutex::new(limit_memory),
@@ -407,6 +413,9 @@ impl AppState {
     pub fn start_job(self: &Arc<Self>, id: &str, by: &str) -> Result<(), StartError> {
         if self.update_restart_pending() {
             return Err(StartError::UpdatePending);
+        }
+        if self.closing() {
+            return Err(StartError::MachineBusy);
         }
         let (machine_id, request) = {
             let jobs = self.jobs.locked();
@@ -1025,8 +1034,15 @@ impl AppState {
         Some((id, taken))
     }
 
+    /// Whether the server is stopping.
+    pub fn closing(&self) -> bool {
+        self.closing.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// Stops every running job: for the end of the server, which never leaves a machine moving on its own.
-    pub fn stop_all(&self) {
+    pub fn stop_all(self: &Arc<Self>) {
+        self.closing
+            .store(true, std::sync::atomic::Ordering::SeqCst);
         {
             let mut jobs = self.jobs.locked();
             let active: Vec<String> = jobs
@@ -1048,6 +1064,10 @@ impl AppState {
         }
         for run in &gcode {
             run.cancel();
+        }
+        // the jobs of the machine plugins; looked at twice, for one that was being started when the server began to stop
+        for _ in 0..2 {
+            crate::stop_all::halt_running(self, SHUTDOWN_STOP_WAIT);
         }
         // a stop of a G-code job waits for the machine to stand still before its reset: the server does not leave before it is out
         for _ in 0..50.max((self.cfg.grbl_stop_wait_s + 2) * 10) {
