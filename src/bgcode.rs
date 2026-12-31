@@ -26,6 +26,8 @@ pub const MAGIC: &[u8; 4] = b"GCDE";
 
 /// The most bytes a block may give once it is read, unless the caller says another number.
 pub const DEFAULT_MAX_BLOCK: usize = 64 * 1024 * 1024;
+/// The most thumbnails of one file (their bytes together are held to the limit of one block).
+pub const MAX_THUMBNAILS: usize = 32;
 
 /// A refusal. `code` is one of the codes of the catalog of errors (`bad_bgcode` or `bgcode_unsupported`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -358,6 +360,18 @@ pub fn read(bytes: &[u8], limits: &Limits) -> Result<Bgcode, BgError> {
                         kind.name()
                     ));
                 }
+            }
+        }
+        // each thumbnail is held in memory once unpacked: their number and their sum are limited before the next one is unpacked
+        if matches!(kind, Kind::Thumbnail) {
+            let held: usize = file.thumbnails.iter().map(|t| t.data.len()).sum();
+            if file.thumbnails.len() >= MAX_THUMBNAILS
+                || held.saturating_add(size) > limits.max_block
+            {
+                return bad(format!(
+                    "the thumbnails are more than {MAX_THUMBNAILS} or than the {} bytes allowed",
+                    limits.max_block
+                ));
             }
         }
         let raw = decompress(kind, compression, &bytes[data_at..data_end], size)?;
@@ -941,5 +955,14 @@ mod tests {
         let empty = write(&Bgcode::default(), &o).unwrap();
         assert_eq!(empty.len(), 10);
         assert_eq!(read(&empty, &Limits::default()).unwrap().gcode, "");
+    }
+
+    #[test]
+    fn a_file_with_thumbnails_without_end_is_refused() {
+        let mut many = sample();
+        let one = many.thumbnails[0].clone();
+        many.thumbnails = vec![one; 40];
+        let bytes = write(&many, &WriteOptions::default()).unwrap();
+        assert!(read(&bytes, &Limits::default()).is_err());
     }
 }

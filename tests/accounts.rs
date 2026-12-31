@@ -542,3 +542,28 @@ fn a_saved_login_is_taken_up_by_the_same_user_and_not_by_a_new_one_of_the_name()
     assert_eq!(updated.identify(&token, now).unwrap().owner(), "ana");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn a_change_the_disk_does_not_take_is_not_kept_in_memory() {
+    let s = server_with("accounts-disk", |_| {});
+    let _boss = admin(&s).await;
+    let now = eh3d_server::jobs::now();
+    // a folder where the temporary file goes makes the save fail
+    for name in ["users.tmp", "tokens.tmp"] {
+        std::fs::create_dir_all(s.dir.join(name)).unwrap();
+    }
+    let mut auth = s.state.auth.lock().unwrap();
+    assert!(auth
+        .add_user("eve", eh3d_server::auth::Role::Viewer, "una-clave-larga")
+        .is_err());
+    assert!(auth
+        .create_token("bot", eh3d_server::auth::Role::Viewer, now, None)
+        .is_err());
+    assert!(auth.tokens().is_empty());
+    for name in ["users.tmp", "tokens.tmp"] {
+        std::fs::remove_dir_all(s.dir.join(name)).unwrap();
+    }
+    // the name was not taken by the attempt that failed
+    auth.add_user("eve", eh3d_server::auth::Role::Viewer, "una-clave-larga")
+        .unwrap();
+}

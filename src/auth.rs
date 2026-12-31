@@ -849,7 +849,10 @@ impl Auth {
             hash,
             disabled: false,
         });
-        self.save_users()?;
+        // what the disk did not take is not kept in memory either: the set-up can be asked again
+        self.save_users().inspect_err(|_| {
+            self.users.pop();
+        })?;
         self.setup_code = None;
         Ok(())
     }
@@ -1806,7 +1809,9 @@ impl Auth {
             hash,
             disabled: false,
         });
-        self.save_users()
+        self.save_users().inspect_err(|_| {
+            self.users.pop();
+        })
     }
 
     /// Changes the role, the password or the disabled state of a user; what is `None` stays.
@@ -1828,6 +1833,7 @@ impl Auth {
         if demotes && self.admins() <= 1 {
             return Err(AuthError::LastAdmin);
         }
+        let before = self.users[index].clone();
         if let Some(p) = password {
             if !self.policy.allows(name, p) {
                 return Err(AuthError::WeakPassword);
@@ -1843,7 +1849,9 @@ impl Auth {
         // whatever changed, the sessions already open must meet the new state
         self.sessions.retain(|_, s| s.who.name != name);
         self.save_sessions(crate::jobs::now());
-        self.save_users()
+        self.save_users().inspect_err(|_| {
+            self.users[index] = before;
+        })
     }
 
     pub fn delete_user(&mut self, name: &str) -> Result<(), AuthError> {
@@ -1861,10 +1869,12 @@ impl Auth {
         // the second step goes with the user: a file that cannot be written leaves both
         self.totp.remove(&self.users[index].uid.clone())?;
         self.code_failures.remove(name);
-        self.users.remove(index);
+        let gone = self.users.remove(index);
         self.sessions.retain(|_, s| s.who.name != name);
         self.save_sessions(crate::jobs::now());
-        self.save_users()
+        self.save_users().inspect_err(|_| {
+            self.users.insert(index, gone);
+        })
     }
 
     /// A person changes their own password. Wrong old passwords count like wrong passwords of a login: somebody holding an open session cannot guess the password
@@ -1999,21 +2009,26 @@ impl Auth {
             template: template.map(str::to_string),
             scopes: kept,
         });
-        self.save_tokens()?;
+        self.save_tokens().inspect_err(|_| {
+            self.tokens.pop();
+        })?;
         Ok((id, secret))
     }
 
     /// Gives a token a new secret and takes the old one out of use at once; the id, the scopes and the expiry stay. The new secret is returned this once.
     pub fn rotate_token(&mut self, id: &str) -> Result<String, AuthError> {
         let secret = format!("{TOKEN_PREFIX}{}", random_hex(24));
-        let token = self
+        let index = self
             .tokens
-            .iter_mut()
-            .find(|t| t.id == id)
+            .iter()
+            .position(|t| t.id == id)
             .ok_or(AuthError::UnknownToken)?;
-        token.hash = sha(&secret);
-        token.last_used = None;
-        self.save_tokens()?;
+        let before = self.tokens[index].clone();
+        self.tokens[index].hash = sha(&secret);
+        self.tokens[index].last_used = None;
+        self.save_tokens().inspect_err(|_| {
+            self.tokens[index] = before;
+        })?;
         Ok(secret)
     }
 
@@ -2023,8 +2038,10 @@ impl Auth {
             .iter()
             .position(|t| t.id == id)
             .ok_or(AuthError::UnknownToken)?;
-        self.tokens.remove(index);
-        self.save_tokens()
+        let gone = self.tokens.remove(index);
+        self.save_tokens().inspect_err(|_| {
+            self.tokens.insert(index, gone);
+        })
     }
 }
 

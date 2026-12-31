@@ -34,6 +34,9 @@ All notable changes to this project are documented here.
 - A laser program that moves Z is refused: the machine declares no travel of Z and the move went to the controller unchecked.
 - A manual list for a 3D printer that ends in relative distances or in inches is refused: the next list was judged as absolute millimetres.
 - A print on a Marlin or Bambu printer on the LAN starts when the name of its file is longer than the card takes or has blanks: the card gets a short name.
+- A damaged file of the artifact store or of the project store is written again when its bytes are uploaded once more, and an upload made in parts reaches the disk before its record.
+- A user or a token that cannot be saved is not created, changed or removed in memory either.
+- A `.bgcode` with more than 32 thumbnails, or thumbnails over the size of a block in all, is refused and can no longer take all the memory.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 

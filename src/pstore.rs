@@ -318,6 +318,14 @@ pub struct PutOutcome {
     pub created: bool,
 }
 
+/// Writes the bytes under their hash unless the file there already holds them: a damaged copy is written again from the good one.
+fn keep_blob(path: &Path, bytes: &[u8]) -> Result<(), PError> {
+    if std::fs::read(path).is_ok_and(|on_disk| on_disk == bytes) {
+        return Ok(());
+    }
+    store::write_durable(path, bytes, false).map_err(|_| PError::Storage)
+}
+
 /// Adds a version of `name` to `work`: the quotas, the bytes on the disk, the record and the dropping of the versions past the limit. The caller saves.
 #[allow(clippy::too_many_arguments)]
 fn apply_put(
@@ -348,6 +356,7 @@ fn apply_put(
     let current = work.files.get(name).and_then(|f| f.current()).cloned();
     if let Some(cur) = &current {
         if cur.sha256 == sha {
+            keep_blob(&blob_path(root, work, &sha), bytes)?;
             return Ok(PutOutcome {
                 version: cur.clone(),
                 created: false,
@@ -364,10 +373,7 @@ fn apply_put(
     if !known && work.bytes() + bytes.len() as u64 > limits.max_project {
         return Err(PError::Quota("the project would pass project_max_mb"));
     }
-    let path = blob_path(root, work, &sha);
-    if !path.is_file() {
-        store::write_durable(&path, bytes, false).map_err(|_| PError::Storage)?;
-    }
+    keep_blob(&blob_path(root, work, &sha), bytes)?;
     let version = Version {
         n: work
             .files
@@ -1330,6 +1336,43 @@ mod tests {
         let again = PBook::open(&cfg).unwrap();
         let (v, path) = again.locate("pcb", &p.id, &ana, "a.txt", None).unwrap();
         assert_eq!(read_verified(&path, &v).unwrap(), b"hello");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_file_uploaded_again_repairs_the_bytes_that_were_damaged() {
+        fn find(dir: &Path, name: &str) -> Option<PathBuf> {
+            std::fs::read_dir(dir).ok()?.flatten().find_map(|e| {
+                let path = e.path();
+                if path.is_dir() {
+                    find(&path, name)
+                } else {
+                    (e.file_name().to_string_lossy() == name).then_some(path)
+                }
+            })
+        }
+        let (mut b, d) = book("repair", |_| {});
+        let ana = person("ana", Role::Operator);
+        let p = b.create("studio", &ana, "front panel", 100).unwrap();
+        let first = b
+            .put_file("studio", &p.id, &ana, "a.gbr", b"one", None, "", 101)
+            .unwrap();
+        let blob = find(&d, &first.version.sha256).unwrap();
+        std::fs::write(&blob, b"o").unwrap();
+        let again = b
+            .put_file(
+                "studio",
+                &p.id,
+                &ana,
+                "a.gbr",
+                b"one",
+                Some(&first.version.sha256),
+                "",
+                102,
+            )
+            .unwrap();
+        assert!(!again.created);
+        assert_eq!(std::fs::read(&blob).unwrap(), b"one");
         let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -415,10 +415,15 @@ impl ArtifactStore {
             .sum()
     }
 
-    /// Stores the bytes under their hash unless they are already there (a second copy is thrown away: the first stays).
+    /// Whether the bytes on the disk under this hash are the ones it names.
+    fn blob_is_whole(path: &Path, sha: &str) -> bool {
+        std::fs::read(path).is_ok_and(|b| sha256_hex(&b) == sha)
+    }
+
+    /// Stores the bytes under their hash unless they are already there, whole (a second copy is thrown away: the first stays; a damaged one is written again).
     pub fn put_blob(&self, sha: &str, bytes: &[u8]) -> io::Result<()> {
         let path = self.blob_path(sha);
-        if path.is_file() {
+        if Self::blob_is_whole(&path, sha) {
             return Ok(());
         }
         store::write_durable(&path, bytes, false)
@@ -623,14 +628,26 @@ impl ArtifactStore {
             return Err(ArtifactError::HashMismatch);
         }
         let blob = self.blob_path(&sha);
-        if blob.is_file() {
+        if Self::blob_is_whole(&blob, &sha) {
             // the same bytes are stored already: the copy that arrived is thrown away
             let _ = std::fs::remove_file(&path);
         } else {
             if let Some(dir) = blob.parent() {
                 std::fs::create_dir_all(dir).map_err(|_| ArtifactError::Storage)?;
             }
+            // the bytes reach the disk before the record that names them does: a power cut must not leave a record of an empty or short file
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&path)
+                .and_then(|f| f.sync_all())
+                .map_err(|_| ArtifactError::Storage)?;
             std::fs::rename(&path, &blob).map_err(|_| ArtifactError::Storage)?;
+            #[cfg(unix)]
+            if let Some(dir) = blob.parent() {
+                std::fs::File::open(dir)
+                    .and_then(|d| d.sync_all())
+                    .map_err(|_| ArtifactError::Storage)?;
+            }
         }
         self.uploads.retain(|u| u.id != id);
         let _ = self.save_uploads();
@@ -1392,5 +1409,17 @@ mod tests {
         assert!(visible_to(&r, &who("bob", Role::Admin)));
         let t = totals(&[r.clone(), record("a-2", "s", 5, "ana")]);
         assert_eq!(t["ana"], (2, 6));
+    }
+
+    #[test]
+    fn a_damaged_blob_is_written_again_when_its_bytes_come_back() {
+        let d = dir("repair");
+        let st = ArtifactStore::open(&d).unwrap();
+        let sha = sha256_hex(b"hello");
+        st.put_blob(&sha, b"hello").unwrap();
+        std::fs::write(st.blob_path(&sha), b"hel").unwrap();
+        st.put_blob(&sha, b"hello").unwrap();
+        assert_eq!(st.read_blob(&sha).unwrap(), b"hello");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
