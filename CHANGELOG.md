@@ -4,6 +4,7 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- `docs/CLIENT_SYNC.md` says that Studio has the parked nozzles button, the versions of the nodes and the outputs of a head.
 - The workflows build against the newest released versions of the shared libraries of the suite.
 
 ### Added
