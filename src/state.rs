@@ -308,6 +308,8 @@ impl AppState {
                 crate::updates::Updates::new(d, env!("CARGO_PKG_VERSION"), cfg.studio_dir.clone());
             // nothing is being uploaded yet: what is half written was left by a server that stopped
             updates.clean_inbox(std::time::Duration::ZERO);
+            // a restart that waited for a person is done: this server is it
+            updates.forget_restart_waiting();
             updates
         });
         let state = Arc::new(AppState {
@@ -576,6 +578,8 @@ impl AppState {
             confirm_pause_resume: self.cfg.grbl_laser_pause_confirm && machine.is_laser(),
             expected_mm: resume_at_mm.filter(|_| program.resume),
             tolerance_mm: self.cfg.resume_position_tolerance_um as f64 / 1000.0,
+            keepouts: machine.keepouts.clone(),
+            keepout_margin_mm: machine.keepout_margin(),
         };
         let run = GcodeRun::start_with(
             machine.connection.clone(),

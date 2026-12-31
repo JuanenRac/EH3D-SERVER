@@ -547,14 +547,48 @@ async fn a_project_goes_in_and_out_as_an_eh3dproj_container() {
         names,
         vec!["layers/top.gbr", "project.json", "vision/a.json"]
     );
+    // a project that has files is imported over only with the tag it is at
+    let tag = imported.header("etag");
+    let bare = send(
+        &s,
+        Method::POST,
+        &format!("{url}/import"),
+        Some(&boss),
+        &[],
+        Some(bytes.clone()),
+        Some("application/octet-stream"),
+    )
+    .await;
+    assert_eq!(
+        bare.status,
+        StatusCode::PRECONDITION_REQUIRED,
+        "{}",
+        bare.json()
+    );
+    let stale = send(
+        &s,
+        Method::POST,
+        &format!("{url}/import"),
+        Some(&boss),
+        &[("if-match", "\"1\"")],
+        Some(bytes.clone()),
+        Some("application/octet-stream"),
+    )
+    .await;
+    assert_eq!(
+        stale.status,
+        StatusCode::PRECONDITION_FAILED,
+        "{}",
+        stale.json()
+    );
     // the same container again changes nothing
     let again = send(
         &s,
         Method::POST,
         &format!("{url}/import"),
         Some(&boss),
-        &[],
-        Some(bytes),
+        &[("if-match", tag.as_str())],
+        Some(bytes.clone()),
         Some("application/octet-stream"),
     )
     .await;

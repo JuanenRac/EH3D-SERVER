@@ -444,6 +444,44 @@ async fn what_is_uploaded_is_checked_against_the_limits_of_the_model_like_any_jo
 }
 
 #[tokio::test]
+async fn a_refused_upload_keeps_the_one_that_waits_and_a_person_s_job_is_never_replaced() {
+    let (s, boss, key) = ready("cw-replace", json!({})).await;
+    let (status, job) = call(
+        &s,
+        Method::POST,
+        "/api/v1/work/jobs",
+        Some(&boss),
+        Some(json!({"machine": "p1", "name": "part.gcode", "hold": true, "request": {"kind": "print", "text": PROGRAM}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{job}");
+    let (status, body) = upload(
+        &s,
+        "/server/files/upload",
+        &key,
+        "part.gcode",
+        PROGRAM.as_bytes(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = upload(
+        &s,
+        "/server/files/upload",
+        &key,
+        "part.gcode",
+        b"M104 S999\n",
+    )
+    .await;
+    assert!(status.is_client_error(), "{status} {body}");
+    let list = jobs(&s, &boss, "p1").await;
+    assert_eq!(
+        list.iter().filter(|j| j["state"] == "queued").count(),
+        2,
+        "the job of the person and the upload that was taken both wait: {list:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_program_starts_a_waiting_print_only_when_the_machine_lets_it() {
     let (s, boss, key) = ready("cw-start", json!({})).await;
     upload(

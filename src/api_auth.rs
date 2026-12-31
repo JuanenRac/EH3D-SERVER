@@ -108,6 +108,7 @@ async fn login(
     let max = s.cfg.auth_max_sessions;
     let state = s.clone();
     let result = tokio::task::spawn_blocking(move || {
+        crate::auth::check_apart(&state.auth, &b.name, &b.password, ip);
         let mut auth = state.auth.locked();
         match &b.station_key {
             // the application is the station's, whatever the client named
@@ -235,6 +236,10 @@ async fn motion_unlock(
     let (state, held) = (s.clone(), token.clone());
     let result = tokio::task::spawn_blocking(move || {
         let secs = state.cfg.motion_unlock_s;
+        let name = state.auth.locked().name_of_session(&held, now());
+        if let Some(name) = name {
+            crate::auth::check_apart(&state.auth, &name, &b.password, ip);
+        }
         state
             .auth
             .locked()

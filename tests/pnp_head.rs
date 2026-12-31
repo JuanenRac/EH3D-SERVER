@@ -450,6 +450,79 @@ async fn a_node_that_refuses_is_silent_or_is_not_a_head_switches_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_output_left_on_is_switched_off_on_a_node_that_is_switched_off_in_the_server() {
+    let s = nodes_on("pnph-off-disabled", true);
+    let boss = admin(&s).await;
+    let head = Node::default();
+    let id = register(&s, &boss, "head", &start_head(head.clone()).await, "").await;
+    let path = format!("/api/v1/pnp/nodes/{id}");
+    let (status, v) = call(
+        &s,
+        Method::PUT,
+        &path,
+        Some(&boss),
+        Some(json!({"enabled": false, "token": "********"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    for (what, body) in off_orders() {
+        let (status, v) = post(&s, &boss, &id, what, body).await;
+        assert_eq!(status, 200, "{what}: {v}");
+    }
+    assert_eq!(
+        orders(&head),
+        [
+            "POST /api/actuator?id=1&percent=0",
+            "POST /api/dispenser/stop"
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_job_is_not_resumed_while_a_node_of_the_machine_is_not_ready() {
+    let s = nodes_on("pnph-resume", true);
+    let boss = admin(&s).await;
+    let head = Node::default();
+    let id = register(&s, &boss, "head", &start_head(head.clone()).await, "p1").await;
+    let person = studio(&s, &boss).await;
+    unlock(&s, &person).await;
+    let (status, v) = post(&s, &boss, &id, "poll", None).await;
+    assert_eq!(status, 200, "{v}");
+    let (status, v) = call(
+        &s,
+        Method::POST,
+        "/api/v1/work/machines",
+        Some(&boss),
+        Some(json!({"id": "p1", "name": "p1", "plugin": "pnp", "settings": {"sim_rate": 0.001}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{v}");
+    let (status, job) = call(
+        &s,
+        Method::POST,
+        "/api/v1/work/jobs",
+        Some(&boss),
+        Some(json!({"machine": "p1", "name": "feeders", "request": {"kind": "load_feeders", "feeders": [{"slot": 1, "part": "A", "count": 10}]}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{job}");
+    let job_path = format!("/api/v1/work/jobs/{}", job["id"].as_str().unwrap());
+    let (status, v) = start(&s, &person, &format!("{job_path}/start")).await;
+    assert_eq!(status, 200, "{v}");
+    let (status, v) = start(&s, &person, &format!("{job_path}/pause")).await;
+    assert_eq!(status, 200, "{v}");
+    head.lock().unwrap().safe = true;
+    let (status, v) = post(&s, &boss, &id, "poll", None).await;
+    assert_eq!(status, 200, "{v}");
+    let (status, v) = start(&s, &person, &format!("{job_path}/resume")).await;
+    assert_eq!(
+        (status, v["error"].as_str()),
+        (409, Some("pnp_node_not_ready")),
+        "{v}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn nothing_is_switched_on_while_a_job_runs_on_the_machine_of_the_head() {
     let s = nodes_on("pnph-busy", true);
     let boss = admin(&s).await;

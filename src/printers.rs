@@ -414,9 +414,17 @@ impl Printers {
     /// Writes the list and the secrets. The copy the store would keep of the secrets is not kept: a key that is removed is gone.
     fn save(&self, inner: &Inner) -> Result<(), PrinterError> {
         let secrets = serde_json::to_vec_pretty(&inner.secrets).map_err(|_| PrinterError::Io)?;
+        let before = std::fs::read(&self.secrets_path).ok();
         store::write_durable(&self.secrets_path, &secrets, false).map_err(|_| PrinterError::Io)?;
         let list: Vec<&PrinterRecord> = inner.records.values().collect();
-        store::write_json(&self.path, &list).map_err(|_| PrinterError::Io)
+        store::write_json(&self.path, &list).map_err(|_| {
+            // the change is refused: the keys on disk are the ones of before too
+            let _ = match before {
+                Some(b) => store::write_durable(&self.secrets_path, &b, false),
+                None => std::fs::remove_file(&self.secrets_path),
+            };
+            PrinterError::Io
+        })
     }
 
     pub fn len(&self) -> usize {
@@ -869,6 +877,19 @@ mod tests {
             serial: serial.into(),
             ..sim("", "bambu_lan")
         }
+    }
+
+    #[test]
+    fn a_change_whose_list_cannot_be_saved_leaves_the_secrets_on_disk_as_before() {
+        let (p, dir) = registry("secret-undone", |_| {});
+        p.add(bambu("10.0.0.5", "01P00A111111111"), KEY).unwrap();
+        // a folder where the temporary file of the list goes: the list cannot be written, the secrets can
+        std::fs::create_dir(dir.join("printers.tmp")).unwrap();
+        assert!(p
+            .add(bambu("10.0.0.6", "03919C222222222"), "other-code")
+            .is_err());
+        let kept = std::fs::read_to_string(dir.join("printer-secrets.json")).unwrap();
+        assert!(!kept.contains("other-code"), "{kept}");
     }
 
     #[test]

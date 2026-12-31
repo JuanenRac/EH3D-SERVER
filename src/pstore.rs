@@ -443,17 +443,21 @@ impl PBook {
     pub fn open(cfg: &ServerConfig) -> io::Result<PBook> {
         let root = cfg.data_dir.join("pstore");
         let mut projects = HashMap::new();
-        if let Ok(apps) = std::fs::read_dir(root.join("apps")) {
-            for app in apps.flatten() {
-                let Ok(dirs) = std::fs::read_dir(app.path()) else {
-                    continue;
-                };
-                for dir in dirs.flatten() {
-                    if let Some(meta) =
-                        store::read_json::<ProjectMeta>(&dir.path().join("meta.json"))?
-                    {
-                        projects.insert(meta.id.clone(), meta);
-                    }
+        // only a folder that is not there yet is an empty store: with any other failure the server would start with no projects and say nothing
+        let apps = match std::fs::read_dir(root.join("apps")) {
+            Ok(apps) => Some(apps),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e),
+        };
+        for app in apps.into_iter().flatten() {
+            let app = app?;
+            if !app.path().is_dir() {
+                continue;
+            }
+            for dir in std::fs::read_dir(app.path())? {
+                if let Some(meta) = store::read_json::<ProjectMeta>(&dir?.path().join("meta.json"))?
+                {
+                    projects.insert(meta.id.clone(), meta);
                 }
             }
         }
@@ -658,7 +662,11 @@ impl PBook {
         if !work.deleted {
             return Err(PError::Unknown);
         }
-        let _ = std::fs::remove_dir_all(project_dir(&self.root, &work));
+        // a project whose bytes are still there is not told as removed: it would come back after a restart
+        match std::fs::remove_dir_all(project_dir(&self.root, &work)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(PError::Storage),
+            _ => {}
+        }
         self.projects.remove(id);
         Ok(())
     }
@@ -777,17 +785,22 @@ impl PBook {
         self.commit(work)
     }
 
-    /// Writes many files at once, each as a new version (the ones that did not change are left). Everything or nothing.
+    /// Writes many files at once, each as a new version (the ones that did not change are left). Everything or nothing. A project that has or had files needs
+    /// `if_match`, the tag of the project it was read with, unless the settings say otherwise: a container made from an older state does not go over later work.
     pub fn import(
         &mut self,
         app: &str,
         id: &str,
         who: &Identity,
         entries: Vec<(String, Vec<u8>)>,
+        if_match: Option<&str>,
         at: u64,
     ) -> Result<Vec<(String, Version, bool)>, PError> {
         let mut work = self.visible_copy(app, id, who)?;
         check_lock(&work, who, at)?;
+        if !work.files.is_empty() || if_match.is_some() {
+            self.precondition(if_match, &work.rev.to_string())?;
+        }
         let mut done = Vec::new();
         for (name, bytes) in &entries {
             match apply_put(
@@ -995,6 +1008,32 @@ mod tests {
         };
         edit(&mut cfg);
         (PBook::open(&cfg).unwrap(), d)
+    }
+
+    #[test]
+    fn a_project_whose_bytes_cannot_be_removed_is_not_told_as_removed() {
+        let (mut b, d) = book("purge-fails", |_| {});
+        let ana = person("ana", Role::Admin);
+        let p = b.create("studio", &ana, "board", 1).unwrap();
+        b.soft_delete("studio", &p.id, &ana, 2).unwrap();
+        // a file where the folder of the project was: it cannot be removed as a folder
+        let folder = d.join("pstore").join("apps").join("studio").join(&p.id);
+        std::fs::remove_dir_all(&folder).unwrap();
+        std::fs::write(&folder, b"x").unwrap();
+        assert_eq!(b.purge("studio", &p.id, &ana), Err(PError::Storage));
+    }
+
+    #[test]
+    fn a_project_folder_that_cannot_be_read_is_not_taken_for_an_empty_store() {
+        let d = dir("unreadable");
+        std::fs::create_dir_all(d.join("pstore")).unwrap();
+        // a file where the folder should be: it is there and cannot be listed
+        std::fs::write(d.join("pstore").join("apps"), b"x").unwrap();
+        let cfg = ServerConfig {
+            data_dir: d,
+            ..ServerConfig::default()
+        };
+        assert!(PBook::open(&cfg).is_err());
     }
 
     #[test]

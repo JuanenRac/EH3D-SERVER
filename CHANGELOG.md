@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Before updating
+
+- Importing an `.eh3dproj` into a project that has files now needs `If-Match` with the `ETag` of the project (`428 precondition_required` without it, `412 precondition_failed` when it changed). Applications that do not send it can only import into an empty project until they are updated. `project_require_if_match = no` turns the check off, as for the other writes.
+
 ### Added
 
 - The node of the drill head can be reached over HTTPS: `head_address = https://host` and `head_certificate` (the SHA-256 fingerprint of its certificate) in the configuration of the machine. The token is sent only after the node showed that certificate, and never over plain HTTP for such a machine.
@@ -13,6 +17,8 @@ All notable changes to this project are documented here.
 - A node registered for firmware updates as `http` that only answers over HTTPS says so, instead of that its server updates are off.
 - A node of the drill head that keeps the connection open after its answer is no longer told as not answering.
 - The latch of an emergency stop of a laser, CNC or 3D printer machine is kept on disk and is still there after the server starts again.
+- A restart of the server for an update or for putting the version before back is no longer done when the mark of the open jobs is damaged or old, which was read as "no job is running": a person confirms it (`POST /api/v1/updates/restart`), seeing the jobs it stops. **Changes behaviour.** Tried without systemd only.
+- A G-code job that goes on after a stop is not resumed when its way back goes through a keep-out box of the machine (new `keepouts` and `keepout_margin_mm` of a machine; none are set until somebody adds them), nor, with boxes set, when the program works in `G55` to `G59`. Tried on the simulator only.
 - A stop of the server (also a restart for an update) stops the laser, CNC and other jobs of the machine plugins that run or are held, and from then on starts and resumes nothing. A 3D printer goes on with its print.
 - The check of a pick-and-place head no longer counts once the node stops answering or starts again.
 - A damaged inspection profile is answered as an error and no longer replaced by the standard one without a word.
@@ -59,6 +65,36 @@ All notable changes to this project are documented here.
 - Looking for updates with no network ends as an error and keeps the last list, instead of saying there is nothing new.
 - Verifying a program says whether the travel was checked, and reports a first rapid move that goes into the material.
 - A new address for a node needs its token again: the kept token is not sent to the new one.
+- An emergency stop is carried out whatever body comes with it, and a CNC machine whose stored settings cannot be read is still stopped and latched.
+- A printer that does not answer no longer delays the reading of the other machines, the stop of a laser whose door is opened or the job mark the update helper reads.
+- A job the queue of a printer cannot start is tried three times and then left held with the reason and a notification, instead of being sent over and over without a word.
+- The check of a password no longer holds the lock every request needs, so several logins at once cannot delay a stop; wrong old passwords of a password change count by address also without the second step.
+- A dispenser or actuator can be switched off also on a head node that is switched off in the server.
+- Changing the address of the controller of a laser no longer leaves the new link without the connection the emergency stop uses, nor ends the job that waits for it.
+- A Bambu Lab printer on the LAN whose first report does not say what it is doing is no longer shown as free and cold.
+- A held pick-and-place job is not resumed while a node of the machine is not ready.
+- The service unit gives the server 90 seconds to stop its machines, more than the longest `grbl_stop_wait_s`; it killed it at 15.
+- The light ring of the head is put back as it was also when the picture of an inspection fails.
+- The video of the camera of a head ends within 30 seconds when the login that opened it ends, like the events.
+- A file a program uploads replaces the waiting one of the same name only after it has been accepted, and never a job a person queued.
+- Releasing a printer behind OctoPrint after an emergency stop no longer says it was rearmed: it says to rearm it by hand.
+- Hiding a project, registering a phone or changing a printer that cannot be saved is undone in memory and on disk; a project that cannot be removed is not told as removed, and a project folder that cannot be read stops the start instead of showing no projects.
+- The documentation says which clients exist, which packages a release has, what the compatibility routes of a printer take and where the protocol is described.
+- The documentation of the CNC and the 3D printer says that their emergency stop is open to any valid login, as it is.
+- A job that cannot be stored is not left in the queue nor in the memory of its machine.
+- Calibrating the camera of a head uses the scale the last check was made with, not the one saved now.
+- A file removed while the nightly backup is made no longer makes the whole copy fail, and the copy reaches the disk before it takes its name.
+- A `.bgcode` file with no G-code (cut before its program) is refused instead of being read as complete.
+- The announcement on the local network follows the address of the computer when it changes, instead of keeping the one it had when it started.
+- The simulated CNC says `Hold` while its job is paused, not `Run`.
+- The tests of the drilling plan and the tool changer that read the sample files of EH3D-DRILLPRO fail in CI when a file is missing or not understood, instead of passing without running.
+- The spoken status of a printer in Portuguese uses the word of Portugal for the print head.
+- The warning of a drill file without a unit says, in the eight languages, that the chosen format was used, instead of always naming mils.
+- The documentation of the head outputs says that a phone needs a recent unlock, not the password on every order.
+- The tests of the update helper that need Linux are skipped on Windows instead of failing.
+- The checks against the head node firmware and the documentation use fixed commits of those repositories, and the binaries are tested with the serial feature they are built with.
+- The sender of the phone notices forgets the jobs that were removed.
+- A project import no longer puts an old container over the later work of somebody else without a word.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 

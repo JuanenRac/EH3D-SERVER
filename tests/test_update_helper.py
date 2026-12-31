@@ -287,32 +287,60 @@ class UpdateHelper(unittest.TestCase):
         self.ask({"action": "apply", "components": ["server"]})
         self.assertEqual(self.run.calls, [["systemctl", "restart", "eh3d-server"]])
 
-    def test_a_mark_that_is_stale_in_the_future_broken_huge_or_a_link_says_nothing(self):
+    def test_a_damaged_or_old_mark_holds_the_restart_until_a_person_confirms_it(self):
+        import time
+        before = H.RESTART_WAIT_S
+        H.RESTART_WAIT_S = 0
+        try:
+            for body, why in (({"raw": "not json"}, "damaged"), ({"at": time.time() - 3600}, "old")):
+                self.run.calls.clear()
+                self.mark(1, **body)
+                self.ask({"action": "apply", "components": ["server"]})
+                self.assertEqual(self.run.calls, [], "no restart while it cannot be told whether a job runs")
+                self.assertEqual(self.folder.read("status.json")["state"], "error")
+                pending = self.folder.read("restart-pending.json")
+                self.assertEqual((pending["components"], pending["why"]), (["server"], why))
+                # another confirmation than the one that was shown restarts nothing
+                self.ask({"action": "restart", "components": ["server"], "confirmed": "another"})
+                self.assertEqual(self.run.calls, [])
+                # a mark that says a job is open holds it, also when it is confirmed
+                self.mark(2)
+                self.ask({"action": "restart", "components": ["server"], "confirmed": pending["id"]})
+                self.assertEqual(self.run.calls, [], "a job that is known is never stopped")
+                self.mark(1, **body)
+                self.ask({"action": "restart", "components": ["server"], "confirmed": pending["id"]})
+                self.assertEqual(self.run.calls[0], ["systemctl", "restart", "eh3d-server"])
+                self.assertEqual(self.folder.read("status.json")["state"], "done")
+                self.assertIsNone(self.folder.read("restart-pending.json"))
+        finally:
+            H.RESTART_WAIT_S = before
+
+    def test_a_mark_that_is_stale_in_the_future_broken_huge_or_a_link_tells_nothing(self):
         import os
         import time
         meet = self.root / "meet"
         now = time.time()
         self.mark(3, at=now - 3600)
-        self.assertEqual(H.jobs_open(meet), 0, "a leftover of a server that is not working")
+        self.assertIsNone(H.jobs_open(meet), "a leftover of a server that is not working")
         self.mark(3, at=now + 3600)
-        self.assertEqual(H.jobs_open(meet), 0, "dated in the future")
+        self.assertIsNone(H.jobs_open(meet), "dated in the future")
         for raw in ("not json", "[]", "{}", '{"active": "3", "at": %s}' % now, '{"active": true, "at": %s}' % now, '{"active": 3, "at": true}', '{"active": 3}'):
             self.mark(0, raw=raw)
-            self.assertEqual(H.jobs_open(meet), 0, raw)
+            self.assertIsNone(H.jobs_open(meet), raw)
         self.mark(0, raw=" " * (H.MAX_MARK + 10) + json.dumps({"active": 3, "at": now}))
-        self.assertEqual(H.jobs_open(meet), 0, "bigger than a mark can be")
+        self.assertIsNone(H.jobs_open(meet), "bigger than a mark can be")
         (meet / "jobs.json").unlink()
         self.assertEqual(H.jobs_open(meet), 0, "no mark")
         if H.NOFOLLOW:  # the helper runs on Linux only; where links are not refused on opening there is nothing to test
             outside = self.root / "outside.json"
             outside.write_text(json.dumps({"active": 3, "at": now}), encoding="utf-8")
             os.symlink(outside, meet / "jobs.json")
-            self.assertEqual(H.jobs_open(meet), 0, "a link is never followed")
+            self.assertIsNone(H.jobs_open(meet), "a link is never followed")
             (meet / "jobs.json").unlink()
         self.mark(3)
         self.assertEqual(H.jobs_open(meet), 3)
         self.mark(-4)
-        self.assertEqual(H.jobs_open(meet), 0, "a negative number is no jobs")
+        self.assertIsNone(H.jobs_open(meet), "a negative number is no jobs")
 
     def test_an_undo_of_the_server_waits_for_the_jobs_too(self):
         self.ask({"action": "apply", "components": ["server"]})
@@ -1110,6 +1138,7 @@ class UploadedRelease(unittest.TestCase):
         self.refused(self.install("kernel"), "say which components")
 
 
+@unittest.skipUnless(os.open in os.supports_dir_fd, "needs a system that opens a file inside an open folder (Linux)")
 class UploadedApp(unittest.TestCase):
     """The Android app uploaded from Studio: checked like any uploaded release (the signature is never left out) and left in the folder the server offers it from."""
 

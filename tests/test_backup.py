@@ -47,6 +47,25 @@ class Backup(unittest.TestCase):
         made = B.make_backup(self.source, self.dest)
         self.assertEqual(stat.S_IMODE(made.stat().st_mode), 0o600)
 
+    def test_a_file_removed_while_the_copy_is_made_does_not_cost_the_copy(self):
+        real = tarfile.TarFile.gettarinfo
+
+        def gone(tar, name=None, arcname=None, fileobj=None):
+            info = real(tar, name, arcname, fileobj)
+            if arcname == "data/requests/j1.json":
+                os.remove(name)
+            return info
+
+        tarfile.TarFile.gettarinfo = gone
+        try:
+            made = B.make_backup(self.source, self.dest)
+        finally:
+            tarfile.TarFile.gettarinfo = real
+        with tarfile.open(made) as tar:
+            names = tar.getnames()
+        self.assertIn("data/users.json", names)
+        self.assertNotIn("data/requests/j1.json", names)
+
     def test_two_runs_in_the_same_second_do_not_overwrite_each_other(self):
         first = B.make_backup(self.source, self.dest, now=1_000_000)
         second = B.make_backup(self.source, self.dest, now=1_000_000)

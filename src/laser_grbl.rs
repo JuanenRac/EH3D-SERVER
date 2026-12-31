@@ -611,8 +611,8 @@ pub struct GrblLinks {
     links: Mutex<HashMap<String, LinkState>>,
     /// The last job of each machine that went (or goes) to its controller.
     jobs: Mutex<HashMap<String, Arc<RealJob>>>,
-    /// A second handle of the connection of each link, for the emergency stop from any thread.
-    writers: Mutex<HashMap<String, TcpStream>>,
+    /// A second handle of the connection of each link, for the emergency stop from any thread, with the address it was opened to.
+    writers: Mutex<HashMap<String, (String, TcpStream)>>,
     /// The machines whose controller did not get an emergency stop: it goes first on the next connection.
     owed: Mutex<HashSet<String>>,
 }
@@ -627,8 +627,16 @@ impl GrblLinks {
         self.jobs.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn writers(&self) -> std::sync::MutexGuard<'_, HashMap<String, TcpStream>> {
+    fn writers(&self) -> std::sync::MutexGuard<'_, HashMap<String, (String, TcpStream)>> {
         self.writers.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Forgets the connection a link to `address` opened; the one of the link that took its place (the address was changed) stays.
+    fn drop_writer(&self, machine: &str, address: &str) {
+        let mut writers = self.writers();
+        if writers.get(machine).is_some_and(|(of, _)| of == address) {
+            writers.remove(machine);
+        }
     }
 
     /// Hands a job to the link of the machine: the link sends it at its next turn. A job of the machine that has not finished is refused.
@@ -698,7 +706,7 @@ impl GrblLinks {
                 "feed hold and soft reset sent to the controller".to_string(),
             )
         };
-        let through_link = self.writers().get(machine).map(|w| {
+        let through_link = self.writers().get(machine).map(|(_, w)| {
             let mut w: &TcpStream = w;
             w.write_all(&ESTOP_BYTES)
                 .map_err(|e| format!("the connection to the controller failed: {e}"))
@@ -744,7 +752,7 @@ impl GrblLinks {
             return Ok(());
         }
         let writers = self.writers();
-        let Some(w) = writers.get(machine) else {
+        let Some((_, w)) = writers.get(machine) else {
             return Err("the link to the controller is not connected".to_string());
         };
         let mut w: &TcpStream = w;
@@ -842,7 +850,8 @@ impl GrblLinks {
                             event("stop_sent_late", address);
                         }
                         if let Some(w) = line.writer() {
-                            self.writers().insert(machine.to_string(), w);
+                            self.writers()
+                                .insert(machine.to_string(), (address.to_string(), w));
                         }
                         stream = Some(line);
                         self.with(|l| {
@@ -895,7 +904,7 @@ impl GrblLinks {
                 if end != RealState::Done {
                     // after a reset or a failure the connection is opened again, so nothing that was on its way is taken for a new answer
                     stream = None;
-                    self.writers().remove(machine);
+                    self.drop_writer(machine, address);
                 }
                 continue;
             }
@@ -920,7 +929,7 @@ impl GrblLinks {
                 Err(e) => {
                     failures += 1;
                     if stream.take().is_some() {
-                        self.writers().remove(machine);
+                        self.drop_writer(machine, address);
                         event("lost", &e);
                     }
                     self.fail(machine, &e);
@@ -928,8 +937,12 @@ impl GrblLinks {
                 }
             }
         }
-        self.writers().remove(machine);
-        self.fail_waiting(machine, "the link to the controller ended");
+        // when the address was changed another link has the machine already: its connection and the job that waits for it are not of this one
+        self.drop_writer(machine, address);
+        let replaced = self.with(|l| l.get(machine).is_some_and(|st| st.address != address));
+        if !replaced {
+            self.fail_waiting(machine, "the link to the controller ended");
+        }
         self.with(|l| {
             if let Some(st) = l.get_mut(machine) {
                 if st.address == address {
@@ -1634,5 +1647,21 @@ mod tests {
         };
         assert!(!why.contains("soft reset sent"), "{why}");
         assert!(why.contains("physical stop"), "{why}");
+    }
+
+    #[test]
+    fn the_link_to_the_old_address_leaves_what_is_of_the_new_one() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let new = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let links = GrblLinks::default();
+        links.with(|l| {
+            l.entry("l1".into()).or_default().address = "new".into();
+        });
+        links.writers().insert("l1".into(), ("new".into(), new));
+        let job = RealJob::new("w1", "ana", program(4));
+        links.submit("l1", Arc::clone(&job)).unwrap();
+        links.run("l1", "old", || None, |_| {}, |_, _| {});
+        assert!(links.writers().contains_key("l1"));
+        assert_eq!(job.state(), RealState::Waiting);
     }
 }

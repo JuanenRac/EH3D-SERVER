@@ -76,25 +76,29 @@ impl Devices {
         {
             return Ok(false);
         }
-        list.retain(|d| d.token != token);
-        list.push(Device {
+        let mut next = list.clone();
+        next.retain(|d| d.token != token);
+        next.push(Device {
             token: token.to_string(),
             user: user.to_string(),
             added: now,
         });
-        store::write_json(&self.path, &*list)?;
+        // the list in memory changes only once it is on disk
+        store::write_json(&self.path, &next)?;
+        *list = next;
         Ok(true)
     }
 
     /// Removes a phone; false when it was not there.
     pub fn remove(&self, token: &str) -> std::io::Result<bool> {
         let mut list = self.list.locked();
-        let before = list.len();
-        list.retain(|d| d.token != token);
-        if list.len() == before {
+        let mut next = list.clone();
+        next.retain(|d| d.token != token);
+        if next.len() == list.len() {
             return Ok(false);
         }
-        store::write_json(&self.path, &*list)?;
+        store::write_json(&self.path, &next)?;
+        *list = next;
         Ok(true)
     }
 
@@ -128,6 +132,11 @@ pub fn event_notice(
             let after = value["job"]["state"].as_str()?;
             let before = seen.insert(id.to_string(), after.to_string());
             notice_for(before.as_deref(), after).map(|event| (event, Role::Operator))
+        }
+        // a job that was removed is not remembered for good
+        "job_removed" => {
+            seen.remove(value["id"].as_str()?);
+            None
         }
         "node_certificate_changed" => Some(("node_certificate", Role::Admin)),
         _ => None,
@@ -415,6 +424,32 @@ mod tests {
     use super::*;
 
     const ACCOUNT: &str = r#"{"project_id":"my-project","client_email":"a@b.example","private_key":"x","token_uri":"https://oauth2.example/token"}"#;
+
+    #[test]
+    fn a_job_that_was_removed_is_forgotten() {
+        let mut seen = HashMap::new();
+        event_notice(
+            &mut seen,
+            &serde_json::json!({"type": "job", "job": {"id": "j1", "state": "running"}}),
+        );
+        assert_eq!(seen.len(), 1);
+        event_notice(
+            &mut seen,
+            &serde_json::json!({"type": "job_removed", "id": "j1"}),
+        );
+        assert!(seen.is_empty());
+    }
+
+    #[test]
+    fn a_phone_that_cannot_be_saved_is_not_registered_in_memory_either() {
+        let file = std::env::temp_dir().join(format!("eh3d-server-push-{}", std::process::id()));
+        std::fs::write(&file, b"x").unwrap();
+        // the data folder is a file: nothing can be written in it
+        let devices = Devices::open(&file);
+        assert!(devices.add("token-1", "ana", 1).is_err());
+        assert!(devices.all().is_empty());
+        let _ = std::fs::remove_file(&file);
+    }
 
     #[test]
     fn a_job_of_a_plugin_that_fails_is_told_like_any_other() {

@@ -13,11 +13,11 @@
 //! The jobs and the machines of the plugins are kept in the data folder (`work-jobs.json`, `work-machines.json`); the notifications are not (they are for the people who
 //! are there). A job of a plugin that lives in memory (`demo`, `laser`, `pnp`, `pcb`, `cnc`, `gerber`, `cam`, `printer3d`) that was not finished when the server stopped is marked as failed.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -544,6 +544,21 @@ impl WorkBook {
     }
 
     /// Takes a reading of the plugin into the job.
+    /// The queue stops trying to start a job: it stays queued, held for a person, with the reason.
+    fn hold(&mut self, id: &str, why: &str) -> Option<WorkJob> {
+        let job = self
+            .list
+            .iter_mut()
+            .find(|j| j.id == id && j.state == WorkState::Queued)?;
+        job.held = true;
+        job.message = why.to_string();
+        let out = job.clone();
+        if let Err(e) = self.save() {
+            eprintln!("eh3d-server: the job list could not be saved ({e})");
+        }
+        Some(out)
+    }
+
     pub fn apply_status(&mut self, id: &str, status: &PluginStatus, at: u64) -> Option<Update> {
         let job = self.list.iter_mut().find(|j| j.id == id)?;
         if job.state.finished() {
@@ -682,6 +697,10 @@ pub struct Work {
     pub machines: Mutex<MachineBook>,
     pub jobs: Mutex<WorkBook>,
     pub notes: Mutex<Notes>,
+    /// The machines a thread of the last passes is still reading or starting.
+    busy: Arc<Mutex<HashSet<String>>>,
+    /// The jobs the queue could not start: how many times, and when it tries again.
+    start_failures: Mutex<HashMap<String, (u32, Instant)>>,
 }
 
 impl Work {
@@ -690,6 +709,8 @@ impl Work {
             machines: Mutex::new(MachineBook::open(&cfg.data_dir)?),
             jobs: Mutex::new(WorkBook::open(&cfg.data_dir, cfg.work_keep.max(1))?),
             notes: Mutex::new(Notes::new(cfg.notifications_keep)),
+            busy: Arc::default(),
+            start_failures: Mutex::default(),
         })
     }
 }
@@ -698,6 +719,34 @@ impl Work {
 const REFRESH_EVERY: Duration = Duration::from_millis(500);
 /// How often the printers are looked at for heaters left hot with no job.
 const HEAT_LOOK_EVERY: Duration = Duration::from_secs(15);
+/// How many times the queue tries to start a job before it leaves it held for a person.
+const AUTO_START_TRIES: u32 = 3;
+
+/// A queued job the queue may start: its id, its machine, the kind of the machine and the id the plugin knows it by.
+type Queued = (String, String, String, String);
+
+/// Runs `work` in a thread of its own, unless the one an earlier call made for the same `key` still runs.
+fn apart(busy: &Arc<Mutex<HashSet<String>>>, key: String, work: impl FnOnce() + Send + 'static) {
+    struct Turn(Arc<Mutex<HashSet<String>>>, String);
+    impl Drop for Turn {
+        fn drop(&mut self) {
+            self.0.locked().remove(&self.1);
+        }
+    }
+    if !busy.locked().insert(key.clone()) {
+        return;
+    }
+    let turn = Turn(busy.clone(), key);
+    let spawned = std::thread::Builder::new()
+        .name("eh3d-work-read".into())
+        .spawn(move || {
+            let _turn = turn;
+            work();
+        });
+    if let Err(e) = spawned {
+        eprintln!("eh3d-server: a thread to read a machine did not start ({e})");
+    }
+}
 
 impl AppState {
     /// Starts the thread that reads the jobs of the plugins every half second. It holds the state only while it works, so it ends when the server is dropped.
@@ -708,7 +757,7 @@ impl AppState {
             .spawn(move || loop {
                 std::thread::sleep(REFRESH_EVERY);
                 match weak.upgrade() {
-                    Some(state) => state.work_refresh_all(),
+                    Some(state) => state.work_pass(),
                     None => break,
                 }
             });
@@ -879,8 +928,16 @@ impl AppState {
         }
         let request = self.work_resolve_artifact(who, request)?;
         let mut prepared = plugin.prepare(self, machine, &request, &who.name)?;
-        self.work_store_output(who, plugin.kind(), &request, &mut prepared.view)?;
-        self.work_store_result(who, plugin.kind(), &request, &mut prepared.view)?;
+        // whatever fails from here on, the plugin lets go of what it kept for a job that is not going to exist
+        let stored = self
+            .work_store_output(who, plugin.kind(), &request, &mut prepared.view)
+            .and_then(|()| {
+                self.work_store_result(who, plugin.kind(), &request, &mut prepared.view)
+            });
+        if let Err(e) = stored {
+            plugin.discard(self, machine, &prepared.native_id, &who.name);
+            return Err(e);
+        }
         let at = now();
         let name = name
             .map(str::to_string)
@@ -929,7 +986,12 @@ impl AppState {
                 plugin.discard(self, machine, &job.native, &who.name);
                 return Err(WError::QueueFull.into());
             }
-            jobs.add(job.clone())?;
+            if let Err(e) = jobs.add(job.clone()) {
+                jobs.remove(&job.id);
+                drop(jobs);
+                plugin.discard(self, machine, &job.native, &who.name);
+                return Err(e.into());
+            }
         }
         self.announce_job("job.created", &job);
         Ok(job)
@@ -1410,20 +1472,48 @@ impl AppState {
     }
 
     pub fn work_refresh_all(self: &Arc<Self>) {
-        let ids: Vec<String> = self
-            .work
-            .jobs
-            .locked()
-            .list()
-            .iter()
-            .filter(|j| !j.state.finished())
-            .map(|j| j.id.clone())
-            .collect();
-        for id in ids {
-            self.work_refresh_one(&id);
+        for (_, ids) in self.open_jobs_by_machine() {
+            for id in ids {
+                self.work_refresh_one(&id);
+            }
         }
-        self.work_auto_start();
+        for next in self.queued_to_start() {
+            self.start_queued(next);
+        }
         self.mark_open_jobs();
+    }
+
+    /// The pass of the thread of the server. Each machine is read, and its queue started, in a thread of its own that the pass does not wait for: a printer that does
+    /// not answer holds back no other machine, nor the door of a laser, nor the mark the update helper reads.
+    fn work_pass(self: &Arc<Self>) {
+        for (machine, ids) in self.open_jobs_by_machine() {
+            let state = self.clone();
+            apart(&self.work.busy, machine, move || {
+                for id in ids {
+                    state.work_refresh_one(&id);
+                }
+            });
+        }
+        for next in self.queued_to_start() {
+            let state = self.clone();
+            apart(&self.work.busy, format!("start {}", next.1), move || {
+                state.start_queued(next)
+            });
+        }
+        self.mark_open_jobs();
+    }
+
+    fn open_jobs_by_machine(&self) -> BTreeMap<String, Vec<String>> {
+        let mut by_machine: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for job in self.work.jobs.locked().list() {
+            if !job.state.finished() {
+                by_machine
+                    .entry(job.machine.clone())
+                    .or_default()
+                    .push(job.id.clone());
+            }
+        }
+        by_machine
     }
 
     /// Tells the update helper how many jobs are open (the book of the machines and the generic queue), for its last look before it restarts the server.
@@ -1449,45 +1539,58 @@ impl AppState {
         updates.mark_jobs(old + queue);
     }
 
-    /// The machines whose plugin says that the queue starts by itself (a switch of the machine, off by default) take the oldest queued job when they are free.
-    fn work_auto_start(self: &Arc<Self>) {
+    /// The oldest queued job of each machine that is free: what the queue may start.
+    fn queued_to_start(&self) -> Vec<Queued> {
         if self.closing() || self.update_restart_pending() {
+            return Vec::new();
+        }
+        let book = self.work.jobs.locked();
+        let mut seen: Vec<String> = Vec::new();
+        let mut out = Vec::new();
+        for j in book
+            .list()
+            .iter()
+            .filter(|j| j.state == WorkState::Queued && !j.held)
+        {
+            if seen.contains(&j.machine) || book.active_on(&j.machine).is_some() {
+                continue;
+            }
+            seen.push(j.machine.clone());
+            out.push((
+                j.id.clone(),
+                j.machine.clone(),
+                j.plugin.clone(),
+                j.native.clone(),
+            ));
+        }
+        out
+    }
+
+    /// The machines whose plugin says that the queue starts by itself (a switch of the machine, off by default) take the oldest queued job when they are free. A start
+    /// that fails is tried again a little later, and after [`AUTO_START_TRIES`] the job is left held, with the reason, for a person.
+    fn start_queued(self: &Arc<Self>, (id, machine, kind, native): Queued) {
+        let Some(plugin) = self.plugins.get(&kind) else {
+            return;
+        };
+        if !plugin.auto_start(self, &machine) {
             return;
         }
-        let waiting: Vec<(String, String, String, String)> = {
-            let book = self.work.jobs.locked();
-            let mut seen: Vec<String> = Vec::new();
-            let mut out = Vec::new();
-            for j in book
-                .list()
-                .iter()
-                .filter(|j| j.state == WorkState::Queued && !j.held)
-            {
-                if seen.contains(&j.machine) || book.active_on(&j.machine).is_some() {
-                    continue;
-                }
-                seen.push(j.machine.clone());
-                out.push((
-                    j.id.clone(),
-                    j.machine.clone(),
-                    j.plugin.clone(),
-                    j.native.clone(),
-                ));
-            }
-            out
+        let waits = self
+            .work
+            .start_failures
+            .locked()
+            .get(&id)
+            .is_some_and(|(_, next)| Instant::now() < *next);
+        if waits {
+            return;
+        }
+        // a machine whose node is being updated keeps its job queued until the update ends
+        let Ok(_starting) = self.node_updates.starting(&machine) else {
+            return;
         };
-        for (id, machine, kind, native) in waiting {
-            let Some(plugin) = self.plugins.get(&kind) else {
-                continue;
-            };
-            if !plugin.auto_start(self, &machine) {
-                continue;
-            }
-            // a machine whose node is being updated keeps its job queued until the update ends
-            let Ok(_starting) = self.node_updates.starting(&machine) else {
-                continue;
-            };
-            if plugin.start(self, &machine, &native, "queue").is_ok() {
+        match plugin.start(self, &machine, &native, "queue") {
+            Ok(()) => {
+                self.work.start_failures.locked().remove(&id);
                 let _ = self.work_moved(
                     &id,
                     WorkState::Queued,
@@ -1495,6 +1598,30 @@ impl AppState {
                     "queue",
                     "started by the queue",
                 );
+            }
+            // somebody else is starting it, or the machine just took another job
+            Err(PluginError::Busy) => {}
+            Err(e) => {
+                let tries = {
+                    let mut failures = self.work.start_failures.locked();
+                    let entry = failures.entry(id.clone()).or_insert((0, Instant::now()));
+                    entry.0 += 1;
+                    entry.1 = Instant::now() + Duration::from_secs(1 << entry.0);
+                    entry.0
+                };
+                if tries < AUTO_START_TRIES {
+                    return;
+                }
+                self.work.start_failures.locked().remove(&id);
+                let why = format!("the queue could not start it: {}", e.detail());
+                let held = self.work.jobs.locked().hold(&id, &why);
+                if let Some(job) = held {
+                    self.notify(
+                        &job,
+                        "job.waiting",
+                        "A job of the queue could not be started",
+                    );
+                }
             }
         }
     }
@@ -1554,6 +1681,29 @@ pub(crate) fn mark_simulator(capabilities: &Value, detail: Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_machine_that_is_slow_to_read_holds_back_no_other_and_is_not_read_twice_at_once() {
+        use std::sync::mpsc::channel;
+        let busy = Arc::default();
+        let (release, held) = channel::<()>();
+        let (told, seen) = channel::<&str>();
+        let slow = told.clone();
+        apart(&busy, "printer".into(), move || {
+            let _ = held.recv();
+            let _ = slow.send("printer");
+        });
+        let again = told.clone();
+        apart(&busy, "printer".into(), move || {
+            let _ = again.send("printer twice");
+        });
+        apart(&busy, "laser".into(), move || {
+            let _ = told.send("laser");
+        });
+        assert_eq!(seen.recv_timeout(Duration::from_secs(10)), Ok("laser"));
+        release.send(()).unwrap();
+        assert_eq!(seen.recv_timeout(Duration::from_secs(10)), Ok("printer"));
+    }
 
     fn dir(name: &str) -> PathBuf {
         let d =

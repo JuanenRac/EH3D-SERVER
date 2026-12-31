@@ -197,6 +197,7 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/updates/apply` | POST | admin + `admin:updates` | Ask the helper to update components |
 | `/api/v1/updates/check` | POST | admin + `admin:updates` | Ask the helper to look for the latest releases |
 | `/api/v1/updates/clear-history` | POST | admin + `admin:updates` | Ask the helper to empty its history |
+| `/api/v1/updates/restart` | POST | admin + `admin:updates` | Confirm a restart the update helper left waiting |
 | `/api/v1/updates/undo` | POST | admin + `admin:updates` | Ask the helper to put back the previous version |
 | `/api/v1/updates/upload/:component` | DELETE | admin + `admin:updates` | Throw away what was uploaded for a component |
 | `/api/v1/updates/upload/:component/:file` | PUT | admin + `admin:updates` | Upload one file of a release |

@@ -1482,6 +1482,8 @@ mod tests {
             spindle_vfd: None,
             allow_dollar: false,
             tool_head: String::new(),
+            keepouts: Vec::new(),
+            keepout_margin_mm: None,
         }
     }
 
@@ -1643,16 +1645,9 @@ X2000Y1000
     #[test]
     fn a_hole_outside_the_course_in_the_machines_configuration_is_refused() {
         // the sample configuration file of the programs: course 555 x 405 mm
-        let dcf = std::fs::read_to_string(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../EH3D-DRILLPRO/testdata/DRILLPRO.DCF"
-        ));
-        let Ok(dcf) = dcf else { return };
+        let Some(dcf) = sample_dcf() else { return };
         let mut m = machine();
         m.dcf = dcf;
-        if settings_of(&m.dcf).is_none() {
-            return;
-        }
         let ok = r#"{"kind":"drill","tools":[{"number":1,"feed_mm_min":900,"spindle_rpm":24000}],"holes":[{"tool":1,"x_mm":10,"y_mm":10}]}"#;
         assert!(plan(&m, &serde_json::from_str(ok).unwrap()).is_ok());
         let far = ok.replace("\"x_mm\":10", "\"x_mm\":600");
@@ -1667,14 +1662,26 @@ X2000Y1000
 
     const ONE_HOLE: &str = r#"{"kind":"drill","tools":[{"number":1,"feed_mm_min":900,"spindle_rpm":24000}],"holes":[{"tool":1,"x_mm":10,"y_mm":10},{"tool":1,"x_mm":540,"y_mm":390}]}"#;
 
-    /// The sample configuration file of the programs, when the sibling repository is next to this one.
+    /// A sample file of the sibling repository EH3D-DRILLPRO. On a computer without that repository the tests that read it pass without running; where `CI` is set they
+    /// fail instead, so that they are never counted as passed there without having run.
+    fn sample(name: &str) -> Option<Vec<u8>> {
+        let path = format!(
+            "{}/../EH3D-DRILLPRO/testdata/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let read = std::fs::read(&path).ok();
+        assert!(
+            read.is_some() || std::env::var_os("CI").is_none(),
+            "{path} is not there: check EH3D-DRILLPRO out next to this repository"
+        );
+        read
+    }
+
+    /// The sample configuration file of the programs.
     fn sample_dcf() -> Option<String> {
-        let dcf = std::fs::read_to_string(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../EH3D-DRILLPRO/testdata/DRILLPRO.DCF"
-        ))
-        .ok()?;
-        settings_of(&dcf).map(|_| dcf)
+        let dcf = String::from_utf8_lossy(&sample("DRILLPRO.DCF")?).into_owned();
+        assert!(settings_of(&dcf).is_some(), "the sample is not understood");
+        Some(dcf)
     }
 
     #[test]
@@ -1946,13 +1953,12 @@ X2000Y1000
     }
 
     fn changer_machine() -> Option<MachineRecord> {
-        let bytes = std::fs::read(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../EH3D-DRILLPRO/testdata/DRILLPRO_CNCA.DCF"
-        ))
-        .ok()?;
+        let bytes = sample("DRILLPRO_CNCA.DCF")?;
         let dcf = String::from_utf8_lossy(&bytes).into_owned();
-        settings_of(&dcf).filter(|s| s.auto_change)?;
+        assert!(
+            settings_of(&dcf).is_some_and(|s| s.auto_change),
+            "the sample of the changer is not understood"
+        );
         let mut m = machine();
         m.dcf = dcf;
         // the course is not what these tests are about

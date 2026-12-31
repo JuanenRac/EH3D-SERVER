@@ -160,6 +160,11 @@
     "status": 422
   },
   {
+    "code": "bad_keepout",
+    "description": "A keep-out box of the machine does not read (name x0 y0 z0 x1 y1 z1 in mm, a box with volume), there are more than 100, or their margin is not from 0 to 100 mm.",
+    "status": 422
+  },
+  {
     "code": "bad_light",
     "description": "The query of the ring of LEDs of the drill head is not valid.",
     "status": 422
@@ -700,6 +705,11 @@
     "status": 422
   },
   {
+    "code": "no_restart_waiting",
+    "description": "No restart of the server waits for a confirmation.",
+    "status": 409
+  },
+  {
     "code": "no_work",
     "description": "The job has no holes, no paths and no lines to run.",
     "status": 422
@@ -977,6 +987,11 @@
   {
     "code": "record_conflict",
     "description": "The process changed since it was read, or the change touches a phase that has begun.",
+    "status": 409
+  },
+  {
+    "code": "restart_changed",
+    "description": "The restart to confirm is another one, or a job runs that was not shown: read GET /updates again.",
     "status": 409
   },
   {

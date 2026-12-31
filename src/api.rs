@@ -599,6 +599,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/v1/updates/check", post(updates_check))
         .route("/api/v1/updates/apply", post(updates_apply))
         .route("/api/v1/updates/undo", post(updates_undo))
+        .route("/api/v1/updates/restart", post(updates_restart))
         .route("/api/v1/updates/clear-history", post(updates_clear_history))
         .route("/api/v1/updates/upload/apply", post(updates_upload_apply))
         .route(
@@ -829,6 +830,7 @@ async fn login(
     let name = b.name.clone();
     let audit = s.clone();
     let result = tokio::task::spawn_blocking(move || {
+        crate::auth::check_apart(&s.auth, &b.name, &b.password, ip);
         s.auth
             .locked()
             .login_from_code(&b.name, &b.password, b.code.as_deref(), now(), ip)
@@ -916,6 +918,7 @@ async fn change_password(
     let audit = s.clone();
     let name = who.clone();
     let result = tokio::task::spawn_blocking(move || {
+        crate::auth::check_apart(&s.auth, &who.name, &b.old, ip);
         s.auth.locked().change_password_with_code(
             &who.name,
             &b.old,
@@ -980,6 +983,7 @@ async fn updates_view(State(s): State<Shared>, Authed(who, _): Authed) -> ApiRes
                 "files": files,
             });
             view["app"] = crate::api_app::offer(&s);
+            view["restart"] = restart_view(&s, u);
             view
         }
         None => {
@@ -1069,6 +1073,94 @@ async fn updates_apply(
         &who,
         &[("components", &b.components.join(","))],
     );
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// The jobs a restart of the server would stop: the active ones of both books, and whether both could be read. The books are not waited for: a server
+/// that is stuck with one of them held answers all the same, and says it does not know.
+fn jobs_a_restart_stops(s: &Shared) -> (bool, Vec<Value>) {
+    let mut known = true;
+    let mut jobs = Vec::new();
+    match s.jobs.try_lock() {
+        Ok(book) => jobs.extend(book.list().iter().filter(|j| j.state.active()).map(
+            |j| json!({ "id": j.id, "machine": j.machine, "name": j.name, "state": j.state }),
+        )),
+        Err(_) => known = false,
+    }
+    match s.work.jobs.try_lock() {
+        Ok(book) => jobs.extend(book.list().iter().filter(|j| j.state.active()).map(
+            |j| json!({ "id": j.id, "machine": j.machine, "name": j.name, "state": j.state }),
+        )),
+        Err(_) => known = false,
+    }
+    (known, jobs)
+}
+
+/// The restart that waits for a person, with what it discards; null when none waits.
+fn restart_view(s: &Shared, updates: &crate::updates::Updates) -> Value {
+    let Some(mut waiting) = updates.restart_waiting() else {
+        return Value::Null;
+    };
+    let (known, jobs) = jobs_a_restart_stops(s);
+    let policy = s.policy.get();
+    let logins_kept = policy.persist_sessions || policy.update_keep_logins;
+    waiting["discards"] = json!({ "jobs_known": known, "jobs": jobs, "logins_end": !logins_kept });
+    waiting
+}
+
+#[derive(Deserialize)]
+struct RestartBody {
+    /// `restart.id` of `GET /updates`.
+    id: String,
+    /// The ids of `restart.discards.jobs` the person was shown.
+    #[serde(default)]
+    jobs: Vec<String>,
+    #[serde(default)]
+    confirm: bool,
+}
+
+/// A person confirms the restart that the helper left waiting because it could not tell whether a job runs.
+async fn updates_restart(
+    State(s): State<Shared>,
+    Authed(who, _): Authed,
+    ApiJson(b): ApiJson<RestartBody>,
+) -> ApiResult {
+    need(&who, Role::Admin)?;
+    need_scope(&who, "admin:updates")?;
+    // a program never decides that a job may be lost
+    if who.is_token {
+        return Err(forbidden());
+    }
+    let updates = updates_of(&s)?;
+    if !b.confirm {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "confirm_required",
+            "send confirm: true to restart the server: what runs on it is stopped",
+        ));
+    }
+    let Some(waiting) = updates.restart_waiting() else {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "no_restart_waiting",
+            "",
+        ));
+    };
+    let (_, jobs) = jobs_a_restart_stops(&s);
+    let unseen = jobs
+        .iter()
+        .filter_map(|j| j["id"].as_str())
+        .any(|id| !b.jobs.iter().any(|seen| seen == id));
+    if waiting["id"].as_str() != Some(b.id.as_str()) || unseen {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "restart_changed",
+            "what the restart discards is not what was shown: read GET /updates again",
+        ));
+    }
+    updates.request_restart(&b.id).map_err(updates_fail)?;
+    keep_logins_for_restart(&s, &["server".to_string()]);
+    note(&s, "update_restart", &who, &[("jobs", &b.jobs.join(","))]);
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -1748,6 +1840,12 @@ async fn put_machine(
         }
         if !sent("tool_head") {
             record.tool_head = old.tool_head.clone();
+        }
+        if !sent("keepouts") {
+            record.keepouts = old.keepouts.clone();
+        }
+        if !sent("keepout_margin_mm") {
+            record.keepout_margin_mm = old.keepout_margin_mm;
         }
     }
     let shown = record.public();
@@ -2909,6 +3007,7 @@ async fn inspect_run(
         cue: b.cue,
         restore_light: b.restore_light,
     };
+    let used_px_per_mm = profile.px_per_mm;
     let report = inspect::run(&place, &token, profile, params)
         .await
         .map_err(|e| match e {
@@ -2926,6 +3025,8 @@ async fn inspect_run(
         })?;
     let mut shown = report.to_json();
     shown["at"] = json!(now());
+    // the scale the holes were measured with: a calibration works from it, not from whatever is saved by then
+    shown["px_per_mm"] = json!(used_px_per_mm);
     s.inspections.locked().insert(id.clone(), shown.clone());
     s.publish(json!({ "type": "inspection", "id": id, "verdict": shown["verdict"] }));
     Ok(Json(shown))
@@ -2956,7 +3057,8 @@ async fn inspect_calibrate(
     });
     let scale = hole.and_then(|h| {
         // the width was worked out with the scale of that moment: in pixels it did not depend on it
-        let d_px = h["dia_mm"].as_f64()? * profile.px_per_mm;
+        let used = last["px_per_mm"].as_f64().unwrap_or(profile.px_per_mm);
+        let d_px = h["dia_mm"].as_f64()? * used;
         eh3d_inspect::Profile::calibrate_from_hole(d_px, h["expected_dia_mm"].as_f64()?)
     });
     let Some(scale) = scale else {
@@ -3005,7 +3107,7 @@ async fn head_stream(
     Path(id): Path<String>,
     Query(q): Query<TokenQuery>,
 ) -> Result<Response, ApiError> {
-    let (who, _token) = identify_open(&s, &parts, &q)?;
+    let (who, token) = identify_open(&s, &parts, &q)?;
     need_scope(&who, "machines:view")?;
     let (place, head_token) = head_of(&s, &id)?;
     let answer = head::open(&place, &head_token, "GET", "/stream")
@@ -3020,12 +3122,48 @@ async fn head_stream(
     }
     use tokio::io::AsyncReadExt;
     let reader = std::io::Cursor::new(answer.rest).chain(answer.stream);
-    let body = axum::body::Body::from_stream(tokio_util::io::ReaderStream::new(reader));
+    let pictures = tokio_util::io::ReaderStream::new(reader);
+    // a session that ends (logout, expiry, a user taken off) ends the picture too, as it ends the events
+    let still = move || {
+        s.auth
+            .locked()
+            .identify(&token, now())
+            .is_some_and(|who| who.role >= Role::Viewer && who.allows("machines:view"))
+    };
+    let every = std::time::Duration::from_secs(RECHECK_SECS);
+    let body = axum::body::Body::from_stream(while_allowed(pictures, every, still));
     let mut r = Response::new(body);
     if let Ok(v) = header::HeaderValue::from_str(&answer.content_type) {
         r.headers_mut().insert(header::CONTENT_TYPE, v);
     }
     Ok(r)
+}
+
+/// Hands on what `inner` gives while `still` says yes, asked every `every`, also when nothing comes.
+fn while_allowed<S>(
+    inner: S,
+    every: std::time::Duration,
+    still: impl Fn() -> bool + Send + 'static,
+) -> impl futures_util::Stream<Item = S::Item> + Send + 'static
+where
+    S: futures_util::Stream + Send + 'static,
+{
+    use futures_util::StreamExt;
+    let state = (Box::pin(inner), tokio::time::interval(every), still);
+    futures_util::stream::unfold(state, |(mut inner, mut tick, still)| async move {
+        loop {
+            tokio::select! {
+                // the check first: pictures that never stop coming must not put it off
+                biased;
+                _ = tick.tick() => {
+                    if !still() {
+                        return None;
+                    }
+                }
+                item = inner.next() => return item.map(|item| (item, (inner, tick, still))),
+            }
+        }
+    })
 }
 
 #[derive(Deserialize)]
@@ -3187,6 +3325,28 @@ mod tests {
 
     fn ip(text: &str) -> std::net::IpAddr {
         text.parse().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_picture_stream_ends_when_its_login_does() {
+        use futures_util::StreamExt;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+        let good = Arc::new(AtomicBool::new(true));
+        let seen = good.clone();
+        let every = std::time::Duration::from_millis(10);
+        let pictures = futures_util::stream::repeat(1u8);
+        let mut stream = Box::pin(while_allowed(pictures, every, move || {
+            seen.load(Ordering::SeqCst)
+        }));
+        assert_eq!(stream.next().await, Some(1));
+        good.store(false, Ordering::SeqCst);
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert_eq!(stream.next().await, None);
+        // and when nothing comes at all
+        let quiet = futures_util::stream::pending::<u8>();
+        let mut stream = Box::pin(while_allowed(quiet, every, || false));
+        assert_eq!(stream.next().await, None);
     }
 
     #[test]

@@ -145,14 +145,14 @@
   {
     "code": "units_supposed",
     "message": {
-      "de": "Die Bohrdatei nennt ihre Einheit nicht: Ihre Zahlen wurden als Mil gelesen.",
-      "en": "The drill file does not say its unit: its numbers were read as mils.",
-      "es": "El archivo de taladrado no indica su unidad: sus números se leyeron como milésimas de pulgada.",
-      "fr": "Le fichier de perçage n'indique pas son unité : ses nombres ont été lus en millièmes de pouce.",
-      "it": "Il file di foratura non indica la sua unità: i numeri sono stati letti come millesimi di pollice.",
-      "ja": "ドリルファイルに単位が記載されていないため、数値はミル(1/1000インチ)として読み取られました。",
-      "pt-PT": "O ficheiro de furação não indica a sua unidade: os números foram lidos como milésimos de polegada.",
-      "zh": "钻孔文件未注明单位：其数值按密耳读取。"
+      "de": "Die Bohrdatei nennt ihre Einheit nicht: Ihre Zahlen wurden im gewählten Format gelesen.",
+      "en": "The drill file does not say its unit: its numbers were read with the chosen format.",
+      "es": "El archivo de taladrado no indica su unidad: sus números se leyeron con el formato elegido.",
+      "fr": "Le fichier de perçage n'indique pas son unité : ses nombres ont été lus dans le format choisi.",
+      "it": "Il file di foratura non indica la sua unità: i numeri sono stati letti con il formato scelto.",
+      "ja": "ドリルファイルに単位が記載されていないため、数値は選択した形式で読み取られました。",
+      "pt-PT": "O ficheiro de furação não indica a sua unidade: os números foram lidos no formato escolhido.",
+      "zh": "钻孔文件未注明单位：其数值按所选格式读取。"
     }
   }
 ]

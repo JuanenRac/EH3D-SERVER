@@ -109,13 +109,18 @@ async fn login(s: &Server, name: &str, password: &str) -> String {
     body["token"].as_str().unwrap().to_string()
 }
 
-/// A machine with the tool changer of the sample file, or `None` when the sample file is not there.
+/// A machine with the tool changer of the sample file, or `None` when the sample file is not there; where `CI` is set it has to be.
 async fn changer_machine(s: &Server, token: &str) -> Option<()> {
-    let bytes = std::fs::read(concat!(
+    let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../EH3D-DRILLPRO/testdata/DRILLPRO_CNCA.DCF"
-    ))
-    .ok()?;
+    );
+    let read = std::fs::read(path).ok();
+    assert!(
+        read.is_some() || std::env::var_os("CI").is_none(),
+        "{path} is not there: check EH3D-DRILLPRO out next to this repository"
+    );
+    let bytes = read?;
     let dcf = String::from_utf8_lossy(&bytes).into_owned();
     let (status, body) = call(
         s,

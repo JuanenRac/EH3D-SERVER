@@ -533,7 +533,8 @@ async fn machine_op_checked(
     if HELD_OPS.contains(&route) {
         need_hand_motion(s)?;
     }
-    let body: Value = if raw.iter().all(u8::is_ascii_whitespace) {
+    // whatever comes with an emergency stop is not read: a body that was written wrong must not leave the machine going
+    let body: Value = if route == "emergency-stop" || raw.iter().all(u8::is_ascii_whitespace) {
         Value::Null
     } else {
         serde_json::from_slice(raw).map_err(|_| {

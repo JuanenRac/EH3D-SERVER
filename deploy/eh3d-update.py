@@ -18,6 +18,9 @@ The server does not talk to GitHub and does not replace itself: this program doe
     history.json     the last jobs: [{"id", "started", "kind", "label", "state"}]
     previous.json    the version that each update left behind: {"<id>": {"available": true, "version": "0.0.7" | null}}
 
+When the mark of the open jobs (`jobs.json`) is damaged or old, the helper installs but does not restart, and leaves `restart-pending.json`; a person's
+confirmation comes back as {"action": "restart", "components": ["server"], "confirmed": "<its id>"}.
+
 A request may also be {"action": "undo", "components": [...]}, which puts back the version an update left behind (the one installed becomes the one left behind),
 or {"action": "clear_history"}, which empties history.json.
 
@@ -138,7 +141,7 @@ def arch() -> str:
 NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 
 #: The actions of a request; any other word is a request that the helper refuses.
-KINDS = ("check", "apply", "apply_upload", "undo", "clear_history")
+KINDS = ("check", "apply", "apply_upload", "undo", "restart", "clear_history")
 
 #: The folder of the shared folder where the server leaves the files of an uploaded release, one folder for each component.
 INBOX = "inbox"
@@ -150,8 +153,10 @@ MAX_SUM = 4 * 1024
 #: The file where the server says, every half second or so, how many jobs it has open (`{"active": 0, "at": <unix seconds>}`). It is read just before the server is restarted.
 JOBS_MARK = "jobs.json"
 MAX_MARK = 4 * 1024
-#: A mark older than this many seconds (or dated in the future) is a leftover of a server that is not working: it says nothing, and the restart goes on.
+#: A mark older than this many seconds (or dated in the future) says nothing about the jobs: the restart is not done until a person confirms it.
 JOBS_FRESH_S = 30
+#: What the helper leaves when it did not restart because it cannot tell whether a job runs: the server shows it, a person confirms it (the action `restart`).
+RESTART_PENDING = "restart-pending.json"
 #: How long the restart waits for the jobs to end, and how often it looks again.
 RESTART_WAIT_S = 120
 RESTART_LOOK_S = 2
@@ -160,52 +165,86 @@ START_LOOKS = 10
 START_LOOK_S = 1
 
 
-def jobs_open(shared: Path, now=time.time) -> int:
-    """How many jobs the server says are open, from its mark in the shared folder; 0 when there is no mark, it is not a plain small file, it does not read or it is not fresh.
+def read_mark(shared: Path, now=time.time) -> dict:
+    """The mark of the open jobs that the server leaves in the shared folder, as `{"active", "why", "jobs", "age_s"}`. `active` is the number of open jobs, 0 when
+    there is no mark at all, and None when there is a mark that cannot be trusted: `why` is then `damaged` (not a plain small file with the two numbers) or `old`
+    (not fresh, or dated in the future), and `jobs` and `age_s` are what it says, when it says it.
     The folder belongs to the account of the server: a link is never followed and no more than `MAX_MARK` bytes are read."""
+    damaged = {"active": None, "why": "damaged", "jobs": None, "age_s": None}
     try:
         fd = os.open(shared / JOBS_MARK, os.O_RDONLY | NOFOLLOW)
+    except FileNotFoundError:
+        return {"active": 0, "why": "", "jobs": None, "age_s": None}
     except OSError:
-        return 0
+        return damaged
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
-            return 0
+            return damaged
         raw = os.read(fd, MAX_MARK + 1)
     except OSError:
-        return 0
+        return damaged
     finally:
         os.close(fd)
     if len(raw) > MAX_MARK:
-        return 0
+        return damaged
     try:
         mark = json.loads(raw.decode("utf-8"))
     except ValueError:
-        return 0
+        return damaged
     if not isinstance(mark, dict):
-        return 0
+        return damaged
     active, at = mark.get("active"), mark.get("at")
-    if isinstance(active, bool) or not isinstance(active, int) or isinstance(at, bool) or not isinstance(at, (int, float)):
-        return 0
-    if abs(now() - at) > JOBS_FRESH_S:
-        return 0
-    return max(active, 0)
+    if isinstance(active, bool) or not isinstance(active, int) or active < 0 or isinstance(at, bool) or not isinstance(at, (int, float)):
+        return damaged
+    age = now() - at
+    if not abs(age) <= JOBS_FRESH_S:
+        return {"active": None, "why": "old", "jobs": active, "age_s": int(age) if abs(age) < 10**9 else None}
+    return {"active": active, "why": "", "jobs": active, "age_s": int(age)}
 
 
-def wait_for_jobs(folder, comp_id: str, looking=jobs_open, sleep=time.sleep, now=time.monotonic) -> None:
+def jobs_open(shared: Path, now=time.time):
+    """How many jobs the server says are open: a number, or None when its mark is there and cannot be trusted (`read_mark`)."""
+    return read_mark(shared, now)["active"]
+
+
+def wait_for_jobs(folder, comp_id: str, looking=jobs_open, sleep=time.sleep, now=time.monotonic, confirmed: bool = False) -> None:
     """Just before the server is restarted: a restart stops every job that runs, so the jobs are looked at once more (one may have begun between the request and now).
-    The restart waits up to `RESTART_WAIT_S` for them to end and is refused if one still runs: the new version is installed but the service is not restarted."""
+    The restart waits up to `RESTART_WAIT_S` for them to end and is refused if one still runs: the new version is installed but the service is not restarted.
+    When it cannot be told whether a job runs (the mark is damaged or old) the restart is not done either, and `restart-pending.json` asks for a person to confirm it;
+    `confirmed` is that confirmation: it lets the restart go on over a mark that cannot be trusted, never over one that says a job is open."""
+
+    def clear(found) -> bool:
+        return found == 0 or (confirmed and found is None)
+
     open_now = looking(folder.path)
-    if not open_now:
+    if clear(open_now):
         return
-    folder.say("updating", f"{comp_id}: {open_now} job(s) are open, the restart waits for them to end")
+    told = "the mark of the open jobs cannot be trusted" if open_now is None else f"{open_now} job(s) are open"
+    folder.say("updating", f"{comp_id}: {told}, the restart waits")
     give_up = now() + RESTART_WAIT_S
-    while open_now and now() < give_up:
+    while not clear(open_now) and now() < give_up:
         sleep(RESTART_LOOK_S)
         open_now = looking(folder.path)
-    if open_now:
+    if clear(open_now):
+        return
+    if open_now is None:
+        mark = read_mark(folder.path)
+        asked = int(time.time())
+        folder.write(RESTART_PENDING, {"id": f"{asked}-{comp_id}", "components": [comp_id], "why": mark["why"] or "damaged", "at": asked, "mark_jobs": mark["jobs"], "mark_age_s": mark["age_s"]})
         raise RuntimeError(
-            f"{comp_id}: {open_now} job(s) are still open after {RESTART_WAIT_S} seconds: the restart was not done, so that no job is stopped; the new version runs when the service is restarted"
+            f"{comp_id}: it cannot be told whether a job is running (the mark of the open jobs is damaged or old): the restart was not done; confirm it in Studio or the app, the new version is installed and runs when the service is restarted"
         )
+    raise RuntimeError(
+        f"{comp_id}: {open_now} job(s) are still open after {RESTART_WAIT_S} seconds: the restart was not done, so that no job is stopped; the new version runs when the service is restarted"
+    )
+
+
+def restarted(folder) -> None:
+    """The service was restarted: nothing waits for a confirmation any more."""
+    try:
+        (folder.path / RESTART_PENDING).unlink()
+    except OSError:
+        pass
 
 
 class Folder:
@@ -542,6 +581,7 @@ def install(folder: Folder, comp_id: str, comp: dict, release: dict, get=http_ge
         folder.say("updating", f"{comp_id}: restarting")
         if not starts(comp, run):
             put_back(comp_id, comp, version, run)
+        restarted(folder)
         folder.step(f"{comp_id}.restart", "done")
 
 
@@ -846,8 +886,31 @@ def undo(folder: Folder, config: dict, ids: list, run=subprocess.run) -> None:
             wait_for_jobs(folder, comp_id)
             folder.say("updating", f"{comp_id}: restarting")
             run(comp["restart"], check=True)
+            restarted(folder)
             folder.step(f"{comp_id}.restart", "done")
     folder.say("done", "put back: " + ", ".join(ids))
+
+
+def restart(folder: Folder, config: dict, ids: list, confirmed, run=subprocess.run) -> None:
+    """The restart that was left waiting for a person, confirmed: `confirmed` names the one the person saw (`id` of `restart-pending.json`)."""
+    pending = folder.read(RESTART_PENDING)
+    if not isinstance(pending, dict) or not isinstance(confirmed, str) or pending.get("id") != confirmed:
+        raise RuntimeError("there is no restart waiting for this confirmation; nothing was restarted")
+    waiting = pending.get("components")
+    named = [c for c in ids if isinstance(waiting, list) and c in waiting and config[c].get("restart")]
+    if not named:
+        raise RuntimeError("no component waits for this restart; nothing was restarted")
+    folder.plan([f"{c}.restart" for c in named])
+    for comp_id in named:
+        comp = config[comp_id]
+        folder.step(f"{comp_id}.restart", "running")
+        wait_for_jobs(folder, comp_id, confirmed=True)
+        folder.say("updating", f"{comp_id}: restarting")
+        if not starts(comp, run):
+            put_back(comp_id, comp, version_in(Path(comp["install_dir"])) or "the new version", run)
+        restarted(folder)
+        folder.step(f"{comp_id}.restart", "done")
+    folder.say("done", "restarted: " + ", ".join(named))
 
 
 def check(folder: Folder, config: dict, get=http_get) -> list:
@@ -918,7 +981,7 @@ def handle(folder: Folder, config: dict, get=http_get, run=subprocess.run, app: 
     # the app of the phones can only be uploaded: it is known to that action and to no other
     uploadable = {**config, APP_ID: app}
     named = uploadable if kind == "apply_upload" else config
-    label = ", ".join(c for c in request.get("components", []) if c in named) if kind in ("apply", "apply_upload", "undo") else kind
+    label = ", ".join(c for c in request.get("components", []) if c in named) if kind in ("apply", "apply_upload", "undo", "restart") else kind
     state = "done"
     try:
         if kind == "check":
@@ -931,8 +994,10 @@ def handle(folder: Folder, config: dict, get=http_get, run=subprocess.run, app: 
             apply_upload(folder, uploadable, [c for c in request.get("components", []) if c in uploadable], run)
         elif kind == "undo":
             undo(folder, config, [c for c in request.get("components", []) if c in config], run)
+        elif kind == "restart":
+            restart(folder, config, [c for c in request.get("components", []) if c in config], request.get("confirmed"), run)
         else:
-            raise RuntimeError("the request is neither check, apply, apply_upload, undo nor clear_history")
+            raise RuntimeError("the request is neither check, apply, apply_upload, undo, restart nor clear_history")
     except Exception as e:
         state = "failed"
         folder.fail_running()

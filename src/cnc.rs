@@ -1242,6 +1242,8 @@ impl CncEngine {
         let now = self.now.locked().get(machine).cloned().unwrap_or_default();
         let state = if now.latched {
             "Alarm"
+        } else if self.book.held(machine) {
+            "Hold"
         } else if self.book.busy(machine) {
             "Run"
         } else {
@@ -1709,7 +1711,9 @@ G2 X30 Y50 I20 J0",
         assert!(engine.busy("m1"));
         assert_eq!(engine.position("m1")["state"], "Run");
         engine.pause(&p.native_id).unwrap();
+        assert_eq!(engine.position("m1")["state"], "Hold");
         engine.resume(&p.native_id).unwrap();
+        assert_eq!(engine.position("m1")["state"], "Run");
         engine.stop(&p.native_id).unwrap();
         assert_eq!(
             engine.status(&p.native_id).unwrap().state,

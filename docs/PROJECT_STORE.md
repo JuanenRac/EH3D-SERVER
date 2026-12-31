@@ -62,6 +62,8 @@ An `.eh3d` file that holds source code is downloaded whole by an administrator o
 
 `POST .../import` takes the bytes of an `.eh3dproj` and makes every entry a new version of the file of that name (`project.json`, `layers/top.gbr`...). The package is opened with the reader of `eh3d-container`, so its limits hold (names, sizes, number of entries, ZIP structure) and its integrity record is verified; it is read as 1.0 and, if that fails, as 1.1. Everything or nothing: one entry over a limit refuses the whole container (`422 bad_container`, `413`, `507`) and writes nothing. Entries that did not change make no version.
 
+A project that has or had files needs `If-Match` with the `ETag` of the project, as `GET .../projects/{id}` or `GET .../files` gave it (unless `project_require_if_match` is off): `428 precondition_required` without it and `412 precondition_failed` when the project changed since, so that an old container does not go over the work of somebody else. An empty project takes none. The answer carries the new `ETag`.
+
 `GET .../export` writes the current files into a container with its integrity record (`?spec=1.0` or `1.1`; without it 1.0 and then 1.1) and sends it as `application/zip`. The project has to hold the `project.json` of the format, which the application that saved it wrote; the server does not invent one.
 
 ## Events and audit

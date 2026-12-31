@@ -82,6 +82,13 @@ pub struct MachineRecord {
     /// machine carries.
     #[serde(default)]
     pub tool_head: String,
+    /// The places of the table where the tool must not go, `name x0 y0 z0 x1 y1 z1` in mm of the machine (see [`crate::keepout`]). A G-code job that
+    /// goes on after a stop is not resumed when its way back would go through one.
+    #[serde(default)]
+    pub keepouts: Vec<String>,
+    /// How much bigger each box is tested, in mm; 1 when not said.
+    #[serde(default)]
+    pub keepout_margin_mm: Option<f64>,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -101,6 +108,8 @@ pub enum MachineError {
     BadDcf,
     /// The spindle, the switch or the limits are not valid.
     BadSpindle,
+    /// A keep-out box or the margin of the boxes is not valid.
+    BadKeepout,
     Storage,
 }
 
@@ -116,6 +125,7 @@ impl MachineError {
             MachineError::BadCfg => "bad_cfg",
             MachineError::BadDcf => "bad_dcf",
             MachineError::BadSpindle => "bad_spindle",
+            MachineError::BadKeepout => "bad_keepout",
             MachineError::Storage => "storage",
             MachineError::TokenNeeded => "token_needed",
         }
@@ -287,6 +297,7 @@ impl MachineRecord {
         }
         self.connection_config()?;
         self.spindle_check()?;
+        self.keepout_check()?;
         for text in [&self.dcf, &self.rcf] {
             if !text.trim().is_empty()
                 && eh3d_drillpro::config::parse(text)
@@ -330,6 +341,26 @@ impl MachineRecord {
             "spindle" => false,
             _ => self.spindle.is_empty(),
         }
+    }
+
+    /// How much bigger the keep-out boxes are tested, in mm.
+    pub fn keepout_margin(&self) -> f64 {
+        self.keepout_margin_mm
+            .unwrap_or(crate::keepout::DEFAULT_MARGIN_MM)
+    }
+
+    fn keepout_check(&self) -> Result<(), MachineError> {
+        let margin = self.keepout_margin();
+        if self.keepouts.len() > crate::keepout::MAX_BOXES
+            || !(0.0..=100.0).contains(&margin)
+            || self
+                .keepouts
+                .iter()
+                .any(|b| crate::keepout::KeepOut::parse(b).is_none())
+        {
+            return Err(MachineError::BadKeepout);
+        }
+        Ok(())
     }
 
     fn spindle_check(&self) -> Result<(), MachineError> {
@@ -384,6 +415,8 @@ impl MachineRecord {
             "spindle_original": self.spindle_original, "spindle_vfd": self.spindle_vfd,
             "allow_dollar": self.allow_dollar,
             "tool_head": self.tool_head,
+            "keepouts": self.keepouts,
+            "keepout_margin_mm": self.keepout_margin(),
         })
     }
 }
@@ -535,6 +568,8 @@ mod tests {
             spindle_vfd: None,
             allow_dollar: false,
             tool_head: String::new(),
+            keepouts: Vec::new(),
+            keepout_margin_mm: None,
         }
     }
 
