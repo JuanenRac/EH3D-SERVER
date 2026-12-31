@@ -75,6 +75,7 @@ All notable changes to this project are documented here.
 - A `.bgcode` file with no G-code (cut before its program) is refused instead of being read as complete.
 - The announcement on the local network follows the address of the computer when it changes, instead of keeping the one it had when it started.
 - The simulated CNC says `Hold` while its job is paused, not `Run`.
+- The tests of the drilling plan and the tool changer that read the sample files of EH3D-DRILLPRO fail in CI when a file is missing or not understood, instead of passing without running.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 
