@@ -230,7 +230,8 @@ fn state_name(text: &str) -> &'static str {
 /// What the printer has said so far, before it has said anything.
 pub fn empty_report() -> BambuReport {
     BambuReport {
-        gcode_state: "IDLE",
+        // not known until the printer says it: a printer is not told as free because it has said nothing
+        gcode_state: "",
         nozzle_c: 0.0,
         nozzle_target_c: 0.0,
         bed_c: 0.0,
@@ -491,9 +492,12 @@ impl BambuTlsLink {
                     if m.topic == self.report_topic() {
                         if let Ok(document) = serde_json::from_slice::<Value>(&m.payload) {
                             if merge_report(&mut session.report, &document) {
-                                got = true;
-                                session.have_report = true;
                                 session.heard = Instant::now();
+                                // a part of a report without the state says nothing of what the printer does: the whole report is waited for
+                                if !session.report.gcode_state.is_empty() {
+                                    got = true;
+                                    session.have_report = true;
+                                }
                             }
                         }
                     }
@@ -750,6 +754,15 @@ mod tests {
     }
 
     const SECOND: Duration = Duration::from_secs(5);
+
+    #[test]
+    fn a_part_of_a_report_without_the_state_does_not_tell_the_printer_as_free() {
+        let mut known = empty_report();
+        let part: Value = serde_json::from_str(r#"{"print":{"mc_percent":43}}"#).unwrap();
+        assert!(merge_report(&mut known, &part));
+        assert_ne!(known.gcode_state, "IDLE");
+        assert!(known.gcode_state.is_empty());
+    }
 
     #[test]
     fn a_pinned_printer_is_read_and_commanded_through_tls() {

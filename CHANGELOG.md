@@ -59,6 +59,8 @@ All notable changes to this project are documented here.
 - The check of a password no longer holds the lock every request needs, so several logins at once cannot delay a stop; wrong old passwords of a password change count by address also without the second step.
 - A dispenser or actuator can be switched off also on a head node that is switched off in the server.
 - Changing the address of the controller of a laser no longer leaves the new link without the connection the emergency stop uses, nor ends the job that waits for it.
+- A Bambu Lab printer on the LAN whose first report does not say what it is doing is no longer shown as free and cold.
+- A held pick-and-place job is not resumed while a node of the machine is not ready.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 
