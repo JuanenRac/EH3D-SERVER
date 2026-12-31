@@ -566,8 +566,13 @@ impl WorkBook {
         }
         job.done = status.done;
         job.total = status.total;
-        let message_changed = job.message != status.message;
-        job.message = status.message.clone();
+        // a job the queue gave up keeps the reason: a reading of a job that only waits says nothing of it
+        let keeps_reason =
+            job.held && status.state == WorkState::Queued && status.message.is_empty();
+        let message_changed = !keeps_reason && job.message != status.message;
+        if !keeps_reason {
+            job.message = status.message.clone();
+        }
         let mut state_changed = false;
         // a job the server started is not taken back to `queued` by a reading that came a moment too early
         if status.state != job.state && status.state != WorkState::Queued {

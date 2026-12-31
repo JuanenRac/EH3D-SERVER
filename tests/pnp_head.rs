@@ -482,13 +482,7 @@ async fn an_output_left_on_is_switched_off_on_a_node_that_is_switched_off_in_the
 async fn a_held_job_is_not_resumed_while_a_node_of_the_machine_is_not_ready() {
     let s = nodes_on("pnph-resume", true);
     let boss = admin(&s).await;
-    let head = Node::default();
-    let id = register(&s, &boss, "head", &start_head(head.clone()).await, "p1").await;
-    let person = studio(&s, &boss).await;
-    unlock(&s, &person).await;
-    let (status, v) = post(&s, &boss, &id, "poll", None).await;
-    assert_eq!(status, 200, "{v}");
-    let (status, v) = call(
+    let (status, v) = common::call_as_the_file(
         &s,
         Method::POST,
         "/api/v1/work/machines",
@@ -497,6 +491,12 @@ async fn a_held_job_is_not_resumed_while_a_node_of_the_machine_is_not_ready() {
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{v}");
+    let head = Node::default();
+    let id = register(&s, &boss, "head", &start_head(head.clone()).await, "p1").await;
+    let person = studio(&s, &boss).await;
+    unlock(&s, &person).await;
+    let (status, v) = post(&s, &boss, &id, "poll", None).await;
+    assert_eq!(status, 200, "{v}");
     let (status, job) = call(
         &s,
         Method::POST,
