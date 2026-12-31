@@ -8,7 +8,7 @@
 //! Whatever switches something on (an actuator above 0, a pulse or a priming, the check, which opens the valves) needs all of this: the switch
 //! `pnp_head_outputs_enabled` of `server.cfg` (off by default), a person and never a token of a program, the role `operator` and the scope `jobs:start`, from Studio
 //! the password typed again (`POST /api/v1/auth/motion-unlock`), a head node that is ready when asked now, and no job running on the machine the node belongs to. A
-//! phone is refused unless the switch `pnp_head_phone_outputs` is on (off by default), and then it always types the password again. Switching off and stopping are open to any valid login or token, with the switch on or off: they only make the machine safer.
+//! phone is refused unless the switch `pnp_head_phone_outputs` is on (off by default), and then its login needs a password typed lately (an unlock lasts `motion_unlock_s` seconds, counted again from each order that uses it). Switching off and stopping are open to any valid login or token, with the switch on or off: they only make the machine safer.
 //!
 //! The confirmation of the parked nozzles is the word of a person who looked at the head, needed after every start of the node: the role `operator` and the scope
 //! `jobs:start`, never a token of a program, a phone included, the password typed again from every application, and no job running on the machine of the node. It switches
