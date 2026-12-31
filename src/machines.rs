@@ -570,18 +570,39 @@ mod tests {
         let shown = m.get("node").unwrap().public().to_string();
         assert!(!shown.contains("secret-token") && shown.contains("\"token_set\":true"));
         // an update that leaves the token empty keeps the one stored
+        node.name = "Renamed".into();
+        node.connection = Connection::Node {
+            address: "192.168.0.50:5800".into(),
+            token: String::new(),
+        };
+        m.replace(node.clone()).unwrap();
+        let stored = |m: &Machines| match &m.get("node").unwrap().connection {
+            Connection::Node { address, token } => (address.clone(), token.clone()),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            stored(&m),
+            ("192.168.0.50:5800".into(), "secret-token".into())
+        );
+        // another address needs the token written again: the stored one is not sent there
         node.connection = Connection::Node {
             address: "192.168.0.51:5800".into(),
             token: String::new(),
         };
+        assert_eq!(m.replace(node.clone()), Err(MachineError::TokenNeeded));
+        assert_eq!(
+            stored(&m),
+            ("192.168.0.50:5800".into(), "secret-token".into())
+        );
+        node.connection = Connection::Node {
+            address: "192.168.0.51:5800".into(),
+            token: "other-token".into(),
+        };
         m.replace(node).unwrap();
-        match &m.get("node").unwrap().connection {
-            Connection::Node { address, token } => assert_eq!(
-                (address.as_str(), token.as_str()),
-                ("192.168.0.51:5800", "secret-token")
-            ),
-            other => panic!("{other:?}"),
-        }
+        assert_eq!(
+            stored(&m),
+            ("192.168.0.51:5800".into(), "other-token".into())
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -108,15 +108,7 @@ async fn a_job_started_on_a_latched_laser_is_refused_and_no_line_of_it_reaches_t
     .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     // the link reads the inputs of the machine before a job may be prepared or started
-    let (_, _) = call(
-        &s,
-        Method::GET,
-        "/api/v1/work/machines/l1",
-        Some(&boss),
-        None,
-    )
-    .await;
-    wait_until("the link never asked", || text(&heard).contains('?'));
+    wait_for_a_reading(&s, &boss).await;
 
     let first = authorised_job(&s, &boss, "M4 S100\nG1 X11 F600\nM5").await;
     let second = authorised_job(&s, &boss, "M4 S100\nG1 Y7 F600\nM5").await;
@@ -164,6 +156,26 @@ async fn a_job_started_on_a_latched_laser_is_refused_and_no_line_of_it_reaches_t
     assert_eq!(stopped["outcome"], "asked", "{stopped}");
 }
 
+/// Waits until the server has a reading of the inputs of the machine: until then no job is prepared. Asking about the machine starts its link.
+async fn wait_for_a_reading(s: &Server, token: &str) {
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (_, machine) = call(
+            s,
+            Method::GET,
+            "/api/v1/work/machines/l1",
+            Some(token),
+            None,
+        )
+        .await;
+        if machine["detail"]["inputs"]["from"] == "reading" {
+            return;
+        }
+        assert!(Instant::now() < end, "no reading of the inputs: {machine}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 /// A laser with a link to the double of the controller and its first job running on it.
 async fn laser_with_a_running_job(name: &str) -> (Server, String, Arc<Mutex<Vec<u8>>>, Value) {
     let (address, heard) = controller();
@@ -182,15 +194,7 @@ async fn laser_with_a_running_job(name: &str) -> (Server, String, Arc<Mutex<Vec<
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    let (_, _) = call(
-        &s,
-        Method::GET,
-        "/api/v1/work/machines/l1",
-        Some(&boss),
-        None,
-    )
-    .await;
-    wait_until("the link never asked", || text(&heard).contains('?'));
+    wait_for_a_reading(&s, &boss).await;
     let job = authorised_job(&s, &boss, "M4 S100\nG1 X11 F600\nM5").await;
     let (status, body) = start(&s, &boss, &job).await;
     assert_eq!(status, StatusCode::OK, "{body}");
