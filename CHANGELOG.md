@@ -67,6 +67,7 @@ All notable changes to this project are documented here.
 - A file a program uploads replaces the waiting one of the same name only after it has been accepted, and never a job a person queued.
 - Releasing a printer behind OctoPrint after an emergency stop no longer says it was rearmed: it says to rearm it by hand.
 - Hiding a project, registering a phone or changing a printer that cannot be saved is undone in memory and on disk; a project that cannot be removed is not told as removed, and a project folder that cannot be read stops the start instead of showing no projects.
+- The documentation says which clients exist, which packages a release has, what the compatibility routes of a printer take and where the protocol is described.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 

@@ -248,7 +248,7 @@ The Linux packages are built on Ubuntu 22.04, so they run on a system with glibc
 
 ## A GRBL controller on a serial port
 
-A machine of the kind `grbl` (`{"kind":"grbl","port":"/dev/ttyUSB0","baud":115200}`) takes free G-code jobs through a serial port of the computer the server runs on. The Linux, Windows and macOS packages of a release are built with serial port support. A build of your own has it only with the feature `serial`:
+A machine of the kind `grbl` (`{"kind":"grbl","port":"/dev/ttyUSB0","baud":115200}`) takes free G-code jobs through a serial port of the computer the server runs on. The Linux and Windows packages of a release are built with serial port support. A build of your own has it only with the feature `serial`:
 
 ```bash
 cargo build --release --features serial

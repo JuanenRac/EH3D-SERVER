@@ -5,6 +5,7 @@
 # =============================================================================
 # EH3D-SERVER - tests/test_deploy_files.py: the files of the deployment (systemd units, the Caddy example) say what the guide says they do.    python -I tests/test_deploy_files.py
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -100,6 +101,17 @@ class BackupUnits(unittest.TestCase):
         got = mod.read_config(DEPLOY / "backup.cfg.example")
         default = mod.read_config(None)
         self.assertEqual(got, default)
+
+
+class Documents(unittest.TestCase):
+    def test_the_guide_of_the_clients_counts_the_keys_the_contract_has(self):
+        contract = json.loads((ROOT / "docs" / "settings-contract.json").read_text(encoding="utf-8"))
+        guide = (ROOT / "docs" / "CLIENT_SYNC.md").read_text(encoding="utf-8")
+        self.assertIn(f"({len(contract['settings'])} today)", guide)
+
+    def test_the_documents_the_support_page_sends_to_exist(self):
+        for path in re.findall(r"`(docs/[A-Za-z_]+\.md)`", (ROOT / "SUPPORT.md").read_text(encoding="utf-8")):
+            self.assertTrue((ROOT / path).is_file(), path)
 
 
 class Caddy(unittest.TestCase):
