@@ -15,7 +15,7 @@ use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
-use crate::cnc::{analyze, CncConfig};
+use crate::cnc::{analyze, center_from_radius, CncConfig};
 use crate::gcode;
 use crate::gerber::{files_of, read_files, read_files_with, Layer, Shape};
 use crate::plugins::{PluginError, PluginResult, Prepared};
@@ -272,6 +272,17 @@ fn footer(c: &Cut) -> Vec<String> {
     vec![format!("G0 Z{}", num(c.safe_z)), "M5".into(), "M2".into()]
 }
 
+/// A cut is not made from a drawing that was not followed as drawn: the path would go over the copper that is really there.
+fn followed(layer: &Layer) -> PluginResult<()> {
+    match layer.not_followed {
+        None => Ok(()),
+        Some(what) => Err(bad(format!(
+            "{}: the layer has {what}, which is not followed here: the cut would not be where the drawing is",
+            layer.name
+        ))),
+    }
+}
+
 // ---- drill ---------------------------------------------------------------------------------------------------------------------------
 
 fn make_drill(layers: &[Layer], params: &Value, cfg: &CamConfig) -> PluginResult<Made> {
@@ -300,6 +311,17 @@ fn make_drill(layers: &[Layer], params: &Value, cfg: &CamConfig) -> PluginResult
             "EH3D-FORMATS-014: {name} line {line}: {} (params.drill_format)",
             how_to_choose("en")
         )));
+    }
+    let unread: usize = layers.iter().map(|l| l.unread.len()).sum();
+    if !flag_param(params, "skip_unread")? {
+        if let Some((name, line)) = layers
+            .iter()
+            .find_map(|l| l.unread.first().map(|line| (l.name.as_str(), *line)))
+        {
+            return Err(bad(format!(
+                "{name} line {line}: {unread} lines of slots, repeats or routed paths are not read, only round holes (skip_unread: true drills the holes alone)"
+            )));
+        }
     }
     let mut holes: Vec<(f64, (f64, f64))> = layers
         .iter()
@@ -375,7 +397,7 @@ fn make_drill(layers: &[Layer], params: &Value, cfg: &CamConfig) -> PluginResult
     Ok(Made {
         lines,
         steps: count,
-        note: json!({"holes": count, "tools": sizes, "depth_mm": cut.depth, "tool_change": if pause { "pause" } else { "none" }}),
+        note: json!({"holes": count, "tools": sizes, "depth_mm": cut.depth, "tool_change": if pause { "pause" } else { "none" }, "skipped_unread": unread}),
     })
 }
 
@@ -390,6 +412,7 @@ fn rectangle_of(layers: &[Layer]) -> PluginResult<[f64; 4]> {
             "the job needs a layer that is the outline of the board".into(),
         )
     })?;
+    followed(layer)?;
     if layer.tracks.is_empty() || !layer.flashes.is_empty() || layer.regions > 0 {
         return Err(bad("the outline layer has to be lines only"));
     }
@@ -508,6 +531,7 @@ fn rasterize(
     max_cells: usize,
     started: &std::time::Instant,
 ) -> PluginResult<(Grid, Vec<bool>)> {
+    followed(layer)?;
     if layer.regions > 0 {
         return Err(bad(
             "the layer has copper pours (regions): the isolation does not follow them yet",
@@ -523,8 +547,8 @@ fn rasterize(
     };
     let margin = reach + tool + 2.0 * res;
     let (x0, y0) = (bx0 - margin, by0 - margin);
-    let w = ((bx1 + margin - x0) / res).ceil() as usize + 1;
-    let h = ((by1 + margin - y0) / res).ceil() as usize + 1;
+    let w = (((bx1 + margin - x0) / res).ceil() as usize).saturating_add(1);
+    let h = (((by1 + margin - y0) / res).ceil() as usize).saturating_add(1);
     if w.saturating_mul(h) > max_cells {
         return Err(PluginError::Coded(
             "too_big",
@@ -1017,6 +1041,7 @@ fn make_stencil(
                 "the job needs a paste layer (name it in `layer` if there are several)".into(),
             )
         })?;
+    followed(layer)?;
     if layer.regions > 0 || !layer.tracks.is_empty() {
         return Err(bad(
             "the paste layer has openings drawn as regions or tracks: the stencil would be cut without them",
@@ -1339,6 +1364,31 @@ fn round6(v: f64) -> f64 {
 
 // ---- inspect -------------------------------------------------------------------------------------------------------------------------
 
+/// How long the arc of one line is, from where the head was to where it ends: by its center (`I`, `J`) or its radius (`R`).
+fn arc_length(
+    from: [f64; 3],
+    to: [f64; 3],
+    words: &[(char, f64)],
+    unit: f64,
+    clockwise: bool,
+) -> Option<f64> {
+    let word = |letter: char| words.iter().find(|w| w.0 == letter).map(|w| w.1 * unit);
+    let (i, j) = (word('I'), word('J'));
+    let center = if i.is_some() || j.is_some() {
+        (from[0] + i.unwrap_or(0.0), from[1] + j.unwrap_or(0.0))
+    } else {
+        center_from_radius(from, to, word('R')?, clockwise).ok()?
+    };
+    let start = (from[1] - center.1).atan2(from[0] - center.0);
+    let end = (to[1] - center.1).atan2(to[0] - center.0);
+    let turn = if clockwise { start - end } else { end - start };
+    let mut sweep = turn.rem_euclid(std::f64::consts::TAU);
+    if sweep < 1e-9 {
+        sweep = std::f64::consts::TAU;
+    }
+    Some((from[0] - center.0).hypot(from[1] - center.1) * sweep)
+}
+
 /// The account of a toolpath: how far it cuts and rapids, at which depths it cuts and how much of the cutting is in the air. It judges nothing (`verify` does that). Pictures
 /// are not read here.
 fn make_inspect(text: &str, cfg: &CamConfig) -> PluginResult<Made> {
@@ -1365,14 +1415,33 @@ fn make_inspect(text: &str, cfg: &CamConfig) -> PluginResult<Made> {
         std::collections::BTreeMap::new();
     let (mut cut_length, mut rapid_length, mut air_moves, mut plunges) = (0.0, 0.0, 0usize, 0usize);
     let mut before = [0.0; 3];
+    // the motion and the unit in force: a line need not name them
+    let (mut motion, mut unit) = (0i32, 1.0f64);
     for (n, e) in program.entries.iter().enumerate() {
         let after = a.after[n].0;
         let words = gcode::words(&e.text);
-        let rapid = words.iter().any(|&(l, v)| l == 'G' && v == 0.0);
-        let cutting = words
+        unit = gcode::unit_of(&words).unwrap_or(unit);
+        for &(l, v) in &words {
+            if l == 'G' && v.fract() == 0.0 && (0.0..=3.0).contains(&v) {
+                motion = v as i32;
+            }
+        }
+        // these name axes with no cut or rapid of their own
+        let other = words
             .iter()
-            .any(|&(l, v)| l == 'G' && (1.0..=3.0).contains(&v));
-        let flat = (after[0] - before[0]).hypot(after[1] - before[1]);
+            .any(|&(l, v)| l == 'G' && matches!(v as i64, 4 | 10 | 28 | 30 | 92));
+        let moves = !other
+            && words
+                .iter()
+                .any(|&(l, _)| matches!(l, 'X' | 'Y' | 'Z' | 'I' | 'J'));
+        let rapid = moves && motion == 0;
+        let cutting = moves && motion != 0;
+        let chord = (after[0] - before[0]).hypot(after[1] - before[1]);
+        let flat = if cutting && motion >= 2 {
+            arc_length(before, after, &words, unit, motion == 2).unwrap_or(chord)
+        } else {
+            chord
+        };
         let long = flat.hypot(after[2] - before[2]);
         if cutting {
             if flat < 1e-9 && after[2] < before[2] - 1e-9 {
@@ -2170,5 +2239,48 @@ mod tests {
                 run(json!({"kind": "stencil", "files": [{"name": "board.gtp", "text": text}]}));
             assert!(made.is_err(), "{extra}");
         }
+    }
+
+    #[test]
+    fn an_isolation_is_refused_for_a_track_drawn_as_an_arc() {
+        let arc = "%FSLAX24Y24*%\n%MOMM*%\n%TF.FileFunction,Copper,L1,Top*%\n%ADD10C,0.200*%\nD10*\nG75*\nX100000Y100000D02*\nG03X150000Y150000I0J50000D01*\nM02*\n";
+        let e = run(json!({"kind": "isolate", "files": [{"name": "a.gtl", "text": arc}]}));
+        assert!(matches!(e, Err(PluginError::Coded("bad_params", _))));
+    }
+
+    #[test]
+    fn a_drill_file_with_a_slot_is_not_drilled_without_saying_so() {
+        let slot = "M48\nMETRIC\nT1C0.800\n%\nT1\nX10.0Y10.0\nX0.0Y0.0G85X10.0Y0.0\nM30\n";
+        let request = json!({"kind": "drill", "files": [{"name": "a.drl", "text": slot}]});
+        assert!(matches!(
+            run(request),
+            Err(PluginError::Coded("bad_params", _))
+        ));
+        let asked = json!({"kind": "drill", "params": {"skip_unread": true}, "files": [{"name": "a.drl", "text": slot}]});
+        let p = run(asked).unwrap();
+        assert_eq!(p.view["result"]["holes"], 1);
+        assert_eq!(p.view["result"]["skipped_unread"], 1);
+    }
+
+    #[test]
+    fn a_coordinate_out_of_any_board_is_refused_when_it_is_read() {
+        let huge = format!(
+            "%FSLAX24Y24*%\n%MOMM*%\n%ADD10C,0.200*%\nD10*\nX1{}Y0D02*\nX0Y0D01*\nM02*\n",
+            "0".repeat(400)
+        );
+        let e = crate::gerber::read_gerber("a.gtl", &huge).unwrap_err();
+        assert_eq!(e.code, "bad_gerber");
+    }
+
+    #[test]
+    fn an_inspection_counts_the_lines_that_do_not_name_their_motion_and_the_arcs_along_their_way() {
+        let lengths = |text: &str| {
+            let p = run(json!({"kind": "inspect", "text": text})).unwrap();
+            p.view["result"]["cut_length_mm"].as_f64().unwrap()
+        };
+        assert_eq!(lengths("G21\nG90\nG1 Z-1 F100\nX10\nX20\nM2\n"), 21.0);
+        // a full circle of 10 mm of radius, and the plunge of 1 mm before it
+        let round = lengths("G21\nG90\nG0 X10 Y0\nG1 Z-1 F100\nG3 X10 Y0 I-10 J0\nM2\n");
+        assert!((round - 63.83).abs() < 0.02, "{round}");
     }
 }
