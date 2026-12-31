@@ -2892,6 +2892,7 @@ async fn inspect_run(
         cue: b.cue,
         restore_light: b.restore_light,
     };
+    let used_px_per_mm = profile.px_per_mm;
     let report = inspect::run(&address, &token, profile, params)
         .await
         .map_err(|e| match e {
@@ -2909,6 +2910,8 @@ async fn inspect_run(
         })?;
     let mut shown = report.to_json();
     shown["at"] = json!(now());
+    // the scale the holes were measured with: a calibration works from it, not from whatever is saved by then
+    shown["px_per_mm"] = json!(used_px_per_mm);
     s.inspections.locked().insert(id.clone(), shown.clone());
     s.publish(json!({ "type": "inspection", "id": id, "verdict": shown["verdict"] }));
     Ok(Json(shown))
@@ -2939,7 +2942,8 @@ async fn inspect_calibrate(
     });
     let scale = hole.and_then(|h| {
         // the width was worked out with the scale of that moment: in pixels it did not depend on it
-        let d_px = h["dia_mm"].as_f64()? * profile.px_per_mm;
+        let used = last["px_per_mm"].as_f64().unwrap_or(profile.px_per_mm);
+        let d_px = h["dia_mm"].as_f64()? * used;
         eh3d_inspect::Profile::calibrate_from_hole(d_px, h["expected_dia_mm"].as_f64()?)
     });
     let Some(scale) = scale else {

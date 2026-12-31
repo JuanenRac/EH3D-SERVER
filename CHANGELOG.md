@@ -70,6 +70,7 @@ All notable changes to this project are documented here.
 - The documentation says which clients exist, which packages a release has, what the compatibility routes of a printer take and where the protocol is described.
 - The documentation of the CNC and the 3D printer says that their emergency stop is open to any valid login, as it is.
 - A job that cannot be stored is not left in the queue nor in the memory of its machine.
+- Calibrating the camera of a head uses the scale the last check was made with, not the one saved now.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 
