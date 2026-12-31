@@ -20,6 +20,7 @@ use std::sync::Mutex;
 use serde_json::{json, Value};
 
 use crate::config::ServerConfig;
+use crate::printer3d::OrderSwitch;
 use crate::store;
 use crate::sync::Locked;
 
@@ -50,6 +51,8 @@ pub struct Hot {
     pub slice_enabled: bool,
     /// Whether the server reaches a real Bambu Lab printer over the LAN (MQTT over TLS with a pinned certificate); off, only the simulated printer is served.
     pub bambu_lan_enabled: bool,
+    /// Whether orders leave for a 3D printer behind Klipper or OctoPrint; off, only the emergency stop does.
+    pub printer3d_lan_enabled: bool,
     /// Whether the machines of the plugin `bambu` may read the state of a Bambu Lab printer (they never write to it); off, the route of the state answers 409.
     pub bambu_read_enabled: bool,
     /// Whether the certificate a real Bambu Lab printer shows the first time is remembered and required from then on.
@@ -117,6 +120,7 @@ pub const KEYS: &[&str] = &[
     "compat_write",
     "slice_enabled",
     "bambu_lan_enabled",
+    "printer3d_lan_enabled",
     "bambu_read_enabled",
     "bambu_remember_certificate",
     "bambu_allow_files_read",
@@ -201,6 +205,7 @@ impl Hot {
             compat_write: c.compat_write,
             slice_enabled: c.slice_enabled,
             bambu_lan_enabled: c.bambu_lan_enabled,
+            printer3d_lan_enabled: c.printer3d_lan_enabled,
             bambu_read_enabled: c.bambu_read_enabled,
             bambu_remember_certificate: c.bambu_remember_certificate,
             bambu_allow_files_read: c.bambu_allow_files_read,
@@ -252,6 +257,7 @@ impl Hot {
             "compat_write" => json!(self.compat_write),
             "slice_enabled" => json!(self.slice_enabled),
             "bambu_lan_enabled" => json!(self.bambu_lan_enabled),
+            "printer3d_lan_enabled" => json!(self.printer3d_lan_enabled),
             "bambu_read_enabled" => json!(self.bambu_read_enabled),
             "bambu_remember_certificate" => json!(self.bambu_remember_certificate),
             "bambu_allow_files_read" => json!(self.bambu_allow_files_read),
@@ -360,6 +366,8 @@ impl Hot {
             "pnp_head_check_required" => {
                 before.pnp_head_check_required && !self.pnp_head_check_required
             }
+            // on as it comes; switching it on again lets orders reach a real printer
+            "printer3d_lan_enabled" => !before.printer3d_lan_enabled && self.printer3d_lan_enabled,
             // a switch: it moved to the side that is not the recommended one
             _ => self.value(key) != before.value(key) && !self.is_safe(key),
         }
@@ -382,6 +390,7 @@ impl Hot {
             "compat_write" => self.compat_write = flag(value, key)?,
             "slice_enabled" => self.slice_enabled = flag(value, key)?,
             "bambu_lan_enabled" => self.bambu_lan_enabled = flag(value, key)?,
+            "printer3d_lan_enabled" => self.printer3d_lan_enabled = flag(value, key)?,
             "bambu_read_enabled" => self.bambu_read_enabled = flag(value, key)?,
             "bambu_remember_certificate" => self.bambu_remember_certificate = flag(value, key)?,
             "bambu_allow_files_read" => self.bambu_allow_files_read = flag(value, key)?,
@@ -433,6 +442,8 @@ impl Hot {
 pub struct Policy {
     path: PathBuf,
     hot: Mutex<Hot>,
+    /// `printer3d_lan_enabled` as the drivers of the printers look at it, so that a change is seen by an order that is half way.
+    printer_orders: OrderSwitch,
 }
 
 impl Policy {
@@ -447,8 +458,10 @@ impl Policy {
                 let _ = hot.set(key, value);
             }
         }
+        let printer_orders = OrderSwitch::new(hot.printer3d_lan_enabled);
         Ok(Policy {
             path,
+            printer_orders,
             hot: Mutex::new(hot),
         })
     }
@@ -456,6 +469,11 @@ impl Policy {
     /// The values in force now.
     pub fn get(&self) -> Hot {
         self.hot.locked().clone()
+    }
+
+    /// The switch of the orders to the 3D printers on the network: it follows the value in force.
+    pub fn printer_orders(&self) -> OrderSwitch {
+        self.printer_orders.clone()
     }
 
     /// Changes one key. Returns the values before and after. A looser value needs `confirm_weak`; nothing changes when it is refused or cannot be kept.
@@ -496,6 +514,7 @@ impl Policy {
         }
         store::write_json(&self.path, &kept).map_err(|_| PolicyError::Storage)?;
         *guard = after.clone();
+        self.printer_orders.set(after.printer3d_lan_enabled);
         Ok((before, after))
     }
 }

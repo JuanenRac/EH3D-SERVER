@@ -14,6 +14,7 @@
 //! latches the machine. The simulator heats and cools with a first-order model and can be made to fail in each of those ways.
 
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -187,6 +188,37 @@ impl Default for BambuLanPolicy {
     }
 }
 
+/// Whether orders may leave for a Klipper or OctoPrint printer on the network (`printer3d_lan_enabled`). It is shared with the policy of the server, not copied, so
+/// that a change is seen at once. On as it comes.
+#[derive(Debug, Clone)]
+pub struct OrderSwitch(Arc<AtomicBool>);
+
+impl OrderSwitch {
+    pub fn new(on: bool) -> OrderSwitch {
+        OrderSwitch(Arc::new(AtomicBool::new(on)))
+    }
+
+    pub fn set(&self, on: bool) {
+        self.0.store(on, Ordering::SeqCst);
+    }
+
+    pub fn on(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+impl Default for OrderSwitch {
+    fn default() -> Self {
+        OrderSwitch::new(true)
+    }
+}
+
+impl PartialEq for OrderSwitch {
+    fn eq(&self, other: &Self) -> bool {
+        self.on() == other.on()
+    }
+}
+
 /// The settings of a printer machine, checked.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PrinterConfig {
@@ -218,6 +250,8 @@ pub struct PrinterConfig {
     /// The switch `printer_public_addresses` of `server.cfg` (not read from the settings of the machine): off, a printer is reached only on a private network,
     /// a VPN or this computer.
     pub public_addresses: bool,
+    /// The switch `printer3d_lan_enabled` of the server (not read from the settings of the machine).
+    pub orders: OrderSwitch,
 }
 
 impl Default for PrinterConfig {
@@ -248,6 +282,7 @@ impl Default for PrinterConfig {
             sim_fault: "none".into(),
             bambu_lan: BambuLanPolicy::default(),
             public_addresses: false,
+            orders: OrderSwitch::default(),
         }
     }
 }
@@ -1708,6 +1743,94 @@ impl PrinterDriver for SimDriver {
     }
 }
 
+// ---- the switch of the orders ----------------------------------------------------------------------------------------------------------
+
+/// A Klipper or OctoPrint printer behind the switch `printer3d_lan_enabled`: off, it is read and it takes the emergency stop, nothing else. The switch is looked at
+/// for every order, so turning it off also holds back what is left of a job that is being sent.
+struct Switched {
+    inner: Arc<dyn PrinterDriver>,
+    orders: OrderSwitch,
+}
+
+impl Switched {
+    fn allowed(&self) -> DriverResult<()> {
+        if self.orders.on() {
+            return Ok(());
+        }
+        Err(DriverError::Refused(
+            "the orders to this printer are switched off (printer3d_lan_enabled)".into(),
+        ))
+    }
+}
+
+impl PrinterDriver for Switched {
+    fn state(&self) -> DriverResult<PrinterState> {
+        self.inner.state()
+    }
+
+    fn emergency_stop(&self) -> DriverResult<()> {
+        self.inner.emergency_stop()
+    }
+
+    fn start_print(&self, name: &str, gcode: &str) -> DriverResult<()> {
+        self.allowed()?;
+        self.inner.start_print(name, gcode)
+    }
+
+    fn pause(&self) -> DriverResult<()> {
+        self.allowed()?;
+        self.inner.pause()
+    }
+
+    fn resume(&self) -> DriverResult<()> {
+        self.allowed()?;
+        self.inner.resume()
+    }
+
+    fn cancel(&self) -> DriverResult<()> {
+        self.allowed()?;
+        self.inner.cancel()
+    }
+
+    fn set_target(&self, heater: &str, target_c: f64) -> DriverResult<()> {
+        self.allowed()?;
+        self.inner.set_target(heater, target_c)
+    }
+
+    fn gcode(&self, line: &str) -> DriverResult<()> {
+        self.allowed()?;
+        self.inner.gcode(line)
+    }
+
+    fn reset(&self) -> DriverResult<()> {
+        self.allowed()?;
+        self.inner.reset()
+    }
+
+    fn simulate(&self, fault: &str) {
+        self.inner.simulate(fault)
+    }
+}
+
+/// Whether the printer is one of Klipper or OctoPrint on the network and the switch holds its orders back.
+fn switched_off(cfg: &PrinterConfig) -> bool {
+    matches!(
+        cfg.connection,
+        Connection::Moonraker { .. } | Connection::OctoPrint { .. }
+    ) && !cfg.orders.on()
+}
+
+/// Said to whoever asks for an order while the switch is off.
+fn orders_allowed(cfg: &PrinterConfig) -> PluginResult<()> {
+    if switched_off(cfg) {
+        return Err(PluginError::Coded(
+            "printer_lan_off",
+            "the orders to Klipper and OctoPrint printers are off on this server (the switch printer3d_lan_enabled): only the emergency stop is sent".into(),
+        ));
+    }
+    Ok(())
+}
+
 // ---- the engine ------------------------------------------------------------------------------------------------------------------------
 
 /// How a driver is made for a machine: the engine asks for one per machine and keeps it.
@@ -1906,7 +2029,16 @@ impl Printer3dEngine {
                 }
             }
         }
-        let d = (self.factory)(cfg)?;
+        let mut d = (self.factory)(cfg)?;
+        if matches!(
+            cfg.connection,
+            Connection::Moonraker { .. } | Connection::OctoPrint { .. }
+        ) {
+            d = Arc::new(Switched {
+                inner: d,
+                orders: cfg.orders.clone(),
+            });
+        }
         self.rt
             .locked()
             .entry(machine.to_string())
@@ -1960,7 +2092,7 @@ impl Printer3dEngine {
             self.not_idle(machine);
             return None;
         };
-        if self.busy(machine) {
+        if self.busy(machine) || switched_off(cfg) {
             self.not_idle(machine);
             return None;
         }
@@ -2110,7 +2242,8 @@ impl Printer3dEngine {
             m.polled = Some(Instant::now());
         }
         if let Some((fault, latch)) = found {
-            if latch {
+            // with the orders off the heaters cannot be told to cool: the emergency stop, which always goes, is what is left
+            if latch || switched_off(cfg) {
                 self.latch(machine, &driver, &fault);
                 // a target set past the limit is also switched off by name; no lock is held while the printer is told
                 for h in &state.heaters {
@@ -2437,6 +2570,7 @@ impl Printer3dEngine {
         if let Some(why) = self.latched(machine) {
             return Err(latched_error(&why));
         }
+        orders_allowed(cfg)?;
         let orders = self.orders(machine);
         let _held = orders.locked();
         self.not_idle(machine);
@@ -2680,6 +2814,7 @@ impl Printer3dEngine {
                 return Err(latched_error(&why));
             }
         }
+        orders_allowed(cfg)?;
         let driver = self.driver(machine, cfg)?;
         let sent = if pause {
             driver.pause()
@@ -2734,6 +2869,7 @@ impl Printer3dEngine {
                 return Err(PluginError::NotInState);
             }
         }
+        orders_allowed(cfg)?;
         let driver = self.driver(machine, cfg)?;
         let (result, confirmed) = Self::stop_printer(&driver);
         if let Some(j) = self.jobs.locked().get_mut(native_id) {
@@ -2937,6 +3073,7 @@ impl Printer3dEngine {
             }
             .into());
         }
+        orders_allowed(cfg)?;
         let driver = self.driver(machine, cfg)?;
         let orders = self.orders(machine);
         let _held = orders.locked();
@@ -4622,6 +4759,88 @@ mod tests {
         );
         assert_eq!(e.detail("p1", &gone)["online"], false);
         assert!(e.latched("p1").is_none());
+    }
+
+    struct Wire(Arc<FakePrinter>);
+
+    impl Http for Wire {
+        fn send(&self, r: &HttpRequest) -> Result<HttpResponse, String> {
+            self.0.send(r)
+        }
+    }
+
+    #[test]
+    fn with_the_orders_off_klipper_and_octoprint_take_only_the_emergency_stop() {
+        for kind in ["moonraker", "octoprint"] {
+            let fake = Arc::new(FakePrinter::new(kind));
+            let f2 = fake.clone();
+            let e = Printer3dEngine::with_factory(Box::new(move |_| {
+                Ok(if kind == "moonraker" {
+                    Arc::new(MoonrakerDriver::new(Wire(f2.clone()), None)) as Arc<dyn PrinterDriver>
+                } else {
+                    Arc::new(OctoPrintDriver::new(Wire(f2.clone()), None))
+                })
+            }));
+            let cfg = PrinterConfig::from_settings(
+                &json!({"connection": {"kind": kind, "url": "http://printer"}}),
+            )
+            .unwrap();
+            let posts = || -> Vec<String> {
+                let calls = fake.inner.lock().unwrap().calls.clone();
+                calls
+                    .into_iter()
+                    .filter(|c| !c.starts_with("GET "))
+                    .collect()
+            };
+            let driver = e.driver("p1", &cfg).unwrap();
+            // turned off with the driver already made
+            cfg.orders.set(false);
+            for refused in [
+                driver.start_print("a.gcode", "G28"),
+                driver.pause(),
+                driver.resume(),
+                driver.cancel(),
+                driver.set_target("bed", 0.0),
+                driver.gcode("G28"),
+                driver.reset(),
+            ] {
+                assert!(
+                    matches!(refused, Err(DriverError::Refused(_))),
+                    "{kind}: {refused:?}"
+                );
+            }
+            assert!(driver.state().is_ok(), "{kind}: the state is still read");
+            assert_eq!(posts(), Vec::<String>::new(), "{kind}");
+            let done = e.emergency_stop("p1", &cfg).unwrap();
+            assert_eq!(done["printer_reached"], true, "{kind}: {done}");
+            assert!(!posts().is_empty(), "{kind}: the emergency stop goes");
+        }
+    }
+
+    #[test]
+    fn with_the_orders_off_a_fault_of_a_heater_sends_the_emergency_stop() {
+        let fake = Arc::new(FakePrinter::new("moonraker"));
+        let f2 = fake.clone();
+        let e = Printer3dEngine::with_factory(Box::new(move |_| {
+            Ok(Arc::new(MoonrakerDriver::new(Wire(f2.clone()), None)) as Arc<dyn PrinterDriver>)
+        }));
+        let mut cfg = PrinterConfig::from_settings(
+            &json!({"connection": {"kind": "moonraker", "url": "http://printer"}}),
+        )
+        .unwrap();
+        cfg.orders.set(false);
+        // a heater that does not get to its target stops the job without a latch while the orders are on
+        cfg.heat_timeout_s = 0.0;
+        fake.inner.lock().unwrap().hot = (22.0, 200.0);
+        e.poll("p1", &cfg).unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        e.poll("p1", &cfg).unwrap();
+        let calls = fake.inner.lock().unwrap().calls.clone();
+        assert!(
+            calls.iter().any(|c| c == "POST /printer/emergency_stop"),
+            "{calls:?}"
+        );
+        assert!(e.latched("p1").is_some());
     }
 
     #[test]

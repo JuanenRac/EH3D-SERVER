@@ -783,6 +783,11 @@ async fn policy(State(s): State<Shared>, Authed(who, _): Authed) -> ApiResult {
             h.is_safe("bambu_lan_enabled"),
         ),
         switch(
+            "printer3d_lan_enabled",
+            json!(h.printer3d_lan_enabled),
+            h.is_safe("printer3d_lan_enabled"),
+        ),
+        switch(
             "bambu_read_enabled",
             json!(h.bambu_read_enabled),
             h.is_safe("bambu_read_enabled"),

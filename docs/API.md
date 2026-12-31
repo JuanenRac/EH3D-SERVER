@@ -669,6 +669,7 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `printer_disconnected` | 502 | The printer does not answer. |
 | `printer_exists` | 409 | A printer with this id, this address or this serial is already registered. |
 | `printer_is_machine` | 409 | This entry of the list of the printers is a machine of a plugin: it is changed and removed with the machines, not with the list. |
+| `printer_lan_off` | 409 | The orders to Klipper and OctoPrint printers are off on this server (the switch printer3d_lan_enabled of server.cfg): their state is read and only the emergency stop is sent. |
 | `printer_latched` | 409 | An emergency stop or a fault of a heater latched the printer: nothing is prepared, started or heated on it until an administrator releases it. |
 | `printer_untrusted` | 502 | The certificate of the printer is not the pinned one, or none is pinned: the connection is refused. |
 | `printers_full` | 409 | The list of the printers is full (printers_max). |
