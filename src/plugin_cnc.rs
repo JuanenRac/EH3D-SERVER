@@ -64,6 +64,10 @@ impl MachinePlugin for CncPlugin {
         "cnc"
     }
 
+    fn restore(&self, st: &Arc<AppState>) -> std::io::Result<()> {
+        self.engine.restore_latches(&st.cfg.data_dir)
+    }
+
     fn title(&self) -> &'static str {
         "CNC machines: G-code jobs held to the travel and the spindle of the machine, a jog with limits and an emergency stop that latches (simulation)"
     }

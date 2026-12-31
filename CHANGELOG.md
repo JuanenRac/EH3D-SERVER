@@ -6,6 +6,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- The latch of an emergency stop of a laser, CNC or 3D printer machine is kept on disk and is still there after the server starts again.
 - A stop of the server (also a restart for an update) stops the laser, CNC and other jobs of the machine plugins that run or are held, and from then on starts and resumes nothing. A 3D printer goes on with its print.
 - The check of a pick-and-place head no longer counts once the node stops answering or starts again.
 - A damaged inspection profile is answered as an error and no longer replaced by the standard one without a word.

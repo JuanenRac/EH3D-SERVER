@@ -91,6 +91,10 @@ impl MachinePlugin for Printer3dPlugin {
         "printer3d"
     }
 
+    fn restore(&self, st: &Arc<AppState>) -> std::io::Result<()> {
+        self.engine.restore_latches(&st.cfg.data_dir)
+    }
+
     fn stops_at_shutdown(&self) -> bool {
         false
     }

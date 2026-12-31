@@ -239,6 +239,10 @@ impl MachinePlugin for LaserPlugin {
         "laser"
     }
 
+    fn restore(&self, st: &Arc<AppState>) -> std::io::Result<()> {
+        self.engine.restore_latches(&st.cfg.data_dir)
+    }
+
     fn title(&self) -> &'static str {
         "Laser machines: G-code jobs held to the limits of power, feed and bed, with an emergency stop that latches (simulation)"
     }

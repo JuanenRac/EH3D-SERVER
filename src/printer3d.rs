@@ -23,6 +23,7 @@ use serde_json::{json, Value};
 use crate::bambu::normalize_fingerprint;
 use crate::bambu_mqtt::BambuTlsLink;
 use crate::gcode;
+use crate::latches::Latches;
 use crate::plugins::{PluginError, PluginResult, PluginStatus, Prepared, WorkState};
 use crate::printer_drivers::{
     moonraker_shape, octoprint_shape, DriverError, DriverResult, Heater, MoonrakerDriver,
@@ -1963,6 +1964,8 @@ pub struct Printer3dEngine {
     jobs: Mutex<HashMap<String, PJob>>,
     rt: Mutex<HashMap<String, MachineRt>>,
     factory: DriverFactory,
+    /// The latched machines on the disk.
+    latches: Latches,
 }
 
 impl Default for Printer3dEngine {
@@ -2007,7 +2010,26 @@ impl Printer3dEngine {
             jobs: Mutex::new(HashMap::new()),
             rt: Mutex::new(HashMap::new()),
             factory,
+            latches: Latches::default(),
         }
+    }
+
+    /// Takes up the latches kept by the server that ran before, and keeps them from now on.
+    pub fn restore_latches(&self, data_dir: &std::path::Path) -> std::io::Result<()> {
+        for (machine, why) in self.latches.open(data_dir, "printer3d")? {
+            self.rt.locked().entry(machine).or_default().latched = Some(why);
+        }
+        Ok(())
+    }
+
+    fn keep_latches(&self) {
+        self.latches.keep(|| {
+            self.rt
+                .locked()
+                .iter()
+                .filter_map(|(id, m)| m.latched.clone().map(|why| (id.clone(), why)))
+                .collect()
+        });
     }
 
     fn connection_key(cfg: &PrinterConfig) -> String {
@@ -2184,6 +2206,7 @@ impl Printer3dEngine {
             .entry(machine.to_string())
             .or_default()
             .latched = Some(format!("{}: {}", fault.code, fault.detail));
+        self.keep_latches();
         // the latch says when the printer did not get the stop: it is not told it is stopped when it is not known
         let reached = match driver.emergency_stop() {
             Ok(()) => String::new(),
@@ -2201,6 +2224,7 @@ impl Printer3dEngine {
         {
             latch.push_str(&reached);
         }
+        self.keep_latches();
         for j in self
             .jobs
             .locked()
@@ -3131,6 +3155,7 @@ impl Printer3dEngine {
             .entry(machine.to_string())
             .or_default()
             .latched = Some("emergency stop".into());
+        self.keep_latches();
         let mut stopped = false;
         // the jobs that were running or held on the printer (not one that is still being told: its start stops it again)
         let mut ended = Vec::new();
@@ -3239,6 +3264,7 @@ impl Printer3dEngine {
             .or_default()
             .latched
             .take();
+        self.keep_latches();
         // an administrator looked at the machine: a stop that never arrived is not sent any more
         self.owe_stop(machine, false);
         self.end_waiting_for_stop(machine);
