@@ -2923,7 +2923,17 @@ impl Printer3dEngine {
     }
 
     pub fn discard(&self, native_id: &str) {
-        self.jobs.locked().remove(native_id);
+        let mut jobs = self.jobs.locked();
+        match jobs.get_mut(native_id) {
+            // the printer is being told to print it: the job stays, ended, so that the start finds it and cancels it on the printer
+            Some(j) if j.starting => {
+                j.state = WorkState::Cancelled;
+                j.message = "thrown away while it was being started".into();
+            }
+            _ => {
+                jobs.remove(native_id);
+            }
+        }
     }
 
     pub fn status(
