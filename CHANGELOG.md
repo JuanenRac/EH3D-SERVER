@@ -77,6 +77,7 @@ All notable changes to this project are documented here.
 - The simulated CNC says `Hold` while its job is paused, not `Run`.
 - The tests of the drilling plan and the tool changer that read the sample files of EH3D-DRILLPRO fail in CI when a file is missing or not understood, instead of passing without running.
 - The spoken status of a printer in Portuguese uses the word of Portugal for the print head.
+- The warning of a drill file without a unit says, in the eight languages, that the chosen format was used, instead of always naming mils.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 

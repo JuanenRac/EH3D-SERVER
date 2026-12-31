@@ -406,14 +406,14 @@ pub const WARNINGS: &[Warn] = &[
         "O trabalho é maior do que a mesa da máquina.",
     ]),
     Warn("units_supposed", &[
-        "The drill file does not say its unit: its numbers were read as mils.",
-        "El archivo de taladrado no indica su unidad: sus números se leyeron como milésimas de pulgada.",
-        "Die Bohrdatei nennt ihre Einheit nicht: Ihre Zahlen wurden als Mil gelesen.",
-        "Le fichier de perçage n'indique pas son unité : ses nombres ont été lus en millièmes de pouce.",
-        "Il file di foratura non indica la sua unità: i numeri sono stati letti come millesimi di pollice.",
-        "ドリルファイルに単位が記載されていないため、数値はミル(1/1000インチ)として読み取られました。",
-        "钻孔文件未注明单位：其数值按密耳读取。",
-        "O ficheiro de furação não indica a sua unidade: os números foram lidos como milésimos de polegada.",
+        "The drill file does not say its unit: its numbers were read with the chosen format.",
+        "El archivo de taladrado no indica su unidad: sus números se leyeron con el formato elegido.",
+        "Die Bohrdatei nennt ihre Einheit nicht: Ihre Zahlen wurden im gewählten Format gelesen.",
+        "Le fichier de perçage n'indique pas son unité : ses nombres ont été lus dans le format choisi.",
+        "Il file di foratura non indica la sua unità: i numeri sono stati letti con il formato scelto.",
+        "ドリルファイルに単位が記載されていないため、数値は選択した形式で読み取られました。",
+        "钻孔文件未注明单位：其数值按所选格式读取。",
+        "O ficheiro de furação não indica a sua unidade: os números foram lidos no formato escolhido.",
     ]),
 ];
 
@@ -458,6 +458,14 @@ pub fn json() -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_supposed_unit_is_not_told_as_one_format() {
+        let all = warnings_json().to_string();
+        for named in ["read as mils", "milésimas de pulgada", "als Mil "] {
+            assert!(!all.contains(named), "{named}");
+        }
+    }
 
     #[test]
     fn the_codes_are_sorted_and_not_repeated() {
