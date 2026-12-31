@@ -2092,7 +2092,8 @@ impl Printer3dEngine {
             self.not_idle(machine);
             return None;
         };
-        if self.busy(machine) || switched_off(cfg) {
+        // the switch of the orders does not hold this back: a heater off is a stop
+        if self.busy(machine) {
             self.not_idle(machine);
             return None;
         }
