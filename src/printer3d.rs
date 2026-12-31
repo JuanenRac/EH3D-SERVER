@@ -2119,7 +2119,8 @@ impl Printer3dEngine {
             self.not_idle(machine);
             return None;
         };
-        if self.busy(machine) || switched_off(cfg) {
+        // the switch of the orders does not hold this back: a heater off is a stop
+        if self.busy(machine) {
             self.not_idle(machine);
             return None;
         }
@@ -3089,16 +3090,14 @@ impl Printer3dEngine {
         Ok(json!({"heaters": heaters, "history": history, "t_s": st.t_s}))
     }
 
-    /// Sets the target of a heater: refused above the limit of the machine, whoever asks.
+    /// Sets the target of a heater: refused above the limit of the machine, whoever asks. A target of 0 switches the heater off and, like a stop, is
+    /// sent always: also with the orders switched off and to a latched machine.
     pub fn set_temperature(
         &self,
         machine: &str,
         cfg: &PrinterConfig,
         body: &Value,
     ) -> PluginResult<Value> {
-        if let Some(why) = self.latched(machine) {
-            return Err(latched_error(&why));
-        }
         let heater = body
             .get("heater")
             .and_then(Value::as_str)
@@ -3127,14 +3126,20 @@ impl Printer3dEngine {
             }
             .into());
         }
-        orders_allowed(cfg)?;
+        let heating = target > 0.0;
+        if heating {
+            if let Some(why) = self.latched(machine) {
+                return Err(latched_error(&why));
+            }
+            orders_allowed(cfg)?;
+        }
         let driver = self.driver(machine, cfg)?;
         let orders = self.orders(machine);
         let _held = orders.locked();
         self.not_idle(machine);
         let sent = driver.set_target(heater, target);
         // also with no answer: the printer may have taken the target after the stop
-        if let Some(why) = self.latched(machine) {
+        if let Some(why) = self.latched(machine).filter(|_| heating) {
             let _ = driver.set_target(heater, 0.0);
             return Err(latched_error(&why));
         }
@@ -5006,6 +5011,55 @@ mod tests {
             "{sent:?}"
         );
         assert!(e.latched("p1").is_none());
+    }
+
+    #[test]
+    fn with_the_orders_off_a_target_of_zero_is_sent_and_one_over_zero_is_not() {
+        for kind in ["moonraker", "octoprint"] {
+            let (e, cfg, fake) = wired(kind);
+            cfg.orders.set(false);
+            for heater in ["hotend", "bed"] {
+                let sent = posts(&fake).len();
+                e.set_temperature("p1", &cfg, &json!({"heater": heater, "target_c": 0}))
+                    .unwrap_or_else(|why| panic!("{kind} {heater}: {}", why.code()));
+                assert!(posts(&fake).len() > sent, "{kind}: {heater} off goes");
+                let sent = posts(&fake).len();
+                let refused = e
+                    .set_temperature("p1", &cfg, &json!({"heater": heater, "target_c": 0.5}))
+                    .unwrap_err();
+                assert_eq!(refused.code(), "printer_lan_off", "{kind} {heater}");
+                assert_eq!(posts(&fake).len(), sent, "{kind}: {heater} is not heated");
+            }
+        }
+    }
+
+    #[test]
+    fn a_latched_machine_takes_a_heater_off_and_no_heating() {
+        let (e, cfg, fake) = wired("moonraker");
+        e.emergency_stop("p1", &cfg).unwrap();
+        let sent = posts(&fake).len();
+        e.set_temperature("p1", &cfg, &json!({"heater": "hotend", "target_c": 0}))
+            .unwrap();
+        assert!(posts(&fake).len() > sent, "the heater off goes");
+        let refused = e
+            .set_temperature("p1", &cfg, &json!({"heater": "hotend", "target_c": 30}))
+            .unwrap_err();
+        assert_eq!(refused.code(), "printer_latched");
+        assert!(e.latched("p1").is_some(), "a heater off releases nothing");
+    }
+
+    #[test]
+    fn with_the_orders_off_a_printer_left_hot_is_still_switched_off() {
+        let (e, cfg, fake) = wired("moonraker");
+        cfg.orders.set(false);
+        {
+            let mut f = fake.inner.lock().unwrap();
+            f.state = "standby".into();
+            f.working = false;
+            f.hot = (200.0, 200.0);
+        }
+        assert_eq!(looks(&e, &cfg, Instant::now(), 30).len(), 1);
+        assert_eq!(fake.inner.lock().unwrap().hot.1, 0.0);
     }
 
     #[test]

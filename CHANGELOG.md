@@ -31,6 +31,8 @@ All notable changes to this project are documented here.
 - An emergency stop that does not reach a 3D printer is sent again until the printer takes it or an administrator releases the machine; the job stays stopping meanwhile and is not told as cancelled.
 - A print that the printer leaves before its end (switched off, reset) is told as failed and no longer as done, and a printer that says it is offline counts as not answering.
 - A new version of the server that does not start is taken out by the update helper and the one before is put back and started.
+- **A heater can always be switched off (safety; tested with models of a printer, nothing was tried on a printer):** `PUT /work/machines/{id}/temperatures` with a `target_c` of 0 is sent also with `printer3d_lan_enabled` off and to a latched machine, as the stops are. Any target over 0 is still refused in both cases.
+- **A heater left hot with no job is switched off also with the orders switched off, and it is told:** the switching off after `printer_idle_heat_off_min` minutes (30 by default; `printer_idle_heat_off` switches it off) is no longer held back by `printer3d_lan_enabled`, and it makes a notification `printer.heaters_off` for everybody.
 - An isolation, outline or stencil is refused when its layer has arcs, a step and repeat or other drawing that is not followed as drawn; the cut went through the real copper.
 - A drill job is refused when the drill file has slots, repeats or routed paths, which were left out without a word; `skip_unread` drills the round holes alone.
 - A Gerber or drill file with a number out of any board is refused when it is read and could not keep a worker of the server busy for ever; the pad of each hole is found by its place.

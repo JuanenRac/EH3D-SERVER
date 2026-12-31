@@ -245,6 +245,8 @@ Seven keys are new in the contract: the switches `bambu_write_enabled`, `bambu_w
 
 Two keys are new in the contract, in the group `machines`: the switch `printer_idle_heat_off` (on by default) and `printer_idle_heat_off_min` (minutes, 30 by default, unit `minutes`). Both are changed with `PUT /auth/policy` and take effect at once; turning the first off or raising the second over 30 needs `confirm_weak`. A client shows them with the other switches of the security page and copies `docs/settings-contract.json` again.
 
+When the server switches such heaters off it makes a notification of the kind `printer.heaters_off` for everybody, with `data` = `{"machine", "heaters", "minutes", "sent"}`; a client shows its own sentence in the eight languages (one for `sent` true, one for false). `PUT /work/machines/{id}/temperatures` with a `target_c` of 0 is accepted with `printer3d_lan_enabled` off and on a latched machine, so a client keeps the switching off at hand in both cases.
+
 ## Heaters and fans need a station
 
 With `auth_start_needs_station` on, a login made at no registered station (every phone) gets `403 phone_start_refused` when it switches a heater or a fan on (`PUT /work/machines/{id}/temperatures`, the Bambu Lab `temperature` and `fan` orders with a number above 0) and when it authorizes, starts or resumes a job of a 3D printer. A job it prepares for a printer comes back with `held: true`. A client keeps offering the switching off (0), the cancel and the stops, and shows the words of the code for the rest. No code is new.
