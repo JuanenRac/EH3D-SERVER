@@ -79,7 +79,7 @@ impl From<HeadError> for InspectError {
 }
 
 async fn call(
-    address: &str,
+    address: &head::Place,
     token: &str,
     method: &str,
     path: &str,
@@ -99,7 +99,7 @@ fn level_and_ceiling(body: &[u8]) -> Option<(bool, u32, u32)> {
 
 /// The whole check.
 pub async fn run(
-    address: &str,
+    address: &head::Place,
     token: &str,
     profile: Profile,
     params: Params,
@@ -227,7 +227,13 @@ mod tests {
             cue: false,
             restore_light: true,
         };
-        let failed = run(&address, "headtoken12", Profile::default(), params).await;
+        let failed = run(
+            &head::Place::from(&address),
+            "headtoken12",
+            Profile::default(),
+            params,
+        )
+        .await;
         assert!(failed.is_err());
         let last = seen.lock().unwrap().last().cloned().unwrap();
         assert!(last.starts_with("POST /api/light?on=0 "), "{last}");

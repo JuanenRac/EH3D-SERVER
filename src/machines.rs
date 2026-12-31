@@ -197,10 +197,51 @@ fn restore_secrets(new: &str, old: &str) -> String {
     out
 }
 
+/// The key of the tuning text with the SHA-256 fingerprint of the certificate of the node of the drill head, for a `head_address` written `https://`. It is read by
+/// this server alone: the reader of the machine files of the programs does not get it.
+const HEAD_CERTIFICATE: &str = "head_certificate";
+
+/// The tuning text without the line of the certificate of the node (an empty line stays in its place), and what that line says.
+fn take_head_certificate(cfg: &str) -> (String, Option<String>) {
+    let mut certificate = None;
+    let mut rest = String::with_capacity(cfg.len());
+    for line in cfg.split_inclusive('\n') {
+        match cfg_pair(line) {
+            Some((k, v)) if k.trim().eq_ignore_ascii_case(HEAD_CERTIFICATE) => {
+                certificate = Some(v.trim().to_string()).filter(|v| !v.is_empty());
+                if line.ends_with('\n') {
+                    rest.push('\n');
+                }
+            }
+            _ => rest.push_str(line),
+        }
+    }
+    (rest, certificate)
+}
+
+/// The value of `head_address` in a tuning text.
+fn head_address_of(cfg: &str) -> Option<&str> {
+    cfg.lines()
+        .filter_map(cfg_pair)
+        .filter(|(k, _)| k.trim().eq_ignore_ascii_case("head_address"))
+        .map(|(_, v)| v.trim())
+        .next_back()
+}
+
 impl MachineRecord {
+    /// The fingerprint saved for the certificate of the node of the drill head, as 64 lowercase hexadecimal digits.
+    pub fn head_certificate(&self) -> Result<Option<String>, MachineError> {
+        take_head_certificate(&self.cfg)
+            .1
+            .map(|text| crate::bambu::normalize_fingerprint(&text).ok_or(MachineError::BadCfg))
+            .transpose()
+    }
+
     /// The connection of the programs' library for this machine: the tuning text, with the way to reach it from here.
     pub fn connection_config(&self) -> Result<ConnectionConfig, MachineError> {
-        let mut c = connection::parse(&self.cfg).map_err(|_| MachineError::BadCfg)?;
+        self.head_certificate()?;
+        let mut c = connection::parse(&take_head_certificate(&self.cfg).0)
+            .map_err(|_| MachineError::BadCfg)?;
         match &self.connection {
             Connection::Demo => {
                 c.kind = Kind::Demo;
@@ -449,7 +490,26 @@ impl Machines {
                 };
             }
         }
-        record.cfg = restore_secrets(&record.cfg, &self.list[index].cfg);
+        // the token kept for a node reached over TLS is not handed to an address that would send it in the clear
+        let old = &self.list[index].cfg;
+        let secure = |a: &str| crate::head::Place::https_host(a).is_some();
+        let token_left_empty = record
+            .cfg
+            .lines()
+            .filter_map(cfg_pair)
+            .any(|(k, v)| k.trim().eq_ignore_ascii_case("head_token") && v.trim().is_empty());
+        let token_kept = old
+            .lines()
+            .filter_map(cfg_pair)
+            .any(|(k, v)| k.trim().eq_ignore_ascii_case("head_token") && !v.trim().is_empty());
+        if token_left_empty
+            && token_kept
+            && head_address_of(old).is_some_and(secure)
+            && !head_address_of(&record.cfg).is_some_and(secure)
+        {
+            return Err(MachineError::TokenNeeded);
+        }
+        record.cfg = restore_secrets(&record.cfg, old);
         record.validate()?;
         let mut list = self.list.clone();
         list[index] = record;
@@ -657,6 +717,41 @@ mod tests {
             .cfg
             .contains("head_token = SECRETHEAD123"));
         assert!(m.get("secret").unwrap().cfg.contains("node_token = abc"));
+        let _ = std::fs::remove_file(&m.path);
+    }
+
+    #[test]
+    fn the_certificate_of_the_head_node_is_read_by_the_server_and_a_bad_one_refused() {
+        let mut r = demo("cert");
+        r.cfg = format!(
+            "head_node = server\nhead_address = https://head.local\nhead_certificate = {}\n",
+            "AB:".repeat(31) + "AB"
+        );
+        r.validate().unwrap();
+        assert_eq!(r.head_certificate(), Ok(Some("ab".repeat(32))));
+        assert_eq!(
+            r.connection_config().unwrap().head_address,
+            "https://head.local"
+        );
+        r.cfg = "head_certificate = abc\n".into();
+        assert_eq!(r.validate(), Err(MachineError::BadCfg));
+    }
+
+    #[test]
+    fn the_kept_head_token_is_not_moved_to_plain_http() {
+        let mut r = demo("down");
+        r.cfg = "head_address = https://head.local\nhead_token = headtoken12\n".into();
+        let mut m = Machines {
+            path: std::env::temp_dir().join(format!("eh3d_down_{}.json", std::process::id())),
+            list: vec![r.clone()],
+        };
+        let mut plain = r.clone();
+        plain.cfg = "head_address = head.local\nhead_token =\n".into();
+        assert_eq!(m.replace(plain), Err(MachineError::TokenNeeded));
+        let mut same = r.clone();
+        same.cfg = redact_cfg(&r.cfg);
+        m.replace(same).unwrap();
+        assert!(m.get("down").unwrap().cfg.contains("headtoken12"));
         let _ = std::fs::remove_file(&m.path);
     }
 

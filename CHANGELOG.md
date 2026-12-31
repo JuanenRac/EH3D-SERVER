@@ -8,8 +8,14 @@ All notable changes to this project are documented here.
 
 - Importing an `.eh3dproj` into a project that has files now needs `If-Match` with the `ETag` of the project (`428 precondition_required` without it, `412 precondition_failed` when it changed). Applications that do not send it can only import into an empty project until they are updated. `project_require_if_match = no` turns the check off, as for the other writes.
 
+### Added
+
+- The node of the drill head can be reached over HTTPS: `head_address = https://host` and `head_certificate` (the SHA-256 fingerprint of its certificate) in the configuration of the machine. The token is sent only after the node showed that certificate, and never over plain HTTP for such a machine.
+
 ### Fixed
 
+- A node registered for firmware updates as `http` that only answers over HTTPS says so, instead of that its server updates are off.
+- A node of the drill head that keeps the connection open after its answer is no longer told as not answering.
 - The latch of an emergency stop of a laser, CNC or 3D printer machine is kept on disk and is still there after the server starts again.
 - A restart of the server for an update or for putting the version before back is no longer done when the mark of the open jobs is damaged or old, which was read as "no job is running": a person confirms it (`POST /api/v1/updates/restart`), seeing the jobs it stops. **Changes behaviour.** Tried without systemd only.
 - A G-code job that goes on after a stop is not resumed when its way back goes through a keep-out box of the machine (new `keepouts` and `keepout_margin_mm` of a machine; none are set until somebody adds them), nor, with boxes set, when the program works in `G55` to `G59`. Tried on the simulator only.

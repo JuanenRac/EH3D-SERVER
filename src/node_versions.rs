@@ -125,7 +125,7 @@ fn entry(n: Node, expected: &Expected) -> Value {
 
 /// The nodes of the drill heads: one for each machine whose configuration names one, asked all at once.
 async fn drill_heads(s: &Shared) -> Vec<Node> {
-    let targets: Vec<(String, String, String, String)> = {
+    let targets: Vec<(String, String, crate::head::Place, String)> = {
         let machines = s.machines.locked();
         machines
             .list()
@@ -136,7 +136,10 @@ async fn drill_heads(s: &Shared) -> Vec<Node> {
                     (
                         m.id.clone(),
                         m.name.clone(),
-                        c.head_address.clone(),
+                        crate::head::Place {
+                            address: c.head_address.clone(),
+                            certificate: m.head_certificate().ok().flatten(),
+                        },
                         c.head_token.clone(),
                     )
                 })
@@ -145,11 +148,11 @@ async fn drill_heads(s: &Shared) -> Vec<Node> {
     };
     let asked: Vec<_> = targets
         .into_iter()
-        .map(|(id, name, address, token)| {
+        .map(|(id, name, place, token)| {
             let question = tokio::spawn(async move {
                 match tokio::time::timeout(
                     HEAD_TIMEOUT,
-                    crate::head::fetch(&address, &token, "GET", "/api/status"),
+                    crate::head::fetch(&place, &token, "GET", "/api/status"),
                 )
                 .await
                 {

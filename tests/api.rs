@@ -4345,3 +4345,103 @@ async fn no_job_is_prepared_or_started_while_an_update_of_the_server_waits_or_ru
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
 }
+
+/// A node of the drill head over TLS with a certificate of its own, which keeps the connection open after its answer: its address, the fingerprint and the requests.
+fn fake_https_head() -> (String, String, Arc<std::sync::Mutex<Vec<String>>>) {
+    use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Write};
+    let made = rcgen::generate_simple_self_signed(vec!["head".to_string()]).unwrap();
+    let der = made.cert.der().clone();
+    let fingerprint = hex::encode(Sha256::digest(der.as_ref()));
+    let key = PrivateKeyDer::from(PrivatePkcs8KeyDer::from(made.key_pair.serialize_der()));
+    let config = Arc::new(
+        rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![der], key)
+        .unwrap(),
+    );
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for socket in listener.incoming() {
+            let Ok(socket) = socket else { continue };
+            let (config, log) = (config.clone(), log.clone());
+            std::thread::spawn(move || {
+                let mut tls = rustls::StreamOwned::new(
+                    rustls::ServerConnection::new(config).unwrap(),
+                    socket,
+                );
+                let mut buf = [0u8; 2048];
+                let n = tls.read(&mut buf).unwrap_or(0);
+                if n == 0 {
+                    return;
+                }
+                log.lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(&buf[..n]).to_string());
+                let body = "{\"node\":\"head-1\",\"version\":\"0.1.0\"}";
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = tls.write_all(reply.as_bytes());
+                let _ = tls.flush();
+                let _ = tls.read(&mut buf);
+            });
+        }
+    });
+    (address, fingerprint, seen)
+}
+
+#[tokio::test]
+async fn a_head_node_over_https_is_asked_only_with_the_saved_certificate() {
+    let s = server("head-https");
+    let token = admin(&s).await;
+    let (node, fingerprint, seen) = fake_https_head();
+    let cfg =
+        format!("head_node = server\nhead_address = https://{node}\nhead_token = headtoken12\n");
+    let other = "a".repeat(64);
+    for (id, extra, code) in [
+        ("none", String::new(), Some("node_certificate_unconfirmed")),
+        (
+            "other",
+            format!("head_certificate = {other}\n"),
+            Some("node_certificate_changed"),
+        ),
+        ("good", format!("head_certificate = {fingerprint}\n"), None),
+    ] {
+        let (status, body) = call(&s, Method::POST, "/api/v1/machines", Some(&token), Some(json!({"id": id, "name": id, "model": "ccd-mtc", "connection": {"kind": "demo"}, "cfg": format!("{cfg}{extra}")}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, body) = call(
+            &s,
+            Method::GET,
+            &format!("/api/v1/machines/{id}/head/status"),
+            Some(&token),
+            None,
+        )
+        .await;
+        match code {
+            Some(code) => {
+                assert_eq!(
+                    (status, body["error"].clone()),
+                    (StatusCode::CONFLICT, json!(code))
+                );
+                assert!(seen.lock().unwrap().is_empty(), "nothing is sent");
+            }
+            None => assert_eq!(
+                (status, body["node"].clone()),
+                (StatusCode::OK, json!("head-1"))
+            ),
+        }
+    }
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    assert!(seen[0].contains("Authorization: Bearer headtoken12\r\n"));
+}

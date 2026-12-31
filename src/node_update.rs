@@ -117,6 +117,8 @@ pub enum UpdateError {
     Unreachable,
     /// The node has no server updates or has them switched off.
     Disabled,
+    /// Registered as `http`, the node answered with a redirect: it is in its HTTPS-only mode.
+    HttpsOnly,
     /// The node is reached over HTTPS and no person has confirmed its certificate.
     CertificateUnconfirmed,
     /// The node shows another certificate than the confirmed one (its fingerprint): nothing was sent.
@@ -140,7 +142,7 @@ impl UpdateError {
             UpdateError::MachineBusy => "machine_busy",
             UpdateError::NothingStaged => "nothing_staged",
             UpdateError::Unreachable => "node_unreachable",
-            UpdateError::Disabled => "node_update_disabled",
+            UpdateError::Disabled | UpdateError::HttpsOnly => "node_update_disabled",
             UpdateError::CertificateUnconfirmed => "node_certificate_unconfirmed",
             UpdateError::CertificateChanged(_) => "node_certificate_changed",
             UpdateError::Refused(_) => "node_update_refused",
@@ -174,6 +176,7 @@ impl UpdateError {
             UpdateError::Unreachable => "the node did not answer or the connection was cut: it keeps the firmware it runs".into(),
             UpdateError::Disabled => "the node does not take updates from the server: switch it on at its panel and paste its key".into(),
             UpdateError::Refused(why) => format!("the node refused the update ({why}): it keeps the firmware it runs"),
+            UpdateError::HttpsOnly => "the node answers only over HTTPS and it is registered as http: revoke it and register it again with the scheme https".into(),
             UpdateError::CertificateUnconfirmed => "the certificate of this node has not been confirmed: compare its fingerprint with the one of the panel of the node and confirm it".into(),
             UpdateError::CertificateChanged(shown) => format!("the node shows another certificate ({shown}) than the confirmed one: nothing was sent"),
             UpdateError::Io => "the list of nodes could not be written".into(),
@@ -551,6 +554,7 @@ pub async fn ask(t: &Target) -> Result<Info, UpdateError> {
     let get = format!("GET {NODE_PATH}");
     match exchange(t, &get, "", Vec::new(), INFO_TIMEOUT).await? {
         (200, body) => parse_info(&body),
+        (301 | 302 | 307 | 308, _) if t.scheme == "http" => Err(UpdateError::HttpsOnly),
         _ => Err(UpdateError::Disabled),
     }
 }
@@ -946,6 +950,29 @@ mod tests {
         ] {
             assert_ne!(base, other);
         }
+    }
+
+    #[tokio::test]
+    async fn a_node_registered_as_http_that_redirects_is_said_to_be_https_only() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        std::thread::spawn(move || {
+            use std::io::{Read as _, Write as _};
+            if let Ok((mut c, _)) = listener.accept() {
+                let mut buf = [0u8; 1024];
+                let _ = c.read(&mut buf);
+                let _ =
+                    c.write_all(b"HTTP/1.1 308 Permanent Redirect\r\nContent-Length: 0\r\n\r\n");
+            }
+        });
+        let target: Target = serde_json::from_value(serde_json::json!({
+            "id": "n1", "name": "Drill node", "kind": "aux", "board": "s3-eth", "address": address,
+            "machine": "m1", "key": "k", "added_by": "a", "added_at": 0
+        }))
+        .unwrap();
+        let got = ask(&target).await;
+        assert_eq!(got, Err(UpdateError::HttpsOnly));
+        assert!(UpdateError::HttpsOnly.detail().contains("only over HTTPS"));
     }
 
     #[test]

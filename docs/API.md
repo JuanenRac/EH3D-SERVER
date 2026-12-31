@@ -220,6 +220,8 @@ The backup and the restore are for a **person** who is an administrator (a token
 
 For a machine whose configuration names the node of its drill head (`head_node`, `head_address` and `head_token`, the keys of the programs' machine file). The server asks the node for the viewer or the operator, with the token of the machine, so the node's token never leaves the server.
 
+**A node in HTTPS mode:** write `head_address = https://host[:port]` (443 when no port is given) and `head_certificate =` the SHA-256 fingerprint of the certificate, the one the panel of the node shows (`cert_sha256`; with or without colons). The server then speaks TLS only and sends the request, and the token, only after the node showed that certificate. With no fingerprint the answer is `409 node_certificate_unconfirmed` (it says the one the node shows: compare it with the panel before saving it), with another certificate `409 node_certificate_changed`, and nothing is sent in either case. `head_certificate` is a key of this server: the machine files of the programs do not have it. An address changed from `https://` to plain HTTP needs `head_token` typed again (`422 token_needed`). A node that redirects plain HTTP to HTTPS is answered `502 head_refused`, saying so.
+
 | Request | Role | What it does |
 |---|---|---|
 | `GET /api/v1/machines/:id/head/status` | viewer | the status of the node as it answers it (`node`, `camera`, `camera_model`, `laser`, `rpm`, `temp_c`, `heat`, `protect_open`, `uptime_s`) |
