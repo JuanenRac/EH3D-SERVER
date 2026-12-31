@@ -62,6 +62,7 @@ All notable changes to this project are documented here.
 - A Bambu Lab printer on the LAN whose first report does not say what it is doing is no longer shown as free and cold.
 - A held pick-and-place job is not resumed while a node of the machine is not ready.
 - The service unit gives the server 90 seconds to stop its machines, more than the longest `grbl_stop_wait_s`; it killed it at 15.
+- The light ring of the head is put back as it was also when the picture of an inspection fails.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 
