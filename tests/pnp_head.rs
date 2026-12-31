@@ -497,12 +497,35 @@ async fn a_held_job_is_not_resumed_while_a_node_of_the_machine_is_not_ready() {
     unlock(&s, &person).await;
     let (status, v) = post(&s, &boss, &id, "poll", None).await;
     assert_eq!(status, 200, "{v}");
+    // a load of feeders is over at once: what can be held is a placement, which takes the machine a long while at this rate
+    let (status, load) = call(
+        &s,
+        Method::POST,
+        "/api/v1/work/jobs",
+        Some(&boss),
+        Some(json!({"machine": "p1", "name": "feeders", "request": {"kind": "load_feeders", "feeders": [{"slot": 1, "part": "R_0603_10k", "count": 10}]}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{load}");
+    let load_path = format!("/api/v1/work/jobs/{}", load["id"].as_str().unwrap());
+    let (status, v) = start(&s, &person, &format!("{load_path}/start")).await;
+    assert_eq!(status, 200, "{v}");
+    let mut state = Value::Null;
+    for _ in 0..1000 {
+        let (_, now) = call(&s, Method::GET, &load_path, Some(&person), None).await;
+        state = now["state"].clone();
+        if state == "done" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    assert_eq!(state, "done");
     let (status, job) = call(
         &s,
         Method::POST,
         "/api/v1/work/jobs",
         Some(&boss),
-        Some(json!({"machine": "p1", "name": "feeders", "request": {"kind": "load_feeders", "feeders": [{"slot": 1, "part": "A", "count": 10}]}})),
+        Some(json!({"machine": "p1", "name": "board", "request": {"kind": "place", "placements": [{"ref": "R1", "part": "R_0603_10k", "x": 10, "y": 10}]}})),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{job}");
