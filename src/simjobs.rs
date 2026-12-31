@@ -96,6 +96,14 @@ impl SimBook {
             .any(|j| j.machine == machine && j.state.active())
     }
 
+    /// Whether the job of the machine is held: paused, and not running.
+    pub fn held(&self, machine: &str) -> bool {
+        self.jobs
+            .locked()
+            .values()
+            .any(|j| j.machine == machine && j.state == WorkState::Paused)
+    }
+
     pub fn peek(&self, id: &str) -> Option<Peek> {
         self.jobs.locked().get(id).map(|j| Peek {
             machine: j.machine.clone(),
