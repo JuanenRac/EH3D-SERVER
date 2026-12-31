@@ -4882,6 +4882,55 @@ mod tests {
     }
 
     #[test]
+    fn with_the_orders_off_a_target_of_zero_is_sent_and_one_over_zero_is_not() {
+        for kind in ["moonraker", "octoprint"] {
+            let (e, cfg, fake) = wired(kind);
+            cfg.orders.set(false);
+            for heater in ["hotend", "bed"] {
+                let sent = posts(&fake).len();
+                e.set_temperature("p1", &cfg, &json!({"heater": heater, "target_c": 0}))
+                    .unwrap_or_else(|why| panic!("{kind} {heater}: {}", why.code()));
+                assert!(posts(&fake).len() > sent, "{kind}: {heater} off goes");
+                let sent = posts(&fake).len();
+                let refused = e
+                    .set_temperature("p1", &cfg, &json!({"heater": heater, "target_c": 0.5}))
+                    .unwrap_err();
+                assert_eq!(refused.code(), "printer_lan_off", "{kind} {heater}");
+                assert_eq!(posts(&fake).len(), sent, "{kind}: {heater} is not heated");
+            }
+        }
+    }
+
+    #[test]
+    fn a_latched_machine_takes_a_heater_off_and_no_heating() {
+        let (e, cfg, fake) = wired("moonraker");
+        e.emergency_stop("p1", &cfg).unwrap();
+        let sent = posts(&fake).len();
+        e.set_temperature("p1", &cfg, &json!({"heater": "hotend", "target_c": 0}))
+            .unwrap();
+        assert!(posts(&fake).len() > sent, "the heater off goes");
+        let refused = e
+            .set_temperature("p1", &cfg, &json!({"heater": "hotend", "target_c": 30}))
+            .unwrap_err();
+        assert_eq!(refused.code(), "printer_latched");
+        assert!(e.latched("p1").is_some(), "a heater off releases nothing");
+    }
+
+    #[test]
+    fn with_the_orders_off_a_printer_left_hot_is_still_switched_off() {
+        let (e, cfg, fake) = wired("moonraker");
+        cfg.orders.set(false);
+        {
+            let mut f = fake.inner.lock().unwrap();
+            f.state = "standby".into();
+            f.working = false;
+            f.hot = (200.0, 200.0);
+        }
+        assert_eq!(looks(&e, &cfg, Instant::now(), 30).len(), 1);
+        assert_eq!(fake.inner.lock().unwrap().hot.1, 0.0);
+    }
+
+    #[test]
     fn the_compatibility_answers_are_off_until_the_machine_asks_for_them() {
         let e = engine();
         let off = quick();
