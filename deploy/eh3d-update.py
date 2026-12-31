@@ -106,6 +106,8 @@ DEFAULT_CONFIG = {
         "install_dir": "/opt/eh3d-server",
         "program": "eh3d-server",
         "restart": ["systemctl", "restart", "eh3d-server"],
+        # asked a few times after the restart: a version that does not stay up is taken out and the one before is put back
+        "alive": ["systemctl", "is-active", "--quiet", "eh3d-server"],
         # the file of the release that replaces this script, so that what the pages show (steps, notes, undo) does not wait for somebody to copy it by hand
         "helper": "deploy/eh3d-update.py",
     },
@@ -153,6 +155,9 @@ JOBS_FRESH_S = 30
 #: How long the restart waits for the jobs to end, and how often it looks again.
 RESTART_WAIT_S = 120
 RESTART_LOOK_S = 2
+#: How many times the service is asked whether it is up after the restart of a new version, and the seconds before each time.
+START_LOOKS = 10
+START_LOOK_S = 1
 
 
 def jobs_open(shared: Path, now=time.time) -> int:
@@ -535,8 +540,41 @@ def install(folder: Folder, comp_id: str, comp: dict, release: dict, get=http_ge
         folder.step(f"{comp_id}.restart", "running")
         wait_for_jobs(folder, comp_id)
         folder.say("updating", f"{comp_id}: restarting")
-        run(comp["restart"], check=True)
+        if not starts(comp, run):
+            put_back(comp_id, comp, version, run)
         folder.step(f"{comp_id}.restart", "done")
+
+
+def starts(comp: dict, run) -> bool:
+    """Restarts the service and says whether it stays up, when the component says how that is asked (`alive`)."""
+    try:
+        run(comp["restart"], check=True)
+    except (subprocess.CalledProcessError, OSError):
+        if not comp.get("alive"):
+            raise
+        return False
+    if not comp.get("alive"):
+        return True
+    for _ in range(START_LOOKS):
+        time.sleep(START_LOOK_S)
+        if getattr(run(comp["alive"]), "returncode", 0) != 0:
+            return False
+    return True
+
+
+def put_back(comp_id: str, comp: dict, version: str, run) -> None:
+    """A new version that does not start: the one before takes its place and is started. It always ends in the error that says what was done."""
+    target, old = Path(comp["install_dir"]), previous_of(comp)
+    if not old.is_dir():
+        raise RuntimeError(f"{comp_id}: {version} did not start and there is no earlier version to put back")
+    failed = target.parent / (target.name + ".failed")
+    if failed.exists():
+        shutil.rmtree(failed)
+    target.rename(failed)
+    old.rename(target)
+    if not starts(comp, run):
+        raise RuntimeError(f"{comp_id}: {version} did not start; the version before was put back and it did not start either")
+    raise RuntimeError(f"{comp_id}: {version} did not start; the version before was put back")
 
 
 class Inbox:

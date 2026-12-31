@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- A new version of the server that does not start is taken out by the update helper and the one before is put back and started.
+
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 
 ### Before updating
