@@ -2988,7 +2988,7 @@ async fn head_stream(
     Path(id): Path<String>,
     Query(q): Query<TokenQuery>,
 ) -> Result<Response, ApiError> {
-    let (who, _token) = identify_open(&s, &parts, &q)?;
+    let (who, token) = identify_open(&s, &parts, &q)?;
     need_scope(&who, "machines:view")?;
     let (address, head_token) = head_of(&s, &id)?;
     let answer = head::open(&address, &head_token, "GET", "/stream")
@@ -3003,12 +3003,48 @@ async fn head_stream(
     }
     use tokio::io::AsyncReadExt;
     let reader = std::io::Cursor::new(answer.rest).chain(answer.stream);
-    let body = axum::body::Body::from_stream(tokio_util::io::ReaderStream::new(reader));
+    let pictures = tokio_util::io::ReaderStream::new(reader);
+    // a session that ends (logout, expiry, a user taken off) ends the picture too, as it ends the events
+    let still = move || {
+        s.auth
+            .locked()
+            .identify(&token, now())
+            .is_some_and(|who| who.role >= Role::Viewer && who.allows("machines:view"))
+    };
+    let every = std::time::Duration::from_secs(RECHECK_SECS);
+    let body = axum::body::Body::from_stream(while_allowed(pictures, every, still));
     let mut r = Response::new(body);
     if let Ok(v) = header::HeaderValue::from_str(&answer.content_type) {
         r.headers_mut().insert(header::CONTENT_TYPE, v);
     }
     Ok(r)
+}
+
+/// Hands on what `inner` gives while `still` says yes, asked every `every`, also when nothing comes.
+fn while_allowed<S>(
+    inner: S,
+    every: std::time::Duration,
+    still: impl Fn() -> bool + Send + 'static,
+) -> impl futures_util::Stream<Item = S::Item> + Send + 'static
+where
+    S: futures_util::Stream + Send + 'static,
+{
+    use futures_util::StreamExt;
+    let state = (Box::pin(inner), tokio::time::interval(every), still);
+    futures_util::stream::unfold(state, |(mut inner, mut tick, still)| async move {
+        loop {
+            tokio::select! {
+                // the check first: pictures that never stop coming must not put it off
+                biased;
+                _ = tick.tick() => {
+                    if !still() {
+                        return None;
+                    }
+                }
+                item = inner.next() => return item.map(|item| (item, (inner, tick, still))),
+            }
+        }
+    })
 }
 
 #[derive(Deserialize)]
@@ -3170,6 +3206,28 @@ mod tests {
 
     fn ip(text: &str) -> std::net::IpAddr {
         text.parse().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_picture_stream_ends_when_its_login_does() {
+        use futures_util::StreamExt;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+        let good = Arc::new(AtomicBool::new(true));
+        let seen = good.clone();
+        let every = std::time::Duration::from_millis(10);
+        let pictures = futures_util::stream::repeat(1u8);
+        let mut stream = Box::pin(while_allowed(pictures, every, move || {
+            seen.load(Ordering::SeqCst)
+        }));
+        assert_eq!(stream.next().await, Some(1));
+        good.store(false, Ordering::SeqCst);
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert_eq!(stream.next().await, None);
+        // and when nothing comes at all
+        let quiet = futures_util::stream::pending::<u8>();
+        let mut stream = Box::pin(while_allowed(quiet, every, || false));
+        assert_eq!(stream.next().await, None);
     }
 
     #[test]
