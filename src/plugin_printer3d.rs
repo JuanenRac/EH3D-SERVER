@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Map, Value};
 
 use crate::auth::Identity;
+use crate::feed::{FeedEvent, Visibility};
 use crate::plugins::{
     work_machine_ids, work_machine_settings, MachineInfo, MachinePlugin, MachineRoute, PluginError,
     PluginResult, PluginStatus, Prepared,
@@ -22,6 +23,7 @@ use crate::printer3d::{
 };
 use crate::state::AppState;
 use crate::stop_all::{active_job, asked, outcome, Halt};
+use crate::sync::Locked;
 
 /// The routes the plugin adds under `/api/v1/work/machines/{id}/`.
 const ROUTES: &[MachineRoute] = &[
@@ -33,6 +35,26 @@ const ROUTES: &[MachineRoute] = &[
     MachineRoute::new("GET", "compat/moonraker", "viewer", "machines:view"),
     MachineRoute::new("GET", "compat/octoprint", "viewer", "machines:view"),
 ];
+
+/// The notice that heaters left on were switched off (or that the printer did not take the order), for everybody: the list of notifications and the stream.
+fn tell_heaters_off(st: &AppState, machine: &str, heaters: &[&str], after: Duration, sent: bool) {
+    let kind = "printer.heaters_off";
+    let title = if sent {
+        "A heater left on was switched off"
+    } else {
+        "A heater left on could not be switched off"
+    };
+    let data = json!({"machine": machine, "heaters": heaters, "minutes": after.as_secs() / 60, "sent": sent});
+    let id = st.work.notes.locked().add(kind, title, None, data.clone());
+    st.feed.publish(
+        FeedEvent::new(
+            "notification",
+            Visibility::Everyone,
+            json!({ "id": id, "kind": kind, "title": title, "data": data }),
+        )
+        .machine(machine),
+    );
+}
 
 /// The machines of the kind `printer3d`.
 #[derive(Default)]
@@ -144,6 +166,7 @@ impl MachinePlugin for Printer3dPlugin {
                     ("result", if done.sent { "sent" } else { "failed" }),
                 ],
             );
+            tell_heaters_off(st, &machine, &done.heaters, after, done.sent);
         }
     }
 
