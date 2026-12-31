@@ -179,7 +179,7 @@ EH3D-SERVER 是 EH3D 家族的中心：程序把作业发给它，它通过节�
 | `events_idle_s` | 90 | 2 到 86400 | 该 websocket 在多少秒无任何响应（pong 也算）后被关闭 |
 | `audit_file` | `true` | true 或 false | 除控制台外，把审计记录（谁做了什么）写入 `audit.jsonl` |
 | `job_log` | `true` | true 或 false | 在每个作业开始和结束时向 `eh3d-jobs.log` 写一行 |
-| `log_max_kb` | 1024 | 16 到 1048656 | 审计与作业记录达到多少 KB 时归档（保留一份旧副本） |
+| `log_max_kb` | 1024 | 16 到 1048576 | 审计与作业记录达到多少 KB 时归档（保留一份旧副本） |
 
 公共服务的上限和开关（存储、目录、队列、事件流、登录、密码）是同一个文件里的键，每个都在 `server.cfg.example` 中有说明；`GET /api/v1/auth/policy` 向管理员展示安全开关。
 
