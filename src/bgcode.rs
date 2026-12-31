@@ -955,10 +955,13 @@ mod tests {
             ..Bgcode::default()
         };
         assert!(write(&bad_format, &o).is_err());
-        // an empty file is a header and nothing else, and reads back as empty
+        // an empty file is a header and nothing else, and is not read as a program
         let empty = write(&Bgcode::default(), &o).unwrap();
         assert_eq!(empty.len(), 10);
-        assert_eq!(read(&empty, &Limits::default()).unwrap().gcode, "");
+        assert_eq!(
+            read(&empty, &Limits::default()).unwrap_err().code,
+            "bad_bgcode"
+        );
     }
 
     #[test]

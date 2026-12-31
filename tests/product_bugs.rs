@@ -1387,14 +1387,22 @@ fn the_words_of_the_compressions_are_the_ones_the_answers_use() {
 }
 
 #[test]
-fn a_file_with_nothing_in_it_is_a_header_and_reads_back_empty() {
+fn a_file_with_nothing_in_it_is_a_header_and_is_not_read_as_a_program() {
     let bytes = bgcode::write(&Bgcode::default(), &WriteOptions::default()).unwrap();
     assert_eq!(bytes, [b'G', b'C', b'D', b'E', 1, 0, 0, 0, 1, 0]);
-    let back = read(&bytes).unwrap();
-    assert!(back.crc32 && back.gcode.is_empty() && back.compressions.is_empty());
+    assert!(read(&bytes).unwrap_err().detail.contains("no G-code"));
     let bytes = bgcode::write(&Bgcode::default(), &plain(false)).unwrap();
     assert_eq!(&bytes[8..], [0, 0]);
-    assert!(!read(&bytes).unwrap().crc32);
+    assert!(read(&bytes).unwrap_err().detail.contains("no G-code"));
+    // the kind of checksum of the header is read back from a file with a program
+    let program = Bgcode {
+        gcode: "G28\n".into(),
+        ..Bgcode::default()
+    };
+    for crc32 in [true, false] {
+        let bytes = bgcode::write(&program, &plain(crc32)).unwrap();
+        assert_eq!(read(&bytes).unwrap().crc32, crc32);
+    }
 }
 
 #[test]
@@ -1592,6 +1600,11 @@ fn a_value_with_blanks_at_its_ends_is_read_without_them() {
     bytes.extend_from_slice(&(text.len() as u32).to_le_bytes());
     bytes.extend_from_slice(&[0, 0]);
     bytes.extend_from_slice(text);
+    // and a G-code block, without which the file is not complete
+    bytes.extend_from_slice(&[1, 0, 0, 0]);
+    bytes.extend_from_slice(&4u32.to_le_bytes());
+    bytes.extend_from_slice(&[0, 0]);
+    bytes.extend_from_slice(b"G28\n");
     let back = read(&bytes).unwrap();
     assert_eq!(back.file_meta, meta(&[("k", "v"), ("z", "")]));
 }

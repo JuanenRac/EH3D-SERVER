@@ -1740,14 +1740,11 @@ X2000Y1000
     fn a_plan_that_goes_past_the_course_is_refused_unless_the_tuning_says_warn() {
         let Some(dcf) = sample_dcf() else { return };
         let mut m = machine();
-        // a course of Z shorter than the drilling needs
-        let short = dcf.replace(
-            "37.30         * Max. Z depth",
-            "5.00          * Max. Z depth",
-        );
-        assert_ne!(short, dcf, "the line of the sample file is as expected");
-        m.dcf = short;
-        let err = plan(&m, &serde_json::from_str(ONE_HOLE).unwrap())
+        m.dcf = dcf;
+        // a hole ends at the deepest Z of the machine less the base sheet: an extra stroke longer than the sheet takes the drill past it
+        let long = ONE_HOLE.replace("\"number\":1,", "\"number\":1,\"extra_stroke_mm\":15,");
+        assert_ne!(long, ONE_HOLE);
+        let err = plan(&m, &serde_json::from_str(&long).unwrap())
             .err()
             .unwrap();
         assert_eq!(err.code, "outside_course");
@@ -1755,7 +1752,7 @@ X2000Y1000
         m.cfg = "dry_run = warn
 "
         .into();
-        let planned = plan(&m, &serde_json::from_str(ONE_HOLE).unwrap()).unwrap();
+        let planned = plan(&m, &serde_json::from_str(&long).unwrap()).unwrap();
         assert!(!planned.view.dry_run.as_ref().unwrap().within_course);
         let w = planned
             .view

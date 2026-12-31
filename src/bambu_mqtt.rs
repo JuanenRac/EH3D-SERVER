@@ -882,7 +882,7 @@ mod tests {
             let _ = tls.flush();
             let said = publish_packet(
                 "device/01P00A111111111/report",
-                br#"{"print":{"mc_percent":1}}"#,
+                br#"{"print":{"gcode_state":"RUNNING","mc_percent":1}}"#,
             );
             while tls.write_all(&said).and_then(|()| tls.flush()).is_ok() {}
         });
@@ -928,7 +928,7 @@ mod tests {
             let _ = tls.flush();
             let said = publish_packet(
                 "device/01P00A111111111/report",
-                br#"{"print":{"mc_percent":1}}"#,
+                br#"{"print":{"gcode_state":"RUNNING","mc_percent":1}}"#,
             );
             let _ = tls.write_all(&said).and_then(|()| tls.flush());
             // it listens and says nothing more
