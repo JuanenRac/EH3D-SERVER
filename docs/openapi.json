@@ -2652,6 +2652,129 @@
         }
       }
     },
+    "/updates/restart": {
+      "post": {
+        "operationId": "post_updates_restart",
+        "tags": [
+          "admin"
+        ],
+        "summary": "Confirm a restart the update helper left waiting",
+        "description": "When the mark of the open jobs is damaged or old the helper installs but does not restart, and `GET /updates` has `restart` with what is lost (`discards`). Only a person who logged in sends this, with the `restart.id` and the ids of `restart.discards.jobs` shown; `409 restart_changed` when a job not shown is active now or the restart is another one. Role admin. Scope `admin:updates` if the token is limited by scopes.",
+        "x-role": "admin",
+        "x-scope": "admin:updates",
+        "x-error-codes": [
+          "bad_request",
+          "confirm_required",
+          "forbidden",
+          "forbidden_scope",
+          "no_restart_waiting",
+          "restart_changed",
+          "unauthorized",
+          "update_refused",
+          "updates_off"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRestart"
+              },
+              "example": {
+                "id": "1700000000-server",
+                "jobs": [],
+                "confirm": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                },
+                "example": {
+                  "ok": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused with `bad_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `confirm_required`, `no_restart_waiting`, `restart_changed`, `update_refused`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "confirm_required",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Refused with `updates_off`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "updates_off",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/updates/clear-history": {
       "post": {
         "operationId": "post_updates_clear_history",
@@ -3328,6 +3451,7 @@
           "bad_cfg",
           "bad_dcf",
           "bad_id",
+          "bad_keepout",
           "bad_name",
           "bad_request",
           "bad_station",
@@ -3425,7 +3549,7 @@
             }
           },
           "422": {
-            "description": "Refused with `bad_address`, `bad_cfg`, `bad_dcf`, `bad_id`, `bad_name`, `bad_station`.",
+            "description": "Refused with `bad_address`, `bad_cfg`, `bad_dcf`, `bad_id`, `bad_keepout`, `bad_name`, `bad_station`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3535,12 +3659,14 @@
           "bad_address",
           "bad_cfg",
           "bad_dcf",
+          "bad_keepout",
           "bad_request",
           "bad_spindle",
           "bad_station",
           "forbidden",
           "forbidden_scope",
           "machine_busy",
+          "token_needed",
           "unauthorized",
           "unknown_machine"
         ],
@@ -3647,7 +3773,7 @@
             }
           },
           "422": {
-            "description": "Refused with `bad_address`, `bad_cfg`, `bad_dcf`, `bad_spindle`, `bad_station`.",
+            "description": "Refused with `bad_address`, `bad_cfg`, `bad_dcf`, `bad_keepout`, `bad_spindle`, `bad_station`, `token_needed`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15837,7 +15963,7 @@
           "store"
         ],
         "summary": "Import an .eh3dproj container into a project",
-        "description": "The container is opened with the bounds of the container library of EH3D-COMMON (names, sizes, integrity record) as 1.0 or 1.1, and every entry becomes a new version of the file of that name; the entries that did not change make none. Everything or nothing. Role operator or higher. Scope `projects:write` if the token is limited by scopes.",
+        "description": "A project that has or had files needs `If-Match` with the `ETag` of the project (unless `project_require_if_match` is off): `428 precondition_required` without it, `412 precondition_failed` when the project changed since it was read. The answer carries the new `ETag`. The container is opened with the bounds of the container library of EH3D-COMMON (names, sizes, integrity record) as 1.0 or 1.1, and every entry becomes a new version of the file of that name; the entries that did not change make none. Everything or nothing. Role operator or higher. Scope `projects:write` if the token is limited by scopes.",
         "x-role": "operator",
         "x-scope": "projects:write",
         "x-error-codes": [
@@ -15848,6 +15974,8 @@
           "forbidden",
           "forbidden_scope",
           "locked",
+          "precondition_failed",
+          "precondition_required",
           "project_quota",
           "too_big",
           "unauthorized",
@@ -15937,6 +16065,20 @@
               }
             }
           },
+          "412": {
+            "description": "Refused with `precondition_failed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "precondition_failed",
+                  "detail": ""
+                }
+              }
+            }
+          },
           "413": {
             "description": "Refused with `file_too_big`.",
             "content": {
@@ -15974,6 +16116,20 @@
                 },
                 "example": {
                   "error": "locked",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Refused with `precondition_required`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "precondition_required",
                   "detail": ""
                 }
               }
@@ -30725,6 +30881,18 @@
           },
           "tool_head": {
             "type": "string"
+          },
+          "keepouts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "`name x0 y0 z0 x1 y1 z1`, in mm of the machine."
+            }
+          },
+          "keepout_margin_mm": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
           }
         },
         "required": [
@@ -31838,6 +32006,30 @@
         },
         "required": [
           "components"
+        ],
+        "additionalProperties": false
+      },
+      "UpdateRestart": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "`restart.id` of `GET /updates`."
+          },
+          "jobs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "The ids of `restart.discards.jobs` that were shown."
+            }
+          },
+          "confirm": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "confirm"
         ],
         "additionalProperties": false
       },

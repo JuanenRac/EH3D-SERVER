@@ -82,6 +82,13 @@ pub struct MachineRecord {
     /// machine carries.
     #[serde(default)]
     pub tool_head: String,
+    /// The places of the table where the tool must not go, `name x0 y0 z0 x1 y1 z1` in mm of the machine (see [`crate::keepout`]). A G-code job that
+    /// goes on after a stop is not resumed when its way back would go through one.
+    #[serde(default)]
+    pub keepouts: Vec<String>,
+    /// How much bigger each box is tested, in mm; 1 when not said.
+    #[serde(default)]
+    pub keepout_margin_mm: Option<f64>,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -94,11 +101,15 @@ pub enum MachineError {
     Unknown,
     /// A node needs its address.
     BadAddress,
+    /// The token that is kept is for the old address: a new address needs the token again.
+    TokenNeeded,
     /// The tuning text does not parse (a typo is an error, never a silent default).
     BadCfg,
     BadDcf,
     /// The spindle, the switch or the limits are not valid.
     BadSpindle,
+    /// A keep-out box or the margin of the boxes is not valid.
+    BadKeepout,
     Storage,
 }
 
@@ -114,7 +125,9 @@ impl MachineError {
             MachineError::BadCfg => "bad_cfg",
             MachineError::BadDcf => "bad_dcf",
             MachineError::BadSpindle => "bad_spindle",
+            MachineError::BadKeepout => "bad_keepout",
             MachineError::Storage => "storage",
+            MachineError::TokenNeeded => "token_needed",
         }
     }
 }
@@ -243,6 +256,7 @@ impl MachineRecord {
         }
         self.connection_config()?;
         self.spindle_check()?;
+        self.keepout_check()?;
         for text in [&self.dcf, &self.rcf] {
             if !text.trim().is_empty()
                 && eh3d_drillpro::config::parse(text)
@@ -286,6 +300,26 @@ impl MachineRecord {
             "spindle" => false,
             _ => self.spindle.is_empty(),
         }
+    }
+
+    /// How much bigger the keep-out boxes are tested, in mm.
+    pub fn keepout_margin(&self) -> f64 {
+        self.keepout_margin_mm
+            .unwrap_or(crate::keepout::DEFAULT_MARGIN_MM)
+    }
+
+    fn keepout_check(&self) -> Result<(), MachineError> {
+        let margin = self.keepout_margin();
+        if self.keepouts.len() > crate::keepout::MAX_BOXES
+            || !(0.0..=100.0).contains(&margin)
+            || self
+                .keepouts
+                .iter()
+                .any(|b| crate::keepout::KeepOut::parse(b).is_none())
+        {
+            return Err(MachineError::BadKeepout);
+        }
+        Ok(())
     }
 
     fn spindle_check(&self) -> Result<(), MachineError> {
@@ -340,6 +374,8 @@ impl MachineRecord {
             "spindle_original": self.spindle_original, "spindle_vfd": self.spindle_vfd,
             "allow_dollar": self.allow_dollar,
             "tool_head": self.tool_head,
+            "keepouts": self.keepouts,
+            "keepout_margin_mm": self.keepout_margin(),
         })
     }
 }
@@ -373,8 +409,19 @@ impl Machines {
         if self.get(&record.id).is_some() {
             return Err(MachineError::Exists);
         }
-        self.list.push(record);
-        self.save()
+        let mut list = self.list.clone();
+        list.push(record);
+        self.keep(list)
+    }
+
+    /// Takes `list` as the machines only if the disk takes it.
+    fn keep(&mut self, list: Vec<MachineRecord>) -> Result<(), MachineError> {
+        let before = std::mem::replace(&mut self.list, list);
+        let saved = self.save();
+        if saved.is_err() {
+            self.list = before;
+        }
+        saved
     }
 
     /// Replaces a machine. A node's token that is left empty in `record` stays as it was, so the panel never has to know it.
@@ -384,9 +431,17 @@ impl Machines {
             .iter()
             .position(|m| m.id == record.id)
             .ok_or(MachineError::Unknown)?;
-        if let (Connection::Node { address, token }, Connection::Node { token: old, .. }) =
-            (&record.connection, &self.list[index].connection)
+        if let (
+            Connection::Node { address, token },
+            Connection::Node {
+                address: was,
+                token: old,
+            },
+        ) = (&record.connection, &self.list[index].connection)
         {
+            if token.is_empty() && !old.is_empty() && address != was {
+                return Err(MachineError::TokenNeeded);
+            }
             if token.is_empty() {
                 record.connection = Connection::Node {
                     address: address.clone(),
@@ -396,8 +451,9 @@ impl Machines {
         }
         record.cfg = restore_secrets(&record.cfg, &self.list[index].cfg);
         record.validate()?;
-        self.list[index] = record;
-        self.save()
+        let mut list = self.list.clone();
+        list[index] = record;
+        self.keep(list)
     }
 
     /// Changes a machine in place with `change` and keeps the result only if it is valid.
@@ -414,8 +470,9 @@ impl Machines {
         let mut record = self.list[index].clone();
         change(&mut record);
         record.validate()?;
-        self.list[index] = record.clone();
-        self.save()?;
+        let mut list = self.list.clone();
+        list[index] = record.clone();
+        self.keep(list)?;
         Ok(record)
     }
 
@@ -425,8 +482,9 @@ impl Machines {
             .iter()
             .position(|m| m.id == id)
             .ok_or(MachineError::Unknown)?;
-        self.list.remove(index);
-        self.save()
+        let mut list = self.list.clone();
+        list.remove(index);
+        self.keep(list)
     }
 }
 
@@ -450,6 +508,8 @@ mod tests {
             spindle_vfd: None,
             allow_dollar: false,
             tool_head: String::new(),
+            keepouts: Vec::new(),
+            keepout_margin_mm: None,
         }
     }
 
@@ -510,18 +570,39 @@ mod tests {
         let shown = m.get("node").unwrap().public().to_string();
         assert!(!shown.contains("secret-token") && shown.contains("\"token_set\":true"));
         // an update that leaves the token empty keeps the one stored
+        node.name = "Renamed".into();
+        node.connection = Connection::Node {
+            address: "192.168.0.50:5800".into(),
+            token: String::new(),
+        };
+        m.replace(node.clone()).unwrap();
+        let stored = |m: &Machines| match &m.get("node").unwrap().connection {
+            Connection::Node { address, token } => (address.clone(), token.clone()),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            stored(&m),
+            ("192.168.0.50:5800".into(), "secret-token".into())
+        );
+        // another address needs the token written again: the stored one is not sent there
         node.connection = Connection::Node {
             address: "192.168.0.51:5800".into(),
             token: String::new(),
         };
+        assert_eq!(m.replace(node.clone()), Err(MachineError::TokenNeeded));
+        assert_eq!(
+            stored(&m),
+            ("192.168.0.50:5800".into(), "secret-token".into())
+        );
+        node.connection = Connection::Node {
+            address: "192.168.0.51:5800".into(),
+            token: "other-token".into(),
+        };
         m.replace(node).unwrap();
-        match &m.get("node").unwrap().connection {
-            Connection::Node { address, token } => assert_eq!(
-                (address.as_str(), token.as_str()),
-                ("192.168.0.51:5800", "secret-token")
-            ),
-            other => panic!("{other:?}"),
-        }
+        assert_eq!(
+            stored(&m),
+            ("192.168.0.51:5800".into(), "other-token".into())
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -584,5 +665,41 @@ mod tests {
         let mut r = demo("dcf");
         r.dcf = "this is not a DCF".into();
         assert_eq!(r.validate(), Err(MachineError::BadDcf));
+    }
+
+    #[test]
+    fn a_change_the_disk_does_not_take_is_not_kept() {
+        let d = dir("machines-disk");
+        let mut m = Machines::open(&d).unwrap();
+        m.add(demo("one")).unwrap();
+        // a folder where the file was: nothing can be written over it
+        std::fs::remove_file(d.join("machines.json")).unwrap();
+        std::fs::create_dir_all(d.join("machines.json").join("in-the-way")).unwrap();
+        assert_eq!(m.add(demo("two")), Err(MachineError::Storage));
+        assert!(m.get("two").is_none());
+        let renamed = m.edit("one", |r| r.name = "Other".into());
+        assert_eq!(renamed.err(), Some(MachineError::Storage));
+        assert_eq!(m.get("one").unwrap().name, "Bungard");
+        assert_eq!(m.remove("one"), Err(MachineError::Storage));
+        assert!(m.get("one").is_some());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_token_kept_of_a_node_is_not_sent_to_another_address() {
+        let d = dir("machines-token");
+        let mut m = Machines::open(&d).unwrap();
+        let mut node = demo("one");
+        node.connection = Connection::Node {
+            address: "10.0.0.2:80".into(),
+            token: "key".into(),
+        };
+        m.add(node.clone()).unwrap();
+        node.connection = Connection::Node {
+            address: "10.0.0.9:80".into(),
+            token: String::new(),
+        };
+        assert_eq!(m.replace(node), Err(MachineError::TokenNeeded));
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

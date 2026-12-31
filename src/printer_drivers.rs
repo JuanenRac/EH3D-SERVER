@@ -817,6 +817,14 @@ impl<H: Http> OctoPrintDriver<H> {
 }
 
 impl<H: Http> PrinterDriver for OctoPrintDriver<H> {
+    fn reset(&self) -> DriverResult<()> {
+        // nothing is sent: what a firmware halted by M112 needs is not an order OctoPrint has for every printer, and saying it was done would be worse
+        Err(DriverError::Refused(
+            "rearm the printer by hand (reset or power it again) and connect OctoPrint to it"
+                .into(),
+        ))
+    }
+
     fn state(&self) -> DriverResult<PrinterState> {
         let printer = self.call("GET", "/api/printer", HttpBody::None)?;
         // OctoPrint answers 409 while the printer is not connected to it
@@ -1449,6 +1457,12 @@ mod tests {
         let g = MoonrakerDriver::new(Gone, None);
         assert_eq!(g.pause(), Err(DriverError::Refused("not found".into())));
         assert_eq!(DriverError::Refused("x".into()).text(), "x");
+    }
+
+    #[test]
+    fn a_printer_behind_octoprint_is_not_told_as_rearmed() {
+        let (d, _) = octoprint();
+        assert!(d.reset().is_err());
     }
 
     #[test]

@@ -79,7 +79,7 @@ async fn main() {
     println!(
         "eh3d-server {} listening on {}",
         env!("CARGO_PKG_VERSION"),
-        address
+        listener.local_addr().unwrap_or(address)
     );
     // the announcement on the local network answers only while its switch is on (off by default)
     let _announcer = eh3d_server::mdns::spawn(state.clone(), address);
@@ -102,12 +102,21 @@ async fn main() {
         println!("eh3d-server: stopping; the machines that are running are stopped first");
         let stopper = stopper.clone();
         let _ = tokio::task::spawn_blocking(move || stopper.stop_all()).await;
+        // the machines are stopped: a client that keeps listening (the stream of events, a camera, a request half sent) does not keep the server alive
+        tokio::spawn(async {
+            tokio::time::sleep(std::time::Duration::from_secs(SHUTDOWN_GRACE_S)).await;
+            println!("eh3d-server: clients are still connected; closing");
+            std::process::exit(0);
+        });
     });
     if let Err(e) = served.await {
         eprintln!("eh3d-server: {e}");
         std::process::exit(1);
     }
 }
+
+/// How long the connections still open have to end once the machines are stopped.
+const SHUTDOWN_GRACE_S: u64 = 5;
 
 /// Waits for the request to stop: Ctrl-C, or SIGTERM, which is what `systemctl stop` and a container send. Either way the machines that are running are stopped first.
 /// The handlers are installed when this is called, not when the result is first polled.

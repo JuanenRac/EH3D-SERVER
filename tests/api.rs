@@ -1822,6 +1822,29 @@ async fn the_work_is_checked_through_the_camera_of_the_head_and_the_ring_says_ho
         (status, body["error"].clone()),
         (StatusCode::NOT_FOUND, json!("no_inspection"))
     );
+
+    // a check made with another scale than the saved one is calibrated from the scale it was made with
+    let (status, body) = call(
+        &s,
+        Method::POST,
+        "/api/v1/machines/cam/head/inspect",
+        Some(&token),
+        Some(json!({"holes": [{"x_mm": 0.0, "y_mm": 0.0, "dia_mm": 0.8}], "profile": {"px_per_mm": 55.0}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["holes"][0]["found"], json!(true), "{body}");
+    let (status, body) = call(
+        &s,
+        Method::POST,
+        "/api/v1/machines/cam/head/inspect/calibrate",
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let scale = body["px_per_mm"].as_f64().unwrap();
+    assert!((scale - 50.0).abs() < 2.0, "{scale}");
     let (status, _) = call(
         &s,
         Method::PUT,

@@ -534,7 +534,9 @@ pub struct Scan {
     /// The lines that call a macro of the firmware by its name (Klipper), which the server cannot judge: they are taken, and counted.
     pub macros: u64,
     /// The lines that stop the print and wait for a person: `M600` (a change of filament) and the macro `PAUSE`.
-    pub pauses: u64,
+    pub pauses: usize,
+    /// The program leaves the printer in relative distances or in inches, which it remembers for whatever is sent next.
+    pub leaves_other_mode: bool,
 }
 
 /// The macros of Klipper that stop the printer or restart its software: not part of a program, as `M112` is not (the stop is a route).
@@ -1042,6 +1044,7 @@ pub fn scan_program(text: &str, cfg: &PrinterConfig) -> Result<Scan, Fault> {
         layer_starts: Vec::new(),
         macros: 0,
         pauses: 0,
+        leaves_other_mode: false,
     };
     let (mut pos, mut absolute, mut scale, mut feed) = ([0.0f64; 3], true, 1.0f64, 0.0f64);
     // the plane of the arcs (G17, G18, G19)
@@ -1376,6 +1379,7 @@ pub fn scan_program(text: &str, cfg: &PrinterConfig) -> Result<Scan, Fault> {
         scan.estimate_s += d / speed;
         pos = to;
     }
+    scan.leaves_other_mode = !absolute || scale != 1.0;
     Ok(scan)
 }
 
@@ -2576,7 +2580,14 @@ impl Printer3dEngine {
                         "a manual list has 1 to {MAX_COMMANDS} commands"
                     )));
                 }
-                scan_program(&lines.join("\n"), cfg)?;
+                // the next list is judged from absolute millimetres: one that leaves another mode would have it read wrong
+                if scan_program(&lines.join("\n"), cfg)?.leaves_other_mode {
+                    return Err(Fault {
+                        code: "bad_gcode",
+                        detail: "a manual list ends in absolute millimetres: put G90 after a G91 and G21 after a G20".into(),
+                    }
+                    .into());
+                }
                 job.commands = lines;
                 json!({"kind": "gcode", "commands": job.commands.len()})
             }
@@ -6130,5 +6141,16 @@ mod tests {
         go.send(()).unwrap();
         assert!(starting.join().unwrap().is_err());
         assert!(cancels.load(std::sync::atomic::Ordering::SeqCst) >= 1);
+    }
+
+    #[test]
+    fn a_manual_list_that_leaves_the_printer_in_another_mode_is_refused() {
+        let (e, _) = scripted(Readings::default());
+        let cfg = PrinterConfig::default();
+        let ask = |text: &str| e.prepare("p1", &cfg, &json!({"kind": "gcode", "text": text}));
+        for left in ["G91\nG1 X10 F600", "G20\nG1 X1 F60", "G91"] {
+            assert!(ask(left).is_err(), "{left}");
+        }
+        assert!(ask("G91\nG1 X10 F600\nG90").is_ok());
     }
 }

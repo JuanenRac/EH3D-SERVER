@@ -194,6 +194,8 @@ pub struct Updates {
 /// The name of the file where the server tells the helper how many jobs are open, and how often it is written again when nothing changed (the helper takes a mark that is
 /// older than half a minute for a leftover).
 const JOBS_MARK: &str = "jobs.json";
+/// What the helper leaves when it did not restart the server because it could not tell whether a job runs: a person confirms the restart.
+const RESTART_PENDING: &str = "restart-pending.json";
 const MARK_EVERY_S: u64 = 5;
 
 fn read_json(path: &Path) -> Option<Value> {
@@ -233,6 +235,49 @@ impl Updates {
         }
     }
 
+    /// The restart that waits for a person to confirm it (`restart-pending.json` of the helper), or `None`. One that names no server, or has no id, does not count.
+    pub fn restart_waiting(&self) -> Option<Value> {
+        let found = read_json(&self.dir.join(RESTART_PENDING))?;
+        let id = found.get("id")?.as_str()?;
+        let names_server = found
+            .get("components")?
+            .as_array()?
+            .iter()
+            .any(|c| c.as_str() == Some("server"));
+        let why = match found.get("why").and_then(Value::as_str) {
+            Some("old") => "old",
+            _ => "damaged",
+        };
+        names_server.then(|| {
+            json!({
+                "id": id,
+                "components": ["server"],
+                "why": why,
+                "at": found.get("at").and_then(Value::as_u64),
+                "mark_jobs": found.get("mark_jobs").and_then(Value::as_u64),
+                "mark_age_s": found.get("mark_age_s").and_then(Value::as_i64),
+            })
+        })
+    }
+
+    /// Forgets the restart that waited: the server that starts is the restart.
+    pub fn forget_restart_waiting(&self) {
+        let _ = std::fs::remove_file(self.dir.join(RESTART_PENDING));
+    }
+
+    /// Asks the helper to do the restart that waits, naming the one the person saw.
+    pub fn request_restart(&self, id: &str) -> Result<(), String> {
+        if self.restart_waiting().is_none() {
+            return Err("no restart is waiting".into());
+        }
+        if self.busy() {
+            return Err("an update is already waiting or running".into());
+        }
+        self.leave_request(
+            &json!({ "action": "restart", "components": ["server"], "confirmed": id }),
+        )
+    }
+
     /// The version of the pages of EH3D-STUDIO that are served: the `version` of the `version.json` that its build leaves with them.
     fn studio_version(&self) -> Option<String> {
         let v = read_json(&self.studio_dir.as_ref()?.join("version.json"))?;
@@ -263,11 +308,19 @@ impl Updates {
         }
     }
 
-    /// Whether the helper is working or has a request waiting.
+    /// Whether the helper is working or has a request waiting. A working status that nobody has touched for `RESTART_STALE` is what a helper that died left behind
+    /// (a power cut, no memory): it does not keep the next request out.
     pub fn busy(&self) -> bool {
-        let working = read_json(&self.dir.join("status.json"))
-            .and_then(|s| s.get("state").and_then(Value::as_str).map(str::to_string))
-            .is_some_and(|s| s == "checking" || s == "updating");
+        let status = self.dir.join("status.json");
+        let old = std::fs::metadata(&status)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|at| SystemTime::now().duration_since(at).ok())
+            .is_some_and(|age| age >= RESTART_STALE);
+        let working = !old
+            && read_json(&status)
+                .and_then(|s| s.get("state").and_then(Value::as_str).map(str::to_string))
+                .is_some_and(|s| s == "checking" || s == "updating");
         working || self.dir.join("request.json").exists()
     }
 
@@ -294,7 +347,7 @@ impl Updates {
                 .is_some_and(|c| c.iter().any(|x| x.as_str() == Some("server")));
             // a request that cannot be read is taken as one that restarts
             if asked.is_null()
-                || (["apply", "apply_upload", "undo"].contains(&action) && names_server)
+                || (["apply", "apply_upload", "undo", "restart"].contains(&action) && names_server)
             {
                 return true;
             }
@@ -517,12 +570,16 @@ impl Updates {
         if self.busy() {
             return Err("an update is already waiting or running".into());
         }
-        std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
-        let tmp = self.dir.join("request.json.tmp");
         let mut body = json!({ "action": action, "components": components });
         if action == "apply" {
             body["allow_unsigned"] = json!(allow_unsigned);
         }
+        self.leave_request(&body)
+    }
+
+    fn leave_request(&self, body: &Value) -> Result<(), String> {
+        std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+        let tmp = self.dir.join("request.json.tmp");
         std::fs::write(&tmp, body.to_string()).map_err(|e| e.to_string())?;
         std::fs::rename(&tmp, self.dir.join("request.json")).map_err(|e| e.to_string())
     }
@@ -800,6 +857,23 @@ mod tests {
         std::fs::write(d.join("status.json"), r#"{"state":"updating"}"#).unwrap();
         assert!(u.request("check", &[]).is_err());
         std::fs::write(d.join("status.json"), r#"{"state":"done"}"#).unwrap();
+        u.request("check", &[]).unwrap();
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_status_left_by_a_helper_that_died_does_not_keep_the_next_request_out() {
+        let d = dir("dead");
+        let u = Updates::new(d.clone(), "0.0.1", None);
+        let status = d.join("status.json");
+        std::fs::write(&status, r#"{"state":"updating"}"#).unwrap();
+        assert!(u.request("check", &[]).is_err());
+        std::fs::File::options()
+            .write(true)
+            .open(&status)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(3600))
+            .unwrap();
         u.request("check", &[]).unwrap();
         let _ = std::fs::remove_dir_all(&d);
     }

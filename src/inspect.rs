@@ -115,57 +115,62 @@ pub async fn run(
             }
         }
     }
-    let mut level = params.light_level.unwrap_or(0).min(100);
-    if let Some(l) = params.light_level {
-        let path = format!("/api/light?on=1&level={l}&tone=white&sectors=all");
-        let (status, _) = call(address, token, "POST", &path).await?;
-        if status != 200 {
-            return Err(InspectError::Refused(status, "light"));
+    // whatever fails from here, the ring is still put back as it was
+    let outcome: Result<Report, InspectError> = async {
+        let mut level = params.light_level.unwrap_or(0).min(100);
+        if let Some(l) = params.light_level {
+            let path = format!("/api/light?on=1&level={l}&tone=white&sectors=all");
+            let (status, _) = call(address, token, "POST", &path).await?;
+            if status != 200 {
+                return Err(InspectError::Refused(status, "light"));
+            }
+            tokio::time::sleep(SETTLE).await;
         }
-        tokio::time::sleep(SETTLE).await;
-    }
-    let mut tries = 0;
-    let report = loop {
-        let (status, picture) = call(address, token, "GET", "/api/snapshot").await?;
-        if status != 200 {
-            return Err(InspectError::Refused(status, "snapshot"));
-        }
-        let p = profile.clone();
-        let holes = params.holes.clone();
-        let report = tokio::task::spawn_blocking(move || -> Result<Report, String> {
-            let img = Gray::from_jpeg(&picture)?;
-            Ok(inspect(&img, &holes, &p))
-        })
-        .await
-        .map_err(|e| InspectError::Picture(e.to_string()))?
-        .map_err(InspectError::Picture)?;
-        // a picture that is too dark or too bright is worth another try with the light corrected, as long as the ring is ours to move
-        let poor = report
-            .findings
-            .iter()
-            .any(|f| f.code == "image_too_dark" || f.code == "image_too_bright");
-        if poor && params.auto_light && params.light_level.is_some() && tries < LIGHT_TRIES {
-            if let Some(q) = report.quality {
-                if let Some(next) = suggest_light_level(level, &q, 125.0, ceiling) {
-                    tries += 1;
-                    level = next;
-                    let path = format!("/api/light?on=1&level={next}&tone=white&sectors=all");
-                    let _ = call(address, token, "POST", &path).await?;
-                    tokio::time::sleep(SETTLE).await;
-                    continue;
+        let mut tries = 0;
+        let report = loop {
+            let (status, picture) = call(address, token, "GET", "/api/snapshot").await?;
+            if status != 200 {
+                return Err(InspectError::Refused(status, "snapshot"));
+            }
+            let p = profile.clone();
+            let holes = params.holes.clone();
+            let report = tokio::task::spawn_blocking(move || -> Result<Report, String> {
+                let img = Gray::from_jpeg(&picture)?;
+                Ok(inspect(&img, &holes, &p))
+            })
+            .await
+            .map_err(|e| InspectError::Picture(e.to_string()))?
+            .map_err(InspectError::Picture)?;
+            // a picture that is too dark or too bright is worth another try with the light corrected, as long as the ring is ours to move
+            let poor = report
+                .findings
+                .iter()
+                .any(|f| f.code == "image_too_dark" || f.code == "image_too_bright");
+            if poor && params.auto_light && params.light_level.is_some() && tries < LIGHT_TRIES {
+                if let Some(q) = report.quality {
+                    if let Some(next) = suggest_light_level(level, &q, 125.0, ceiling) {
+                        tries += 1;
+                        level = next;
+                        let path = format!("/api/light?on=1&level={next}&tone=white&sectors=all");
+                        let _ = call(address, token, "POST", &path).await?;
+                        tokio::time::sleep(SETTLE).await;
+                        continue;
+                    }
                 }
             }
-        }
-        break report;
-    };
-    if params.cue {
-        let cue = match report.verdict {
-            Verdict::Ok => "ok",
-            Verdict::NotOk => "nok",
-            Verdict::Unknown => "warn",
+            break report;
         };
-        let _ = call(address, token, "POST", &format!("/api/light?cue={cue}")).await;
+        if params.cue {
+            let cue = match report.verdict {
+                Verdict::Ok => "ok",
+                Verdict::NotOk => "nok",
+                Verdict::Unknown => "warn",
+            };
+            let _ = call(address, token, "POST", &format!("/api/light?cue={cue}")).await;
+        }
+        Ok(report)
     }
+    .await;
     if params.restore_light {
         if let Some((was_on, was_level, _)) = before {
             let path = if was_on {
@@ -176,7 +181,7 @@ pub async fn run(
             let _ = call(address, token, "POST", &path).await;
         }
     }
-    Ok(report)
+    outcome
 }
 
 /// A query for the ring that is safe to hand to the node: letters, digits and the few signs of a colour or a sector, and short.
@@ -189,6 +194,44 @@ pub fn light_query_ok(q: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_ring_turned_on_for_a_picture_that_fails_is_put_back() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = seen.clone();
+        std::thread::spawn(move || {
+            for mut c in listener.incoming().flatten() {
+                let mut buf = [0u8; 2048];
+                let n = c.read(&mut buf).unwrap_or(0);
+                let line = String::from_utf8_lossy(&buf[..n])
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .to_string();
+                let reply = if line.starts_with("GET /api/snapshot ") {
+                    "HTTP/1.0 500 Internal Server Error\r\n\r\n"
+                } else {
+                    "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"on\":false,\"level\":60,\"max_level\":80}"
+                };
+                log.lock().unwrap().push(line);
+                let _ = c.write_all(reply.as_bytes());
+            }
+        });
+        let params = Params {
+            holes: Vec::new(),
+            light_level: Some(50),
+            auto_light: false,
+            cue: false,
+            restore_light: true,
+        };
+        let failed = run(&address, "headtoken12", Profile::default(), params).await;
+        assert!(failed.is_err());
+        let last = seen.lock().unwrap().last().cloned().unwrap();
+        assert!(last.starts_with("POST /api/light?on=0 "), "{last}");
+    }
 
     #[test]
     fn only_the_words_of_the_ring_go_through() {

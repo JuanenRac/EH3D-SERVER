@@ -114,6 +114,7 @@ SCHEMAS: dict[str, dict] = {
         "connection": ref("Connection"), "dcf": s("The text of DRILLPRO.DCF."), "rcf": s("The text of ROUTEPRO.RCF."),
         "cfg": s("The tuning text of the machine; keys that hold secrets are shown empty."),
         "spindle": s(), "spindle_guard": s(), "spindle_original": {"type": "object"}, "spindle_vfd": {"type": "object"}, "allow_dollar": B, "tool_head": s(),
+        "keepouts": arr(s("`name x0 y0 z0 x1 y1 z1`, in mm of the machine.")), "keepout_margin_mm": {"type": "number", "minimum": 0, "maximum": 100},
     }, ["id", "name", "connection"], extra=True),
     "FleetJob": obj({"id": s(), "percent": N, "items_done": I, "items_total": I, "pause": nullable({"type": "object"}), "tool": nullable(I)}, extra=True),
     "Fleet": obj({
@@ -215,6 +216,7 @@ SCHEMAS: dict[str, dict] = {
         "history": arr({"type": "object"}), "components": arr(obj({"id": s(), "name": s(), "installed": s(), "can_undo": B, "newer": B}, extra=True)),
     }, ["enabled"], extra=True),
     "UpdateComponents": obj({"components": arr(S)}, ["components"]),
+    "UpdateRestart": obj({"id": s("`restart.id` of `GET /updates`."), "jobs": arr(s("The ids of `restart.discards.jobs` that were shown.")), "confirm": B}, ["id", "confirm"]),
     "BackupRequest": obj({"password": s("The password of the backup: 12 characters or more. It is written nowhere.", writeOnly=True), "confirm": s("The word `backup`."), "account_password": s("The password of the login, typed again.", writeOnly=True), "code": s("The code of the second step or a recovery code, for a person who has it on.")}, ["password", "confirm", "account_password"]),
     "RestoreRequest": obj({"password": s("The password the backup was made with.", writeOnly=True), "confirm": s("The word `restore`."), "account_password": s("The password of the login, typed again.", writeOnly=True), "code": s("The code of the second step or a recovery code, for a person who has it on.")}, ["password", "confirm", "account_password"]),
     "SystemHealth": obj({}, extra=True, description="`cpu` (`cores`, `usage_pct`, `load_1m`), `memory` (`total_mb`, `available_mb`, `used_pct`), `disk` of the data folder (`total_mb`, `free_mb`, `used_pct`), `temperature_c`, `process` (`memory_mb`), `os`, `arch`, `uptime_s`, `at`, `warnings` (`disk_high`, `temperature_high`, `memory_high`) and `thresholds`. A figure the system does not offer is null."),
@@ -415,6 +417,10 @@ op("POST", "/updates/apply", "admin", "admin", "Ask the helper to update compone
    example={"components": ["server", "studio"]})
 op("POST", "/updates/undo", "admin", "admin", "Ask the helper to put back the previous version", scope="admin:updates", body="UpdateComponents", errors=["updates_off", "update_refused", "machines_busy"],
    example={"components": ["studio"]})
+op("POST", "/updates/restart", "admin", "admin", "Confirm a restart the update helper left waiting", scope="admin:updates", body="UpdateRestart", errors=["forbidden", "updates_off", "confirm_required", "no_restart_waiting", "restart_changed", "update_refused"],
+   desc="When the mark of the open jobs is damaged or old the helper installs but does not restart, and `GET /updates` has `restart` with what is lost (`discards`). Only a person who logged in "
+        "sends this, with the `restart.id` and the ids of `restart.discards.jobs` shown; `409 restart_changed` when a job not shown is active now or the restart is another one.",
+   example={"id": "1700000000-server", "jobs": [], "confirm": True})
 op("POST", "/updates/clear-history", "admin", "admin", "Ask the helper to empty its history", scope="admin:updates", errors=["updates_off", "update_refused"])
 op("PUT", "/updates/upload/{component}/{file}", "admin", "admin", "Upload one file of a release", scope="admin:updates", body={"type": "string", "format": "binary"}, body_media="application/octet-stream",
    ok=(200, "UpdateUploaded", "application/json"), errors=["updates_off", "update_upload_off", "bad_update_file", "too_big", "update_refused", "storage"],
@@ -432,12 +438,12 @@ op("GET", "/app/android/apk", "admin", "viewer", "Download the Android app the s
 
 # -- machines
 op("GET", "/machines", "machines", "viewer", "List the machines", scope="machines:view", ok=(200, arr(ref("Machine")), "application/json"))
-op("POST", "/machines", "machines", "admin", "Create a machine", scope="machines:manage", body="Machine", errors=["bad_id", "bad_station", "bad_address", "bad_name", "bad_dcf", "bad_cfg", "machine_exists"],
+op("POST", "/machines", "machines", "admin", "Create a machine", scope="machines:manage", body="Machine", errors=["bad_id", "bad_station", "bad_address", "bad_name", "bad_dcf", "bad_cfg", "bad_keepout", "machine_exists"],
    desc="`connection.kind` is `node`, `demo` (the simulator) or `grbl` (a serial port of the computer the server runs on).",
    example={"id": "bungard", "name": "Bungard CCD", "model": "ccd-mtc", "connection": {"kind": "demo"}})
 op("GET", "/machines/{id}", "machines", "viewer", "Read a machine", scope="machines:view", ok=(200, "Machine", "application/json"), errors=MACHINE_ERR)
 op("PUT", "/machines/{id}", "machines", "admin", "Change a machine", scope="machines:manage", body="Machine", ok=(200, "Machine", "application/json"),
-   errors=MACHINE_ERR + ["bad_station", "bad_address", "bad_dcf", "bad_cfg", "bad_spindle", "machine_busy"],
+   errors=MACHINE_ERR + ["bad_station", "bad_address", "token_needed", "bad_dcf", "bad_cfg", "bad_spindle", "bad_keepout", "machine_busy"],
    desc="Not while a job runs on it. Secrets sent empty keep the stored value.")
 op("DELETE", "/machines/{id}", "machines", "admin", "Remove a machine", scope="machines:manage", errors=MACHINE_ERR + ["machine_busy"])
 op("GET", "/machines/{id}/spindle", "machines", "viewer", "Read the spindle and its limits", scope="machines:view", ok=(200, "Spindle", "application/json"), errors=MACHINE_ERR)
@@ -890,8 +896,9 @@ op("DELETE", STORE + "/{id}/lock", "store", "operator", "Let the editing lock go
    query=[q("force", B, "An administrator takes the lock away from somebody else.")])
 op("POST", STORE + "/{id}/import", "store", "operator", "Import an .eh3dproj container into a project", scope="projects:write", body=BINARY, body_media="application/octet-stream",
    ok=(200, "StoreImportResult", "application/json"),
-   errors=STORE_ERR + ["bad_container", "bad_filename", "file_too_big", "project_quota", "locked", "too_big"],
-   desc="The container is opened with the bounds of the container library of EH3D-COMMON (names, sizes, integrity record) as 1.0 or 1.1, and every entry becomes a new version of the file of that name; "
+   errors=STORE_ERR + ["bad_container", "bad_filename", "file_too_big", "project_quota", "locked", "too_big", "precondition_required", "precondition_failed"],
+   desc="A project that has or had files needs `If-Match` with the `ETag` of the project (unless `project_require_if_match` is off): `428 precondition_required` without it, `412 precondition_failed` when the project changed since it was read. "
+        "The answer carries the new `ETag`. The container is opened with the bounds of the container library of EH3D-COMMON (names, sizes, integrity record) as 1.0 or 1.1, and every entry becomes a new version of the file of that name; "
         "the entries that did not change make none. Everything or nothing.")
 op("GET", STORE + "/{id}/export", "store", "viewer", "Export a project as an .eh3dproj container", scope="projects:read", ok=(200, BINARY, "application/zip"),
    errors=STORE_ERR + ["bad_container", "blob_damaged", "sources_admin_only"], query=[q("spec", {"type": "string", "enum": ["1.0", "1.1"]}, "The version of the container (1.0 first, then 1.1, without it).")],

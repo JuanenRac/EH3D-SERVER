@@ -8,10 +8,13 @@ if not exist "%TARGET_DIR%\release\eh3d-server.exe" (
     call "%~dp0build.bat"
     set NOPAUSE=
 )
+set "RC=1"
 if not exist "%TARGET_DIR%\release\eh3d-server.exe" (
     echo eh3d-server.exe was not built.
     goto :end
 )
 "%TARGET_DIR%\release\eh3d-server.exe" %*
+set "RC=%ERRORLEVEL%"
 :end
 if not defined NOPAUSE pause
+exit /b %RC%

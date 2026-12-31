@@ -1,6 +1,6 @@
 name: Release binaries
 
-# Builds the server for Linux (x86_64 and aarch64, the CM5), Windows and macOS and keeps the packages as artifacts of the run. The release itself is published from the
+# Builds the server for Linux (x86_64 and aarch64, the CM5) and Windows and keeps the packages as artifacts of the run. The release itself is published from the
 # maintainer's machine, which downloads these artifacts, so that the notes and the assets of every repository of the ecosystem are made the same way. The Linux
 # packages are the ones the update helper of the server (deploy/eh3d-update.py) takes from the release. Run it by hand: Actions > Release binaries > Run workflow.
 
@@ -107,7 +107,7 @@ jobs:
         shell: bash
         run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
       - name: Tests
-        run: cargo test --all-targets
+        run: cargo test --all-targets --features serial
       - name: Build
         run: cargo build --release --features serial
       # the CM5 runs Debian bookworm or newer (glibc 2.36): a build on a newer base would not start there, so the Linux packages are built on Ubuntu 22.04

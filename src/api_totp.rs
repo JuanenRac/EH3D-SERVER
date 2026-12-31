@@ -74,6 +74,7 @@ pub(crate) async fn confirm_identity(
     let state = s.clone();
     let name = who.name.clone();
     let result = tokio::task::spawn_blocking(move || {
+        crate::auth::check_apart(&state.auth, &name, &password, ip);
         state
             .auth
             .locked()

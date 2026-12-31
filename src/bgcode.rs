@@ -26,6 +26,8 @@ pub const MAGIC: &[u8; 4] = b"GCDE";
 
 /// The most bytes a block may give once it is read, unless the caller says another number.
 pub const DEFAULT_MAX_BLOCK: usize = 64 * 1024 * 1024;
+/// The most thumbnails of one file (their bytes together are held to the limit of one block).
+pub const MAX_THUMBNAILS: usize = 32;
 
 /// A refusal. `code` is one of the codes of the catalog of errors (`bad_bgcode` or `bgcode_unsupported`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -360,6 +362,18 @@ pub fn read(bytes: &[u8], limits: &Limits) -> Result<Bgcode, BgError> {
                 }
             }
         }
+        // each thumbnail is held in memory once unpacked: their number and their sum are limited before the next one is unpacked
+        if matches!(kind, Kind::Thumbnail) {
+            let held: usize = file.thumbnails.iter().map(|t| t.data.len()).sum();
+            if file.thumbnails.len() >= MAX_THUMBNAILS
+                || held.saturating_add(size) > limits.max_block
+            {
+                return bad(format!(
+                    "the thumbnails are more than {MAX_THUMBNAILS} or than the {} bytes allowed",
+                    limits.max_block
+                ));
+            }
+        }
         let raw = decompress(kind, compression, &bytes[data_at..data_end], size)?;
         file.compressions
             .push((kind.name().to_string(), compression));
@@ -387,6 +401,10 @@ pub fn read(bytes: &[u8], limits: &Limits) -> Result<Bgcode, BgError> {
             }
         }
         at = end;
+    }
+    // a file cut right before its first G-code block reads well block by block: there is no program in it
+    if file.gcode.is_empty() {
+        return bad("the file has no G-code: it is not complete");
     }
     Ok(file)
 }
@@ -937,9 +955,36 @@ mod tests {
             ..Bgcode::default()
         };
         assert!(write(&bad_format, &o).is_err());
-        // an empty file is a header and nothing else, and reads back as empty
+        // an empty file is a header and nothing else, and is not read as a program
         let empty = write(&Bgcode::default(), &o).unwrap();
         assert_eq!(empty.len(), 10);
-        assert_eq!(read(&empty, &Limits::default()).unwrap().gcode, "");
+        assert_eq!(
+            read(&empty, &Limits::default()).unwrap_err().code,
+            "bad_bgcode"
+        );
+    }
+
+    #[test]
+    fn a_file_with_no_g_code_is_not_read_as_a_program() {
+        let bytes = write(&sample(), &WriteOptions::default()).unwrap();
+        assert!(read(&bytes, &Limits::default()).is_ok());
+        let none = Bgcode {
+            gcode: String::new(),
+            ..sample()
+        };
+        let bytes = write(&none, &WriteOptions::default()).unwrap();
+        assert!(read(&bytes, &Limits::default())
+            .unwrap_err()
+            .detail
+            .contains("no G-code"));
+    }
+
+    #[test]
+    fn a_file_with_thumbnails_without_end_is_refused() {
+        let mut many = sample();
+        let one = many.thumbnails[0].clone();
+        many.thumbnails = vec![one; 40];
+        let bytes = write(&many, &WriteOptions::default()).unwrap();
+        assert!(read(&bytes, &Limits::default()).is_err());
     }
 }

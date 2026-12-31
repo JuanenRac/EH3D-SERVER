@@ -103,6 +103,10 @@ pub struct RunOptions {
     /// A job that goes on by itself: where the machine has to be, in mm, and how far from it each axis may be.
     pub expected_mm: Option<[f64; 3]>,
     pub tolerance_mm: f64,
+    /// The keep-out boxes of the machine and how much bigger they are tested: a job that goes on is not resumed when a move of its sequence
+    /// would go through one (see [`crate::keepout`]).
+    pub keepouts: Vec<String>,
+    pub keepout_margin_mm: f64,
 }
 
 impl Default for RunOptions {
@@ -117,6 +121,8 @@ impl Default for RunOptions {
             confirm_pause_resume: false,
             expected_mm: None,
             tolerance_mm: 0.05,
+            keepouts: Vec::new(),
+            keepout_margin_mm: crate::keepout::DEFAULT_MARGIN_MM,
         }
     }
 }
@@ -589,6 +595,31 @@ fn resume_ready(
     Ok(())
 }
 
+/// Whether the sequence of a job that goes on keeps out of the boxes of the machine, from where the tool is now. Nothing is sent but the request
+/// of the state.
+fn way_back_clear(
+    c: &mut dyn Controller,
+    shared: &Shared,
+    sequence: &[Entry],
+) -> Result<(), String> {
+    const REFUSED: &str = "the job is not resumed";
+    if shared.options.keepouts.is_empty() {
+        return Ok(());
+    }
+    let status = c
+        .status()
+        .map_err(|e| format!("{REFUSED}: the state of the controller could not be read ({e})"))?;
+    let (at, work) = (status.machine_mm, status.work_mm);
+    let refusal = crate::keepout::way_back_refusal(
+        sequence.iter().map(|e| e.text.as_str()),
+        [at[0], at[1], at[2]],
+        [work[0], work[1], work[2]],
+        &shared.options.keepouts,
+        shared.options.keepout_margin_mm,
+    );
+    refusal.map_or(Ok(()), |why| Err(format!("{REFUSED}: {why}")))
+}
+
 /// Before a line of the sequence of a job that goes on that a person confirms apart (the power of the spindle or the laser, the way down into
 /// the work): waits for the machine to be still, then for the person, and looks once more that it is idle where it stood. `Ok(false)` when the
 /// job was cancelled meanwhile.
@@ -742,11 +773,14 @@ fn drive(
 ) -> Result<GState, String> {
     if resume {
         // looked at before a person is asked, and again after the answer: the machine may have been touched meanwhile
+        let sequence = &lines[..preamble.min(lines.len())];
         resume_ready(c.as_mut(), shared, shared.options.expected_mm)?;
+        way_back_clear(c.as_mut(), shared, sequence)?;
         if !wait_held(shared, Hold::Resume) {
             return cancelled(c.as_mut(), shared);
         }
         resume_ready(c.as_mut(), shared, shared.options.expected_mm)?;
+        way_back_clear(c.as_mut(), shared, sequence)?;
     } else {
         alarm_of(c.as_mut())?;
     }
@@ -1511,6 +1545,7 @@ mod tests {
             confirm_pause_resume: false,
             expected_mm: Some(WAS_AT),
             tolerance_mm: 0.05,
+            ..Default::default()
         }));
         let told = Arc::new(Told::default());
         *told.at.lock().unwrap() = WAS_AT;
@@ -1532,6 +1567,43 @@ mod tests {
             end
         });
         (shared, told, handle)
+    }
+
+    #[test]
+    fn a_job_is_not_resumed_when_the_way_back_goes_through_a_keep_out_box() {
+        let mut program = gcode::parse(PROGRAM, 5, false).unwrap();
+        let point = gcode::resume_point(PROGRAM, 5).unwrap();
+        gcode::with_resume_sequence(&mut program, &point, Default::default(), false);
+        // over the point the tool left: the way up goes through it
+        let shared = Arc::new(Shared::with(RunOptions {
+            expected_mm: Some(WAS_AT),
+            keepouts: vec!["clamp 29 19 2 31 21 3".to_string()],
+            ..Default::default()
+        }));
+        let told = Arc::new(Told::default());
+        *told.at.lock().unwrap() = WAS_AT;
+        let machine = Scripted {
+            inner: SimController::new(),
+            told: told.clone(),
+        };
+        let worker = shared.clone();
+        let handle = thread::spawn(move || {
+            drive(
+                Box::new(machine),
+                &program.entries,
+                program.preamble,
+                program.resume,
+                Duration::from_secs(10),
+                &worker,
+            )
+        });
+        until("the job did not end", || handle.is_finished());
+        let why = handle.join().unwrap().unwrap_err();
+        assert!(
+            why.starts_with("the job is not resumed") && why.contains("clamp"),
+            "{why}"
+        );
+        assert!(said(&told).is_empty(), "{:?}", said(&told));
     }
 
     fn confirm_the_first_question(shared: &Shared) {
@@ -1671,6 +1743,7 @@ mod tests {
             confirm_pause_resume: false,
             expected_mm: Some(WAS_AT),
             tolerance_mm: 0.05,
+            ..Default::default()
         }));
         let told = Arc::new(Told::default());
         *told.at.lock().unwrap() = WAS_AT;

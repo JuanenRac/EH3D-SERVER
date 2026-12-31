@@ -81,7 +81,7 @@ jobs:
         run: |
           # a clone that fails on the network is tried again, three times
           git() { local n=1; until command git "$@"; do [ "$n" -ge 3 ] && return 1; sleep $((n * 5)); n=$((n + 1)); done; }
-          git clone --quiet --depth 1 https://github.com/JuanenRac/EH3D-NODE-BUNGARD-AUX.git
-          git clone --quiet --depth 1 https://github.com/JuanenRac/EH3D-DOCS.git
+          git init -q EH3D-NODE-BUNGARD-AUX && git -C EH3D-NODE-BUNGARD-AUX fetch -q --depth 1 https://github.com/JuanenRac/EH3D-NODE-BUNGARD-AUX.git 42e2ffd98c178289891ca6212bd6fe80282e199c && git -C EH3D-NODE-BUNGARD-AUX checkout -q FETCH_HEAD
+          git init -q EH3D-DOCS && git -C EH3D-DOCS fetch -q --depth 1 https://github.com/JuanenRac/EH3D-DOCS.git 5e7b9dc9f65ed3035067fa6ea69aac92b3299f26 && git -C EH3D-DOCS checkout -q FETCH_HEAD
       - name: The routes, query words and fields that the server asks for are in the firmware of the head node
         run: python3 -I EH3D-DOCS/tools/suite_contract.py --workspace . --only nodes

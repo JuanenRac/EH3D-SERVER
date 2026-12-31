@@ -278,3 +278,22 @@ fn the_settings_of_the_broker_are_checked() {
         assert!(parse(bad).is_err(), "{bad}");
     }
 }
+
+#[tokio::test]
+async fn the_machines_of_the_plugins_are_published_too() {
+    let s = server_with("mqtt-plugins", |_| {});
+    let boss = admin(&s).await;
+    let (status, made) = call(
+        &s,
+        Method::POST,
+        "/api/v1/work/machines",
+        Some(&boss),
+        Some(json!({"id": "cutter", "name": "cutter", "plugin": "laser", "settings": {}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let out = mqtt_publish::snapshot(&s.state);
+    let machine: Value = serde_json::from_str(&out["machines/cutter"]).unwrap();
+    assert_eq!(machine["kind"], "laser", "{machine}");
+    assert_eq!(machine["state"], "idle", "{machine}");
+}

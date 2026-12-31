@@ -53,7 +53,8 @@ pub const PREVIOUS_PREFIX: &str = "restore-previous-";
 
 /// What the server itself keeps in the data folder: a restore moves these aside also when the backup has none of them, so that nothing of the present state is
 /// mixed with the restored one. The audit is not here: it is kept as it is.
-const OWN_NAMES: [&str; 37] = [
+const OWN_NAMES: [&str; 38] = [
+    "work-schedules.json",
     "pnp-processes.json",
     "laser-material-tests.json",
     "users.json",
@@ -830,5 +831,10 @@ mod tests {
         assert!(newer("0.10.0", "0.9.0"));
         assert!(!newer("0.4.2", "0.4.2"));
         assert!(!newer("0.4.1", "0.4.2"));
+    }
+
+    #[test]
+    fn the_schedules_are_among_the_files_a_restore_replaces() {
+        assert!(OWN_NAMES.contains(&"work-schedules.json"));
     }
 }

@@ -312,6 +312,14 @@ impl MachinePlugin for Printer3dPlugin {
         body: &Value,
         _by: &str,
     ) -> PluginResult<Value> {
+        // an emergency stop is answered as a stop also when the settings cannot be read: it says that nothing was sent, and does not come back as a refused request
+        if route == "emergency-stop" && Self::config(st, machine).is_err() {
+            let job = active_job(st, machine);
+            return Ok(Halt::new(asked::NONE, outcome::ERROR)
+                .of_job(job)
+                .saying("the settings of the printer cannot be read: use the physical stop")
+                .answer(json!({})));
+        }
         let cfg = Self::config(st, machine)?;
         match route {
             "temperatures" if body.is_null() => self.engine.temperatures(machine, &cfg),

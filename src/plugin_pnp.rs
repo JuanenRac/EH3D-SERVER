@@ -38,6 +38,20 @@ impl PnpPlugin {
     }
 }
 
+/// A node of the machine that is silent, refuses the token, says it is safe or fails its own check holds the job: degrade towards what is safer.
+fn nodes_ready(st: &Arc<AppState>, machine: &str) -> PluginResult<()> {
+    let held = st
+        .pnp_nodes
+        .not_ready_for(machine, std::time::Instant::now());
+    match held.first() {
+        Some((node, health)) => Err(PluginError::Coded(
+            "pnp_node_not_ready",
+            format!("the node {node} is {health}"),
+        )),
+        None => Ok(()),
+    }
+}
+
 impl MachinePlugin for PnpPlugin {
     fn kind(&self) -> &'static str {
         "pnp"
@@ -149,16 +163,7 @@ impl MachinePlugin for PnpPlugin {
         native_id: &str,
         _by: &str,
     ) -> PluginResult<()> {
-        // a node of this machine that is silent, refuses the token, says it is safe or fails its own check holds the job: degrade towards what is safer
-        let held = st
-            .pnp_nodes
-            .not_ready_for(machine, std::time::Instant::now());
-        if let Some((node, health)) = held.first() {
-            return Err(PluginError::Coded(
-                "pnp_node_not_ready",
-                format!("the node {node} is {health}"),
-            ));
-        }
+        nodes_ready(st, machine)?;
         if st.policy.get().pnp_head_check_required {
             if let Some(why) = st.pnp_nodes.head_check_missing(machine) {
                 return Err(PluginError::Coded("pnp_head_check_missing", why));
@@ -171,7 +176,9 @@ impl MachinePlugin for PnpPlugin {
         self.engine.pause(native_id)
     }
 
-    fn resume(&self, _st: &Arc<AppState>, _machine: &str, native_id: &str) -> PluginResult<()> {
+    fn resume(&self, st: &Arc<AppState>, machine: &str, native_id: &str) -> PluginResult<()> {
+        // going on moves the machine as a start does: the nodes have to be ready as they had to be then
+        nodes_ready(st, machine)?;
         self.engine.resume(native_id)
     }
 

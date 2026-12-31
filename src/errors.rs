@@ -44,6 +44,7 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("bad_heater", 422, "The heater is not hotend, bed or chamber."),
     ("bad_hole", 422, "A hole has a coordinate that is not a number."),
     ("bad_id", 422, "The id of a machine is not made of lowercase letters, digits and hyphens (up to 32)."),
+    ("bad_keepout", 422, "A keep-out box of the machine does not read (name x0 y0 z0 x1 y1 z1 in mm, a box with volume), there are more than 100, or their margin is not from 0 to 100 mm."),
     ("bad_light", 422, "The query of the ring of LEDs of the drill head is not valid."),
     ("bad_mesh", 422, "The mesh to slice is not a closed STL or 3MF the slicer can read, or has no closed outline."),
     ("bad_name", 422, "A name is empty, too long or has characters that are not allowed."),
@@ -152,6 +153,7 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("no_hole", 409, "The picture of the drill head shows no hole to calibrate with."),
     ("no_inspection", 404, "No quality check has been made on this machine since the server started."),
     ("no_project", 422, "The artifact a task works on does not exist or cannot be seen."),
+    ("no_restart_waiting", 409, "No restart of the server waits for a confirmation."),
     ("no_work", 422, "The job has no holes, no paths and no lines to run."),
     ("node_certificate_changed", 409, "The node shows another certificate than the confirmed one: nothing was sent to it."),
     ("node_certificate_unconfirmed", 409, "The certificate of the node has not been confirmed by a person."),
@@ -208,6 +210,7 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("queue_full", 429, "As many tasks are waiting or running as the server accepts (max_tasks)."),
     ("quota", 429, "The caller already has as many tasks waiting or running as one user may (tasks_per_user)."),
     ("record_conflict", 409, "The process changed since it was read, or the change touches a phase that has begun."),
+    ("restart_changed", 409, "The restart to confirm is another one, or a job runs that was not shown: read GET /updates again."),
     ("revision_withdrawn", 409,"The file belongs to a withdrawn revision of a project: nothing new is made from it until the revision is restored."),
     ("schedule_off", 409, "Scheduled jobs are off: the switch job_schedule_enabled (the security page or server.cfg)."),
     ("sensor_fault", 409, "A heater reads below min_temp_c, which is a broken sensor: the printer was stopped and the machine is latched until an administrator releases it."),
@@ -233,6 +236,7 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("test_fire_refused", 422, "A test fire asks for more power than test_fire_max_pct of the laser machine."),
     ("thermal_runaway", 409, "A heater is far from its target for too long or is past its limit: the printer was stopped and the machine is latched until an administrator releases it."),
     ("throttled", 429, "Too many wrong passwords, or too many tickets waiting: try again later."),
+    ("token_needed", 422, "A node was given a new address without its token: the kept token is not sent to another address."),
     ("too_big", 422, "The request or the work is bigger than the server accepts (413 for a body over max_body_mb)."),
     ("too_many_clients", 429, "As many clients listen to the stream of events as events_clients_max allows."),
     ("too_many_holes", 422, "More holes than one inspection takes."),
@@ -406,14 +410,14 @@ pub const WARNINGS: &[Warn] = &[
         "O trabalho é maior do que a mesa da máquina.",
     ]),
     Warn("units_supposed", &[
-        "The drill file does not say its unit: its numbers were read as mils.",
-        "El archivo de taladrado no indica su unidad: sus números se leyeron como milésimas de pulgada.",
-        "Die Bohrdatei nennt ihre Einheit nicht: Ihre Zahlen wurden als Mil gelesen.",
-        "Le fichier de perçage n'indique pas son unité : ses nombres ont été lus en millièmes de pouce.",
-        "Il file di foratura non indica la sua unità: i numeri sono stati letti come millesimi di pollice.",
-        "ドリルファイルに単位が記載されていないため、数値はミル(1/1000インチ)として読み取られました。",
-        "钻孔文件未注明单位：其数值按密耳读取。",
-        "O ficheiro de furação não indica a sua unidade: os números foram lidos como milésimos de polegada.",
+        "The drill file does not say its unit: its numbers were read with the chosen format.",
+        "El archivo de taladrado no indica su unidad: sus números se leyeron con el formato elegido.",
+        "Die Bohrdatei nennt ihre Einheit nicht: Ihre Zahlen wurden im gewählten Format gelesen.",
+        "Le fichier de perçage n'indique pas son unité : ses nombres ont été lus dans le format choisi.",
+        "Il file di foratura non indica la sua unità: i numeri sono stati letti con il formato scelto.",
+        "ドリルファイルに単位が記載されていないため、数値は選択した形式で読み取られました。",
+        "钻孔文件未注明单位：其数值按所选格式读取。",
+        "O ficheiro de furação não indica a sua unidade: os números foram lidos no formato escolhido.",
     ]),
 ];
 
@@ -458,6 +462,14 @@ pub fn json() -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_supposed_unit_is_not_told_as_one_format() {
+        let all = warnings_json().to_string();
+        for named in ["read as mils", "milésimas de pulgada", "als Mil "] {
+            assert!(!all.contains(named), "{named}");
+        }
+    }
 
     #[test]
     fn the_codes_are_sorted_and_not_repeated() {

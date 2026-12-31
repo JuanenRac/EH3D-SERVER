@@ -5,6 +5,7 @@
 # =============================================================================
 # EH3D-SERVER - tests/test_deploy_files.py: the files of the deployment (systemd units, the Caddy example) say what the guide says they do.    python -I tests/test_deploy_files.py
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -37,6 +38,12 @@ class ServerUnit(unittest.TestCase):
         self.assertEqual(self.unit["KillSignal"], "SIGTERM")
         self.assertGreaterEqual(int(self.unit["TimeoutStopSec"]), 10)
         self.assertEqual(self.unit["Restart"], "on-failure")
+
+    def test_the_longest_stop_a_setting_allows_fits_before_the_unit_kills_the_server(self):
+        config = (ROOT / "src" / "config.rs").read_text(encoding="utf-8")
+        longest = int(re.search(r'"grbl_stop_wait_s" => c\.grbl_stop_wait_s = number\(&key, value, \d+, (\d+)\)', config).group(1))
+        # the stop of every machine waits that long and 2 s more, and the server then takes a few seconds to end
+        self.assertGreaterEqual(int(self.unit["TimeoutStopSec"]), longest + 15)
 
     def test_it_is_hardened_but_can_use_the_serial_ports(self):
         self.assertEqual(self.unit["UMask"], "0077")
@@ -94,6 +101,28 @@ class BackupUnits(unittest.TestCase):
         got = mod.read_config(DEPLOY / "backup.cfg.example")
         default = mod.read_config(None)
         self.assertEqual(got, default)
+
+
+class Documents(unittest.TestCase):
+    def test_the_guide_of_the_clients_counts_the_keys_the_contract_has(self):
+        contract = json.loads((ROOT / "docs" / "settings-contract.json").read_text(encoding="utf-8"))
+        guide = (ROOT / "docs" / "CLIENT_SYNC.md").read_text(encoding="utf-8")
+        self.assertIn(f"({len(contract['settings'])} today)", guide)
+
+    def test_the_documents_the_support_page_sends_to_exist(self):
+        for path in re.findall(r"`(docs/[A-Za-z_]+\.md)`", (ROOT / "SUPPORT.md").read_text(encoding="utf-8")):
+            self.assertTrue((ROOT / path).is_file(), path)
+
+
+class Workflows(unittest.TestCase):
+    def test_no_workflow_takes_the_latest_of_another_repository_of_the_suite(self):
+        for flow in (ROOT / ".github" / "workflows").glob("*.yml"):
+            text = flow.read_text(encoding="utf-8")
+            self.assertIsNone(re.search(r"git clone [^\n]*github\.com/JuanenRac/EH3D-", text), flow.name)
+
+    def test_the_binaries_are_tested_with_the_feature_they_are_built_with(self):
+        text = (ROOT / ".github" / "workflows" / "release-binaries.yml").read_text(encoding="utf-8")
+        self.assertIn("cargo test --all-targets --features serial", text)
 
 
 class Caddy(unittest.TestCase):

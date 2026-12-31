@@ -248,7 +248,7 @@ fn word(k: K, lang: usize) -> &'static str {
             "la testina di stampa",
             "プリントヘッド",
             "打印头",
-            "o cabeçote de impressão",
+            "a cabeça de impressão",
         ],
         K::AreaCamera => [
             "the camera system",
@@ -541,6 +541,11 @@ pub fn access_document(view: &Value, lang: usize) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_portuguese_words_are_those_of_portugal() {
+        assert_eq!(word(K::AreaHead, 7), "a cabeça de impressão");
+    }
 
     fn printing() -> Value {
         json!({

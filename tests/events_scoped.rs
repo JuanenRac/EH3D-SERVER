@@ -203,3 +203,57 @@ async fn the_events_of_a_task_reach_its_owner_and_the_administrators_and_nobody_
     );
     assert!(eb.is_empty(), "{eb:?}");
 }
+
+#[tokio::test]
+async fn a_token_without_the_scope_of_the_machines_hears_nothing_of_them() {
+    let r = start("scopes").await;
+    let only = ["projects:read".to_string()];
+    let (_, narrow) = r
+        .state
+        .auth
+        .locked()
+        .create_token_with(
+            "narrow",
+            Role::Viewer,
+            eh3d_server::jobs::now(),
+            None,
+            Some("custom"),
+            Some(&only),
+        )
+        .unwrap();
+    let (_, wide) = token(&r, "wide", Role::Viewer);
+    let (mut sn, mut sw) = (connect(&r, &narrow).await, connect(&r, &wide).await);
+    for s in [&mut sn, &mut sw] {
+        assert_eq!(
+            texts(s, Duration::from_millis(300)).await[0]["type"],
+            "hello"
+        );
+    }
+    r.state.publish(json!({"type": "machine", "id": "m1"}));
+    let (heard, all) = (
+        texts(&mut sn, Duration::from_millis(500)).await,
+        texts(&mut sw, Duration::from_millis(500)).await,
+    );
+    assert!(all.iter().any(|e| e["type"] == "machine"), "{all:?}");
+    assert!(heard.iter().all(|e| e["type"] != "machine"), "{heard:?}");
+}
+
+#[tokio::test]
+async fn a_big_message_of_a_client_closes_the_live_channel() {
+    let r = start("big").await;
+    let (_, boss) = token(&r, "boss", Role::Admin);
+    let mut stream = connect(&r, &boss).await;
+    // one text frame of 2048 bytes, masked with zeros
+    let mut message = vec![0x81, 0xFE, 0x08, 0x00, 0, 0, 0, 0];
+    message.extend([b'a'; 2048]);
+    stream.write_all(&message).await.unwrap();
+    let closed = tokio::time::timeout(Duration::from_secs(5), async {
+        while let Some((op, _)) = frame(&mut stream).await {
+            if op == 8 {
+                break;
+            }
+        }
+    })
+    .await;
+    assert!(closed.is_ok(), "the channel stayed open");
+}

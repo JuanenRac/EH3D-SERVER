@@ -76,25 +76,29 @@ impl Devices {
         {
             return Ok(false);
         }
-        list.retain(|d| d.token != token);
-        list.push(Device {
+        let mut next = list.clone();
+        next.retain(|d| d.token != token);
+        next.push(Device {
             token: token.to_string(),
             user: user.to_string(),
             added: now,
         });
-        store::write_json(&self.path, &*list)?;
+        // the list in memory changes only once it is on disk
+        store::write_json(&self.path, &next)?;
+        *list = next;
         Ok(true)
     }
 
     /// Removes a phone; false when it was not there.
     pub fn remove(&self, token: &str) -> std::io::Result<bool> {
         let mut list = self.list.locked();
-        let before = list.len();
-        list.retain(|d| d.token != token);
-        if list.len() == before {
+        let mut next = list.clone();
+        next.retain(|d| d.token != token);
+        if next.len() == list.len() {
             return Ok(false);
         }
-        store::write_json(&self.path, &*list)?;
+        store::write_json(&self.path, &next)?;
+        *list = next;
         Ok(true)
     }
 
@@ -128,6 +132,11 @@ pub fn event_notice(
             let after = value["job"]["state"].as_str()?;
             let before = seen.insert(id.to_string(), after.to_string());
             notice_for(before.as_deref(), after).map(|event| (event, Role::Operator))
+        }
+        // a job that was removed is not remembered for good
+        "job_removed" => {
+            seen.remove(value["id"].as_str()?);
+            None
         }
         "node_certificate_changed" => Some(("node_certificate", Role::Admin)),
         _ => None,
@@ -332,21 +341,60 @@ pub fn deliver(state: &Shared, sender: &mut Sender, event: &str, least: Role, no
 }
 
 /// Follows the events of the jobs and of the certificates of the nodes, and sends the notices. The switch is read for each one, so turning it off stops them at once.
+/// What an event of the queue of the plugins (laser, CNC, 3D printers, pick and place...) says in the shape of a `job` event, for the same notices. The jobs of
+/// the Bungard machines are told by their own events.
+pub fn work_job_event(kind: &str, data: &Value) -> Option<Value> {
+    if !matches!(kind, "job.created" | "job.state") || data["plugin"] == "bungard" {
+        return None;
+    }
+    let state = match data["state"].as_str()? {
+        "queued" => "ready",
+        "paused" => "waiting_operator",
+        "stopping" => "running",
+        other => other,
+    };
+    let id = format!("work:{}", data["id"].as_str()?);
+    Some(json!({"type": "job", "job": {"id": id, "state": state}}))
+}
+
 pub fn spawn(state: Shared) -> std::thread::JoinHandle<()> {
+    let mut feed = state.feed.subscribe();
+    let plugins = state.clone();
+    notify(plugins, move || loop {
+        match feed.blocking_recv() {
+            Ok(event) => {
+                if let Some(value) = work_job_event(&event.kind, &event.data) {
+                    return Some(value);
+                }
+            }
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
+        }
+    });
     let mut events = state.events.subscribe();
+    notify(state, move || loop {
+        match events.blocking_recv() {
+            Ok(text) => {
+                if let Ok(value) = serde_json::from_str::<Value>(&text) {
+                    return Some(value);
+                }
+            }
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
+        }
+    })
+}
+
+/// A thread that sends the notices the events of one source ask for.
+fn notify(
+    state: Shared,
+    mut next: impl FnMut() -> Option<Value> + Send + 'static,
+) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let mut seen: HashMap<String, String> = HashMap::new();
         let mut sender: Option<Sender> = None;
         let mut complained = false;
-        loop {
-            let text = match events.blocking_recv() {
-                Ok(text) => text,
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-            };
-            let Ok(value) = serde_json::from_str::<Value>(&text) else {
-                continue;
-            };
+        while let Some(value) = next() {
             let Some((event, least)) = event_notice(&mut seen, &value) else {
                 continue;
             };
@@ -376,6 +424,52 @@ mod tests {
     use super::*;
 
     const ACCOUNT: &str = r#"{"project_id":"my-project","client_email":"a@b.example","private_key":"x","token_uri":"https://oauth2.example/token"}"#;
+
+    #[test]
+    fn a_job_that_was_removed_is_forgotten() {
+        let mut seen = HashMap::new();
+        event_notice(
+            &mut seen,
+            &serde_json::json!({"type": "job", "job": {"id": "j1", "state": "running"}}),
+        );
+        assert_eq!(seen.len(), 1);
+        event_notice(
+            &mut seen,
+            &serde_json::json!({"type": "job_removed", "id": "j1"}),
+        );
+        assert!(seen.is_empty());
+    }
+
+    #[test]
+    fn a_phone_that_cannot_be_saved_is_not_registered_in_memory_either() {
+        let file = std::env::temp_dir().join(format!("eh3d-server-push-{}", std::process::id()));
+        std::fs::write(&file, b"x").unwrap();
+        // the data folder is a file: nothing can be written in it
+        let devices = Devices::open(&file);
+        assert!(devices.add("token-1", "ana", 1).is_err());
+        assert!(devices.all().is_empty());
+        let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
+    fn a_job_of_a_plugin_that_fails_is_told_like_any_other() {
+        let mut seen = HashMap::new();
+        let mut told = |kind: &str, state: &str, plugin: &str| {
+            let data = json!({"id": "j1", "state": state, "plugin": plugin});
+            work_job_event(kind, &data).and_then(|v| event_notice(&mut seen, &v))
+        };
+        assert_eq!(told("job.created", "queued", "printer3d"), None);
+        assert_eq!(told("job.state", "running", "printer3d"), None);
+        assert_eq!(
+            told("job.state", "paused", "printer3d"),
+            Some(("waiting", Role::Operator))
+        );
+        assert_eq!(
+            told("job.state", "failed", "printer3d"),
+            Some(("failed", Role::Operator))
+        );
+        assert_eq!(told("job.state", "failed", "bungard"), None);
+    }
 
     #[test]
     fn a_change_of_state_asks_for_one_of_three_notices() {

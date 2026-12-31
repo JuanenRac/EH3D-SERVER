@@ -4,9 +4,15 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Before updating
+
+- Importing an `.eh3dproj` into a project that has files now needs `If-Match` with the `ETag` of the project (`428 precondition_required` without it, `412 precondition_failed` when it changed). Applications that do not send it can only import into an empty project until they are updated. `project_require_if_match = no` turns the check off, as for the other writes.
+
 ### Fixed
 
 - The latch of an emergency stop of a laser, CNC or 3D printer machine is kept on disk and is still there after the server starts again.
+- A restart of the server for an update or for putting the version before back is no longer done when the mark of the open jobs is damaged or old, which was read as "no job is running": a person confirms it (`POST /api/v1/updates/restart`), seeing the jobs it stops. **Changes behaviour.** Tried without systemd only.
+- A G-code job that goes on after a stop is not resumed when its way back goes through a keep-out box of the machine (new `keepouts` and `keepout_margin_mm` of a machine; none are set until somebody adds them), nor, with boxes set, when the program works in `G55` to `G59`. Tried on the simulator only.
 - A stop of the server (also a restart for an update) stops the laser, CNC and other jobs of the machine plugins that run or are held, and from then on starts and resumes nothing. A 3D printer goes on with its print.
 - The check of a pick-and-place head no longer counts once the node stops answering or starts again.
 - A damaged inspection profile is answered as an error and no longer replaced by the standard one without a word.
@@ -27,6 +33,64 @@ All notable changes to this project are documented here.
 - A new version of the server that does not start is taken out by the update helper and the one before is put back and started.
 - **A heater can always be switched off (safety; tested with models of a printer, nothing was tried on a printer):** `PUT /work/machines/{id}/temperatures` with a `target_c` of 0 is sent also with `printer3d_lan_enabled` off and to a latched machine, as the stops are. Any target over 0 is still refused in both cases.
 - **A heater left hot with no job is switched off also with the orders switched off, and it is told:** the switching off after `printer_idle_heat_off_min` minutes (30 by default; `printer_idle_heat_off` switches it off) is no longer held back by `printer3d_lan_enabled`, and it makes a notification `printer.heaters_off` for everybody.
+- An isolation, outline or stencil is refused when its layer has arcs, a step and repeat or other drawing that is not followed as drawn; the cut went through the real copper.
+- A drill job is refused when the drill file has slots, repeats or routed paths, which were left out without a word; `skip_unread` drills the round holes alone.
+- A Gerber or drill file with a number out of any board is refused when it is read and could not keep a worker of the server busy for ever; the pad of each hole is found by its place.
+- The inspection of a program counts the lines that keep the motion of the line before and measures the arcs along their way.
+- The events websocket gives a token with a list of scopes only what those scopes let it read: without `machines:view`, no jobs, machines or nodes.
+- No job starts on a machine while its pick-and-place head is being checked or its dispenser or actuators are being switched on.
+- A laser program that moves Z is refused: the machine declares no travel of Z and the move went to the controller unchecked.
+- A manual list for a 3D printer that ends in relative distances or in inches is refused: the next list was judged as absolute millimetres.
+- A print on a Marlin or Bambu printer on the LAN starts when the name of its file is longer than the card takes or has blanks: the card gets a short name.
+- A damaged file of the artifact store or of the project store is written again when its bytes are uploaded once more, and an upload made in parts reaches the disk before its record.
+- A user or a token that cannot be saved is not created, changed or removed in memory either.
+- A `.bgcode` with more than 32 thumbnails, or thumbnails over the size of a block in all, is refused and can no longer take all the memory.
+- The server ends a few seconds after its machines are stopped when a client is still connected; a restart or an update waited for it until the service manager killed it.
+- An update can be asked again when the helper died half way and left its state as working.
+- A routing job whose way with all its passes is over 500 m is refused (`too_big`) before it is planned and can no longer take all the memory of the server.
+- `build.bat` and `run.bat` end with an error code when there is no program.
+- A Bambu Lab printer on the LAN that stops sending reports counts as not answering after 30 seconds, instead of being told with its last state.
+- MQTT publishes the machines of the plugins (laser, CNC, 3D printers, pick and place) and counts their jobs.
+- A 3MF model in inches, centimetres or another unit is sliced at its size, and one that scales an object with a transform is refused.
+- A drilling or routing request with a displacement, a scale, a mirror, a turn or another origin is refused; it was accepted and not applied.
+- The phones are told of the jobs of the laser, the CNC, the 3D printers, the pick and place and the other plugins, not only of the Bungard machines.
+- After a loss of power the next line of the audit and of the job log is not glued to the cut one.
+- The live channel takes messages of at most 1 KB from a client.
+- A machine that cannot be saved to disk is not changed in memory either.
+- A restored backup also replaces the scheduled jobs.
+- Looking for updates with no network ends as an error and keeps the last list, instead of saying there is nothing new.
+- Verifying a program says whether the travel was checked, and reports a first rapid move that goes into the material.
+- A new address for a node needs its token again: the kept token is not sent to the new one (error `token_needed`, in the catalog of the error codes).
+- An emergency stop is carried out whatever body comes with it, and a CNC machine whose stored settings cannot be read is still stopped and latched.
+- A printer that does not answer no longer delays the reading of the other machines, the stop of a laser whose door is opened or the job mark the update helper reads.
+- A job the queue of a printer cannot start is tried three times and then left held with the reason, which stays on the job, and a notification, instead of being sent over and over without a word.
+- The check of a password no longer holds the lock every request needs, so several logins at once cannot delay a stop; wrong old passwords of a password change count by address also without the second step.
+- A dispenser or actuator can be switched off also on a head node that is switched off in the server.
+- Changing the address of the controller of a laser no longer leaves the new link without the connection the emergency stop uses, nor ends the job that waits for it.
+- A Bambu Lab printer on the LAN whose first report does not say what it is doing is no longer shown as free and cold.
+- A held pick-and-place job is not resumed while a node of the machine is not ready.
+- The service unit gives the server 90 seconds to stop its machines, more than the longest `grbl_stop_wait_s`; it killed it at 15.
+- The light ring of the head is put back as it was also when the picture of an inspection fails.
+- The video of the camera of a head ends within 30 seconds when the login that opened it ends, like the events.
+- A file a program uploads replaces the waiting one of the same name only after it has been accepted, and never a job a person queued.
+- Releasing a printer behind OctoPrint after an emergency stop no longer says it was rearmed: it says to rearm it by hand.
+- Hiding a project, registering a phone or changing a printer that cannot be saved is undone in memory and on disk; a project that cannot be removed is not told as removed, and a project folder that cannot be read stops the start instead of showing no projects.
+- The documentation says which clients exist, which packages a release has, what the compatibility routes of a printer take and where the protocol is described.
+- The documentation of the CNC and the 3D printer says that their emergency stop is open to any valid login, as it is.
+- A job that cannot be stored is not left in the queue nor in the memory of its machine.
+- Calibrating the camera of a head uses the scale the last check was made with, not the one saved now.
+- A file removed while the nightly backup is made no longer makes the whole copy fail, and the copy reaches the disk before it takes its name.
+- A `.bgcode` file with no G-code (cut before its program) is refused instead of being read as complete.
+- The announcement on the local network follows the address of the computer when it changes, instead of keeping the one it had when it started.
+- The simulated CNC says `Hold` while its job is paused, not `Run`.
+- The tests of the drilling plan and the tool changer that read the sample files of EH3D-DRILLPRO fail in CI when a file is missing or not understood, instead of passing without running.
+- The spoken status of a printer in Portuguese uses the word of Portugal for the print head.
+- The warning of a drill file without a unit says, in the eight languages, that the chosen format was used, instead of always naming mils.
+- The documentation of the head outputs says that a phone needs a recent unlock, not the password on every order.
+- The tests of the update helper that need Linux are skipped on Windows instead of failing.
+- The checks against the head node firmware and the documentation use fixed commits of those repositories, and the binaries are tested with the serial feature they are built with.
+- The sender of the phone notices forgets the jobs that were removed.
+- A project import no longer puts an old container over the later work of somebody else without a word.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 

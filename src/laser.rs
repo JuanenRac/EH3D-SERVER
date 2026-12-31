@@ -845,6 +845,13 @@ fn analyze_with(
                 'F' => af = Some(*v),
                 'S' => asv = Some(*v),
                 'P' => ap = Some(*v),
+                // a laser machine declares no travel of Z: a move of Z would take the head somewhere nothing has checked
+                'Z' if *v != 0.0 => {
+                    return fail(
+                        "bad_gcode",
+                        format!("line {n}: Z{} moves the head of a laser and the machine declares no travel of Z; only Z0 is taken", num(*v)),
+                    )
+                }
                 'Z' | 'N' => {}
                 other => {
                     return fail(
@@ -4168,5 +4175,12 @@ mod tests {
             (unset.inputs_from, unset.enclosure_closed),
             ("reading", false)
         );
+    }
+
+    #[test]
+    fn a_move_of_z_is_refused_with_the_beam_off_and_on() {
+        assert_eq!(err("G0 Z-50").code, "bad_gcode");
+        assert_eq!(err("M3 S100\nG1 Z-1 F10").code, "bad_gcode");
+        assert!(analyze("G0 Z0 X1", &lim(), (0.0, 0.0), 100.0).is_ok());
     }
 }

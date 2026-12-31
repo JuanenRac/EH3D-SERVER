@@ -262,6 +262,15 @@ impl Announce {
         }
     }
 
+    /// The same announcement with the address the computer has now, or `None` when it has not moved. `bound` is the address the server listens on.
+    fn moved(&self, bound: SocketAddr, local: Option<Ipv4Addr>) -> Option<Announce> {
+        let now = Announce::new("", "", bound, local, "", self.port);
+        (now.addr != self.addr).then(|| Announce {
+            addr: now.addr,
+            ..self.clone()
+        })
+    }
+
     fn instance_labels(&self) -> [&str; 4] {
         [&self.instance, SERVICE[0], SERVICE[1], SERVICE[2]]
     }
@@ -495,6 +504,12 @@ fn run(state: &Arc<AppState>, bound: SocketAddr) {
             continue;
         };
         if last_announce.elapsed() >= REANNOUNCE {
+            // the router may have given the computer another address: everything is opened again, as the membership of the group belongs to the old one
+            if a.moved(bound, local_ipv4()).is_some() {
+                socket = None;
+                last_try = None;
+                continue;
+            }
             if let Some(p) = a.announcement(TTL) {
                 send(s, &p, group);
             }
@@ -540,6 +555,20 @@ mod tests {
             "0.1.9",
             443,
         )
+    }
+
+    #[test]
+    fn a_new_address_of_the_computer_is_the_one_announced() {
+        let a = announce();
+        let bound = "0.0.0.0:18200".parse().unwrap();
+        let new = Ipv4Addr::new(192, 168, 0, 57);
+        assert_eq!(a.moved(bound, Some(Ipv4Addr::new(192, 168, 0, 40))), None);
+        let moved = a.moved(bound, Some(new)).unwrap();
+        assert_eq!(moved.addr, Some(new));
+        assert_eq!(
+            (moved.instance, moved.txt),
+            (a.instance.clone(), a.txt.clone())
+        );
     }
 
     fn query(labels: &[&str], qtype: u16, class: u16) -> Vec<u8> {

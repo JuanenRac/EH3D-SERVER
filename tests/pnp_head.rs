@@ -38,6 +38,8 @@ struct Head {
     unparked: bool,
     /// A physical stop holds the node.
     latched: bool,
+    /// The check on itself takes this long to answer.
+    slow_check_ms: u64,
 }
 
 type Node = Arc<Mutex<Head>>;
@@ -151,6 +153,10 @@ async fn start_head(node: Node) -> String {
                     .lines()
                     .filter_map(|l| l.strip_prefix("Authorization: Bearer "))
                     .any(|t| t.trim() == TOKEN);
+                if path == "/api/selftest" {
+                    let wait = node.lock().unwrap().slow_check_ms;
+                    tokio::time::sleep(Duration::from_millis(wait)).await;
+                }
                 let (code, body) = {
                     let mut h = node.lock().unwrap();
                     if h.mute {
@@ -441,6 +447,102 @@ async fn a_node_that_refuses_is_silent_or_is_not_a_head_switches_nothing() {
             "{v}"
         );
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_output_left_on_is_switched_off_on_a_node_that_is_switched_off_in_the_server() {
+    let s = nodes_on("pnph-off-disabled", true);
+    let boss = admin(&s).await;
+    let head = Node::default();
+    let id = register(&s, &boss, "head", &start_head(head.clone()).await, "").await;
+    let path = format!("/api/v1/pnp/nodes/{id}");
+    let (status, v) = call(
+        &s,
+        Method::PUT,
+        &path,
+        Some(&boss),
+        Some(json!({"enabled": false, "token": "********"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{v}");
+    for (what, body) in off_orders() {
+        let (status, v) = post(&s, &boss, &id, what, body).await;
+        assert_eq!(status, 200, "{what}: {v}");
+    }
+    assert_eq!(
+        orders(&head),
+        [
+            "POST /api/actuator?id=1&percent=0",
+            "POST /api/dispenser/stop"
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_job_is_not_resumed_while_a_node_of_the_machine_is_not_ready() {
+    let s = nodes_on("pnph-resume", true);
+    let boss = admin(&s).await;
+    let (status, v) = common::call_as_the_file(
+        &s,
+        Method::POST,
+        "/api/v1/work/machines",
+        Some(&boss),
+        Some(json!({"id": "p1", "name": "p1", "plugin": "pnp", "settings": {"sim_rate": 0.001}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{v}");
+    let head = Node::default();
+    let id = register(&s, &boss, "head", &start_head(head.clone()).await, "p1").await;
+    let person = studio(&s, &boss).await;
+    unlock(&s, &person).await;
+    let (status, v) = post(&s, &boss, &id, "poll", None).await;
+    assert_eq!(status, 200, "{v}");
+    // a load of feeders is over at once: what can be held is a placement, which takes the machine a long while at this rate
+    let (status, load) = call(
+        &s,
+        Method::POST,
+        "/api/v1/work/jobs",
+        Some(&boss),
+        Some(json!({"machine": "p1", "name": "feeders", "request": {"kind": "load_feeders", "feeders": [{"slot": 1, "part": "R_0603_10k", "count": 10}]}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{load}");
+    let load_path = format!("/api/v1/work/jobs/{}", load["id"].as_str().unwrap());
+    let (status, v) = start(&s, &person, &format!("{load_path}/start")).await;
+    assert_eq!(status, 200, "{v}");
+    let mut state = Value::Null;
+    for _ in 0..1000 {
+        let (_, now) = call(&s, Method::GET, &load_path, Some(&person), None).await;
+        state = now["state"].clone();
+        if state == "done" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    assert_eq!(state, "done");
+    let (status, job) = call(
+        &s,
+        Method::POST,
+        "/api/v1/work/jobs",
+        Some(&boss),
+        Some(json!({"machine": "p1", "name": "board", "request": {"kind": "place", "placements": [{"ref": "R1", "part": "R_0603_10k", "x": 10, "y": 10}]}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{job}");
+    let job_path = format!("/api/v1/work/jobs/{}", job["id"].as_str().unwrap());
+    let (status, v) = start(&s, &person, &format!("{job_path}/start")).await;
+    assert_eq!(status, 200, "{v}");
+    let (status, v) = start(&s, &person, &format!("{job_path}/pause")).await;
+    assert_eq!(status, 200, "{v}");
+    head.lock().unwrap().safe = true;
+    let (status, v) = post(&s, &boss, &id, "poll", None).await;
+    assert_eq!(status, 200, "{v}");
+    let (status, v) = start(&s, &person, &format!("{job_path}/resume")).await;
+    assert_eq!(
+        (status, v["error"].as_str()),
+        (409, Some("pnp_node_not_ready")),
+        "{v}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -821,4 +923,36 @@ async fn a_passed_check_of_the_head_does_not_count_after_the_node_went_silent() 
         (409, Some("pnp_head_check_missing")),
         "{v}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_job_can_start_on_the_machine_while_the_head_is_being_checked() {
+    let s = nodes_on("pnph-held", true);
+    let boss = admin(&s).await;
+    let head = Node::default();
+    head.lock().unwrap().slow_check_ms = 800;
+    let (status, made) = call(
+        &s,
+        Method::POST,
+        "/api/v1/work/machines",
+        Some(&boss),
+        Some(
+            json!({"id": "placer", "name": "placer", "plugin": "pnp", "settings": {"sim_rate": 0}}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let id = register(&s, &boss, "head", &start_head(head.clone()).await, "placer").await;
+    let person = studio(&s, &boss).await;
+    unlock(&s, &person).await;
+    let meanwhile = async {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        // the mark a start of a job takes on its machine
+        s.state.node_updates.starting("placer").is_err()
+    };
+    let ((status, v), held) = tokio::join!(post(&s, &person, &id, "selftest", None), meanwhile);
+    assert_eq!(status, 200, "{v}");
+    assert!(held, "a job could start with the valves opening");
+    // and the machine is free again when the check has ended
+    assert!(s.state.node_updates.starting("placer").is_ok());
 }

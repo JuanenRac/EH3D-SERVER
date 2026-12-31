@@ -72,14 +72,27 @@ def make_backup(source, dest, now=None):
         n += 1
     temp = dest / (final.name + ".part")
 
-    def left_out(info):
-        return None if info.name.endswith(".tmp") else info
+    def add(tar, path, name):
+        # the server goes on while the copy is made: a file it removes meanwhile is left out and said, and does not cost the whole copy
+        if name.endswith(".tmp"):
+            return
+        try:
+            tar.add(path, arcname=name, recursive=False)
+            children = sorted(os.listdir(path)) if path.is_dir() and not path.is_symlink() else []
+        except FileNotFoundError:
+            print(f"eh3d-backup: {name} was removed while the copy was made", file=sys.stderr)
+            return
+        for child in children:
+            add(tar, path / child, f"{name}/{child}")
 
     try:
         fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "wb") as handle, tarfile.open(fileobj=handle, mode="w:gz") as tar:
-            tar.add(source, arcname="data", filter=left_out)
+        with os.fdopen(fd, "wb") as handle:
+            with tarfile.open(fileobj=handle, mode="w:gz") as tar:
+                add(tar, source, "data")
+            # the whole archive is on the disk before it gets its name
             handle.flush()
+            os.fsync(handle.fileno())
         # read it back: every member must come out whole
         with tarfile.open(temp, "r:gz") as tar:
             for member in tar:

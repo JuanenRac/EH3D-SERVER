@@ -174,4 +174,4 @@ Every login (`login`: who, role, application, session, address), every failed lo
 
 ## What has been tried
 
-All of it runs in the tests through the real router. The mobile apps, the panel and the watch have not been changed to use these routes yet.
+All of it runs in the tests through the real router. Which application uses these routes is told in `docs/CLIENT_SYNC.md`.

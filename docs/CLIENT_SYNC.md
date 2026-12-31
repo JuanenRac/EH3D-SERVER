@@ -340,3 +340,14 @@ A head node with motors starts with `status.parked` false (`GET /api/v1/pnp/node
 * `status.parked` follows at the next poll of the node (or `POST /api/v1/pnp/nodes/{id}/poll`).
 
 Pending to be synchronized: the pick-and-place program. Studio and the Android app have the button; the iOS app has it in its source, not built yet.
+
+## A restart that waits for a person, and keep-out boxes
+
+One new route, three new error codes (`bad_keepout`, `no_restart_waiting`, `restart_changed`, each needs its sentence in the eight languages) and two new fields of a Bungard machine: copy `docs/openapi.json`, `docs/error-codes.json` and `docs/settings-contract.json`.
+
+* While `GET /api/v1/updates` has `restart` (not `null`), Studio and the phone apps show a warning with a button: the new version is installed but the server was not restarted, because it could not be told whether a job runs (`why`: `damaged` or `old`; with `mark_jobs` and `mark_age_s`, what the last word was and how long ago). Before the button does anything they show what is discarded: each job of `discards.jobs` (machine, name, state); with `discards.jobs_known` false, that any job may be running; with `discards.logins_end`, that everybody logs in again; and that a 3D printer goes on with its print. They ask the person to look at the machines.
+* The confirmation sends `POST /api/v1/updates/restart` `{"id": restart.id, "jobs": [the ids shown], "confirm": true}`, only with the login of a person who is an administrator. On `409 restart_changed` read the view again and show it again; never repeat the confirmation by itself. Then follow the update as usual (`state`, `log`): a job the server can tell again keeps the restart from being done.
+* The machine pages show and edit `keepouts` (one line `name x0 y0 z0 x1 y1 z1` for each box, mm of the machine) and `keepout_margin_mm`, and answer `422 bad_keepout`.
+* A G-code job that is not resumed because of a box is `failed` and its `message` begins with `the job is not resumed` and names the box: show it as it comes.
+
+Pending to be synchronized: Studio, the Android app, the iOS app, and the programs that send G-code jobs.

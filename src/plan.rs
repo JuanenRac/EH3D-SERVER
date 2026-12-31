@@ -37,6 +37,8 @@ use crate::machines::MachineRecord;
 
 /// The most holes or points one job may carry.
 pub const MAX_POINTS: usize = 200_000;
+/// The longest way a routing job may cut, all its passes counted: every step of the motors along it is kept in memory while the job lives.
+pub const MAX_ROUTE_MM: f64 = 500_000.0;
 
 /// The most work the compensation of the cutter of one job may take, counted in tests of a point against a side: ROUTEPRO checks every point of the way it
 /// makes against the whole path, which grows with the square of the size of a path. A board with thousands of points takes a small part of this.
@@ -118,6 +120,9 @@ pub struct GcodeRequest {
 
 #[derive(Deserialize, Debug, Default)]
 pub struct DrillRequest {
+    /// The fields the request has besides these: one that would move the work is refused, not ignored.
+    #[serde(flatten)]
+    pub other: BTreeMap<String, serde_json::Value>,
     pub name: Option<String>,
     /// Thickness of the board in mm; the machine's configuration file says when it is left out.
     pub board_mm: Option<f64>,
@@ -166,6 +171,9 @@ pub struct DrillFiles {
 
 #[derive(Deserialize, Debug, Default)]
 pub struct RouteRequest {
+    /// As in [`DrillRequest`].
+    #[serde(flatten)]
+    pub other: BTreeMap<String, serde_json::Value>,
     pub name: Option<String>,
     pub tools: Option<Vec<RouteToolIn>>,
     pub paths: Option<Vec<PathIn>>,
@@ -792,7 +800,31 @@ fn plan_gcode(machine: &MachineRecord, req: &GcodeRequest) -> Result<Planned, Pl
     })
 }
 
+/// A displacement, a scale, a mirror, a turn or another origin asked for in a request is not applied by the server: the work would be done somewhere else, so
+/// the request is refused. A value that changes nothing (zero, a scale of 1, false, null) is taken.
+fn refuse_moves(other: &BTreeMap<String, serde_json::Value>) -> Result<(), PlanError> {
+    let moves = other.iter().find(|(key, value)| {
+        let key = key.to_ascii_lowercase();
+        let named = ["offset", "scale", "mirror", "origin", "rotat"]
+            .iter()
+            .any(|w| key.contains(w));
+        let neutral = if key.contains("scale") { 1.0 } else { 0.0 };
+        named
+            && !(value.is_null()
+                || value.as_bool() == Some(false)
+                || value.as_f64() == Some(neutral))
+    });
+    match moves {
+        None => Ok(()),
+        Some((key, _)) => fail(
+            "bad_request",
+            format!("{key} is not applied by the server: send the holes or paths already moved"),
+        ),
+    }
+}
+
 fn plan_drill(machine: &MachineRecord, req: &DrillRequest) -> Result<Planned, PlanError> {
+    refuse_moves(&req.other)?;
     let settings = settings_of(&machine.dcf);
     let connection = machine.connection_config().map_err(|e| PlanError {
         code: e.code(),
@@ -1153,6 +1185,7 @@ fn bounds_of(points: impl Iterator<Item = (f64, f64)>) -> Option<[f64; 4]> {
 }
 
 fn plan_route(machine: &MachineRecord, req: &RouteRequest) -> Result<Planned, PlanError> {
+    refuse_moves(&req.other)?;
     // a machine keeps its routing constants in ROUTEPRO.RCF; without one the drilling file's are used
     let settings = settings_of(&machine.rcf).or_else(|| settings_of(&machine.dcf));
     let connection = machine.connection_config().map_err(|e| PlanError {
@@ -1294,6 +1327,34 @@ fn plan_route(machine: &MachineRecord, req: &RouteRequest) -> Result<Planned, Pl
             );
         }
     }
+    // the way is measured before it is planned: the plan holds every step of it, pass by pass
+    let (mut way, mut here) = (0.0f64, (0.0f64, 0.0f64));
+    for p in &paths {
+        let passes = tool_rows
+            .iter()
+            .find(|t| t.number == p.pen)
+            .map_or(1.0, |t| t.iterations as f64);
+        let mut length = 0.0f64;
+        for (i, &(x, y)) in p.points.iter().enumerate() {
+            let next = (f64::from(x) * UNIT_MM, f64::from(y) * UNIT_MM);
+            let d = (next.0 - here.0).hypot(next.1 - here.1);
+            if i == 0 {
+                way += d;
+            } else {
+                length += d;
+            }
+            here = next;
+        }
+        way += length * passes;
+    }
+    if way > MAX_ROUTE_MM {
+        return fail(
+            "too_big",
+            format!(
+                "the way of the job, with its passes, is over {MAX_ROUTE_MM} mm: send fewer paths or passes"
+            ),
+        );
+    }
     if let Some(g) = &guard {
         for &pen in &pens {
             if let Some(t) = tool_rows.iter().find(|t| t.number == pen) {
@@ -1421,6 +1482,8 @@ mod tests {
             spindle_vfd: None,
             allow_dollar: false,
             tool_head: String::new(),
+            keepouts: Vec::new(),
+            keepout_margin_mm: None,
         }
     }
 
@@ -1582,16 +1645,9 @@ X2000Y1000
     #[test]
     fn a_hole_outside_the_course_in_the_machines_configuration_is_refused() {
         // the sample configuration file of the programs: course 555 x 405 mm
-        let dcf = std::fs::read_to_string(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../EH3D-DRILLPRO/testdata/DRILLPRO.DCF"
-        ));
-        let Ok(dcf) = dcf else { return };
+        let Some(dcf) = sample_dcf() else { return };
         let mut m = machine();
         m.dcf = dcf;
-        if settings_of(&m.dcf).is_none() {
-            return;
-        }
         let ok = r#"{"kind":"drill","tools":[{"number":1,"feed_mm_min":900,"spindle_rpm":24000}],"holes":[{"tool":1,"x_mm":10,"y_mm":10}]}"#;
         assert!(plan(&m, &serde_json::from_str(ok).unwrap()).is_ok());
         let far = ok.replace("\"x_mm\":10", "\"x_mm\":600");
@@ -1606,14 +1662,26 @@ X2000Y1000
 
     const ONE_HOLE: &str = r#"{"kind":"drill","tools":[{"number":1,"feed_mm_min":900,"spindle_rpm":24000}],"holes":[{"tool":1,"x_mm":10,"y_mm":10},{"tool":1,"x_mm":540,"y_mm":390}]}"#;
 
-    /// The sample configuration file of the programs, when the sibling repository is next to this one.
+    /// A sample file of the sibling repository EH3D-DRILLPRO. On a computer without that repository the tests that read it pass without running; where `CI` is set they
+    /// fail instead, so that they are never counted as passed there without having run.
+    fn sample(name: &str) -> Option<Vec<u8>> {
+        let path = format!(
+            "{}/../EH3D-DRILLPRO/testdata/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let read = std::fs::read(&path).ok();
+        assert!(
+            read.is_some() || std::env::var_os("CI").is_none(),
+            "{path} is not there: check EH3D-DRILLPRO out next to this repository"
+        );
+        read
+    }
+
+    /// The sample configuration file of the programs.
     fn sample_dcf() -> Option<String> {
-        let dcf = std::fs::read_to_string(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../EH3D-DRILLPRO/testdata/DRILLPRO.DCF"
-        ))
-        .ok()?;
-        settings_of(&dcf).map(|_| dcf)
+        let dcf = String::from_utf8_lossy(&sample("DRILLPRO.DCF")?).into_owned();
+        assert!(settings_of(&dcf).is_some(), "the sample is not understood");
+        Some(dcf)
     }
 
     #[test]
@@ -1633,6 +1701,30 @@ X2000Y1000
     }
 
     #[test]
+    fn a_route_longer_than_the_memory_takes_is_refused_before_it_is_planned() {
+        let json = r#"{"kind":"route","tools":[{"number":1,"depth_mm":1.7,"iterations":100,"feed_xy_mm_min":800,"feed_z_mm_min":300,"spindle_rpm":24000}],
+            "paths":[{"pen":1,"points_mm":[[0,0],[6000,0]]}]}"#;
+        let refused = plan(&machine(), &serde_json::from_str(json).unwrap());
+        assert_eq!(refused.err().map(|e| e.code), Some("too_big"));
+    }
+
+    #[test]
+    fn a_displacement_or_a_scale_the_server_does_not_apply_is_refused() {
+        let with = |extra: &str| {
+            let json = format!(
+                r#"{{"kind":"route",{extra}"tools":[{{"number":1,"depth_mm":1.7,"iterations":1,"feed_xy_mm_min":800,"feed_z_mm_min":300,"spindle_rpm":24000}}],
+                "paths":[{{"pen":1,"points_mm":[[10,10],[40,10]]}}]}}"#
+            );
+            plan(&machine(), &serde_json::from_str(&json).unwrap())
+                .err()
+                .map(|e| e.code)
+        };
+        assert_eq!(with(r#""offset_x_mm":10,"#), Some("bad_request"));
+        assert_eq!(with(r#""scale_y":2,"#), Some("bad_request"));
+        assert_eq!(with(r#""offset_x_mm":0,"scale_y":1,"#), None);
+    }
+
+    #[test]
     fn a_work_at_the_far_corner_of_the_table_stays_inside_the_course() {
         let Some(dcf) = sample_dcf() else { return };
         let mut m = machine();
@@ -1648,14 +1740,11 @@ X2000Y1000
     fn a_plan_that_goes_past_the_course_is_refused_unless_the_tuning_says_warn() {
         let Some(dcf) = sample_dcf() else { return };
         let mut m = machine();
-        // a course of Z shorter than the drilling needs
-        let short = dcf.replace(
-            "37.30         * Max. Z depth",
-            "5.00          * Max. Z depth",
-        );
-        assert_ne!(short, dcf, "the line of the sample file is as expected");
-        m.dcf = short;
-        let err = plan(&m, &serde_json::from_str(ONE_HOLE).unwrap())
+        m.dcf = dcf;
+        // a hole ends at the deepest Z of the machine less the base sheet: an extra stroke longer than the sheet takes the drill past it
+        let long = ONE_HOLE.replace("\"number\":1,", "\"number\":1,\"extra_stroke_mm\":15,");
+        assert_ne!(long, ONE_HOLE);
+        let err = plan(&m, &serde_json::from_str(&long).unwrap())
             .err()
             .unwrap();
         assert_eq!(err.code, "outside_course");
@@ -1663,7 +1752,7 @@ X2000Y1000
         m.cfg = "dry_run = warn
 "
         .into();
-        let planned = plan(&m, &serde_json::from_str(ONE_HOLE).unwrap()).unwrap();
+        let planned = plan(&m, &serde_json::from_str(&long).unwrap()).unwrap();
         assert!(!planned.view.dry_run.as_ref().unwrap().within_course);
         let w = planned
             .view
@@ -1861,13 +1950,12 @@ X2000Y1000
     }
 
     fn changer_machine() -> Option<MachineRecord> {
-        let bytes = std::fs::read(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../EH3D-DRILLPRO/testdata/DRILLPRO_CNCA.DCF"
-        ))
-        .ok()?;
+        let bytes = sample("DRILLPRO_CNCA.DCF")?;
         let dcf = String::from_utf8_lossy(&bytes).into_owned();
-        settings_of(&dcf).filter(|s| s.auto_change)?;
+        assert!(
+            settings_of(&dcf).is_some_and(|s| s.auto_change),
+            "the sample of the changer is not understood"
+        );
         let mut m = machine();
         m.dcf = dcf;
         // the course is not what these tests are about

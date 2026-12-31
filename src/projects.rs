@@ -480,8 +480,13 @@ impl ProjectBook {
         if !(who.role == Role::Admin || project.owner == who.owner()) {
             return Err(ProjectError::ReadOnly);
         }
-        project.deleted = true;
-        self.save()
+        let was = std::mem::replace(&mut project.deleted, true);
+        // a project that could not be saved as hidden is not hidden in memory either
+        self.save().inspect_err(|_| {
+            if let Some(p) = self.projects.iter_mut().find(|p| p.id == id) {
+                p.deleted = was;
+            }
+        })
     }
 
     /// Removes a hidden project for good (an administrator).
@@ -551,6 +556,20 @@ mod tests {
             uid: None,
             expires: None,
         }
+    }
+
+    #[test]
+    fn a_project_that_cannot_be_saved_as_hidden_stays_shown() {
+        let d = dir("hide-fails");
+        let mut book = ProjectBook::open(&d).unwrap();
+        let ana = person("ana", Role::Operator);
+        let p = book.create(&ana, "board one").unwrap();
+        // a file where the data folder was: nothing can be written there any more
+        std::fs::remove_dir_all(&d).unwrap();
+        std::fs::write(&d, b"x").unwrap();
+        assert!(book.soft_delete(&ana, &p.id).is_err());
+        assert!(!book.visible(&p.id, &ana).unwrap().deleted);
+        let _ = std::fs::remove_file(&d);
     }
 
     #[test]

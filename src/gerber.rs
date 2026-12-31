@@ -25,6 +25,8 @@ pub const MAX_FILES: usize = 64;
 pub const MAX_FEATURES: usize = 2_000_000;
 /// The most pads whose gaps are compared two by two.
 const CLEARANCE_PADS: usize = 3000;
+/// The furthest a coordinate or the size of an aperture or a tool may be, in the units of the file: beyond it no board exists and the sums of the grids overflow.
+const MAX_COORDINATE: f64 = 100_000.0;
 /// The most tracks of one layer whose gaps to each other are checked (the check looks at every pair).
 const CLEARANCE_TRACKS: usize = 2500;
 /// The most findings one page of `findings_page` gives.
@@ -188,6 +190,10 @@ pub struct Layer {
     pub tools: Vec<f64>,
     /// The first line of a drill file whose number format had to be supposed to place its holes; a job that moves a machine refuses such a layer.
     pub supposed: Option<usize>,
+    /// The first thing of a Gerber drawing that the reader does not follow as drawn (an arc, a repetition); a job that cuts refuses such a layer.
+    pub not_followed: Option<&'static str>,
+    /// The lines (from 1) of a drill file that are not read as holes: slots, repeats and routed paths.
+    pub unread: Vec<usize>,
 }
 
 impl Layer {
@@ -202,6 +208,8 @@ impl Layer {
             tracks: Vec::new(),
             flashes: Vec::new(),
             supposed: None,
+            not_followed: None,
+            unread: Vec::new(),
             regions: 0,
             holes: Vec::new(),
             tools: Vec::new(),
@@ -278,8 +286,9 @@ fn function_from_attribute(fields: &[&str]) -> Option<String> {
 
 /// The number of a coordinate: `digits` as written, `decimals` after the point, trailing zeros omitted when `trailing` is set (and then padded to `total` digits).
 fn coordinate(text: &str, decimals: usize, total: usize, trailing: bool) -> Option<f64> {
+    let sane = |v: &f64| v.is_finite() && v.abs() <= MAX_COORDINATE;
     if text.contains('.') {
-        return text.parse().ok();
+        return text.parse().ok().filter(sane);
     }
     let (negative, digits) = match text.strip_prefix('-') {
         Some(rest) => (true, rest),
@@ -294,7 +303,7 @@ fn coordinate(text: &str, decimals: usize, total: usize, trailing: bool) -> Opti
     }
     let value: f64 = digits.parse().ok()?;
     let value = value / 10f64.powi(decimals as i32);
-    Some(if negative { -value } else { value })
+    Some(if negative { -value } else { value }).filter(sane)
 }
 
 /// Splits `X123Y-45I6J7` into `(letter, text)` pairs.
@@ -321,6 +330,8 @@ struct GerberState {
     clear: bool,
     region: bool,
     region_points: usize,
+    /// The interpolation in force is an arc (`G02`, `G03`).
+    arc: bool,
 }
 
 /// Reads a Gerber file (RS-274X). `name` is the name of the file as the job calls it.
@@ -338,6 +349,7 @@ pub fn read_gerber(name: &str, text: &str) -> Result<Layer, GerberError> {
         clear: false,
         region: false,
         region_points: 0,
+        arc: false,
     };
     let mut ended = false;
     let mut coords_seen = false;
@@ -377,9 +389,8 @@ pub fn read_gerber(name: &str, text: &str) -> Result<Layer, GerberError> {
             ended = true;
             continue;
         }
-        let (mut draw, mut op) = (false, None);
+        let mut op = None;
         let (mut x, mut y) = (None, None);
-        let mut mode_g = None;
         for (letter, value) in letters(&code) {
             match letter {
                 'G' => {
@@ -395,7 +406,8 @@ pub fn read_gerber(name: &str, text: &str) -> Result<Layer, GerberError> {
                             }
                             st.region = false;
                         }
-                        1..=3 => mode_g = Some(g),
+                        1 => st.arc = false,
+                        2 | 3 => st.arc = true,
                         _ => {}
                     }
                 }
@@ -419,10 +431,7 @@ pub fn read_gerber(name: &str, text: &str) -> Result<Layer, GerberError> {
                         .parse()
                         .map_err(|_| bad(name, format!("`D{value}` is not a D code")))?;
                     match d {
-                        1 => {
-                            draw = true;
-                            op = Some(1);
-                        }
+                        1 => op = Some(1),
                         2 => op = Some(2),
                         3 => op = Some(3),
                         n if n >= 10 => st.current = Some(n),
@@ -432,10 +441,13 @@ pub fn read_gerber(name: &str, text: &str) -> Result<Layer, GerberError> {
                 _ => {}
             }
         }
-        let _ = mode_g;
-        let _ = draw;
         let Some(op) = op else {
             // coordinates with no D code repeat the last operation of some old files; they are not followed
+            if x.is_some() || y.is_some() {
+                layer
+                    .not_followed
+                    .get_or_insert("coordinates with no D code");
+            }
             continue;
         };
         let scale = match st.scale {
@@ -459,6 +471,13 @@ pub fn read_gerber(name: &str, text: &str) -> Result<Layer, GerberError> {
             .unwrap_or(Shape::Unknown);
         match op {
             1 => {
+                if st.arc {
+                    layer.not_followed.get_or_insert("an arc");
+                } else if !st.region && width.size().is_none() {
+                    layer
+                        .not_followed
+                        .get_or_insert("a track drawn with an aperture of unknown shape");
+                }
                 if st.region {
                     st.region_points += 1;
                     layer.grow(
@@ -565,6 +584,12 @@ fn extended_command(
             .split('X')
             .filter_map(|v| v.trim().parse().ok())
             .collect();
+        if values
+            .iter()
+            .any(|v| !v.is_finite() || v.abs() > MAX_COORDINATE)
+        {
+            return Err(bad(name, "the size of an aperture is out of any board"));
+        }
         let shape = match (shape_name, values.as_slice()) {
             ("C", [d, ..]) => Shape::Circle(d * scale),
             ("R" | "O", [w, h, ..]) => Shape::Rect(w * scale, h * scale),
@@ -578,6 +603,14 @@ fn extended_command(
             if let Some(f) = function_from_attribute(&fields[1..]) {
                 layer.function = f;
             }
+        }
+    } else if let Some(rest) = cmd.strip_prefix("SR") {
+        // `SRX3Y2I5.0J4.0` draws what follows several times; `SR` alone or `SRX1Y1` draws it once
+        let many = letters(rest)
+            .iter()
+            .any(|(l, v)| matches!(l, 'X' | 'Y') && v != "1");
+        if many {
+            layer.not_followed.get_or_insert("a step and repeat (%SR)");
         }
     } else if cmd.starts_with("LPC") {
         st.clear = true;
@@ -707,6 +740,9 @@ pub fn read_excellon_with(
                 let size: f64 = size
                     .parse()
                     .map_err(|_| bad(name, format!("the tool T{number} has no diameter")))?;
+                if !size.is_finite() || size > MAX_COORDINATE {
+                    return Err(bad(name, format!("the tool T{number} has no diameter")));
+                }
                 let from_choice = choice.map(|c| if c.0 { 1.0 } else { 25.4 });
                 let s = scale.or(from_choice).ok_or_else(|| GerberError {
                     code: "unit_unknown",
@@ -718,8 +754,20 @@ pub fn read_excellon_with(
             }
             continue;
         }
+        // a repeat (`R05X1.0`) and a routed path (`G00`, `G01`.., `M15`) cut what the holes do not say
+        let repeat = upper.starts_with('R') && upper[1..].starts_with(|c: char| c.is_ascii_digit());
+        let routed = upper.starts_with("M15")
+            || (["G00", "G01", "G02", "G03"]
+                .iter()
+                .any(|g| upper.starts_with(g))
+                && upper.contains(['X', 'Y']));
+        if repeat || routed {
+            layer.unread.push(index + 1);
+            continue;
+        }
         if upper.starts_with('X') || upper.starts_with('Y') {
             if upper.contains("G85") {
+                layer.unread.push(index + 1);
                 continue;
             }
             let from_choice = choice.map(|c| if c.0 { 1.0 } else { 25.4 });
@@ -1133,6 +1181,18 @@ pub fn run_drc(layers: &[Layer], rules: &Rules, max_findings: usize) -> Drc {
         .filter(|l| l.is_copper())
         .flat_map(|l| l.flashes.iter())
         .collect();
+    // cells of 0.01 mm: a pad within 0.01 mm of a hole is in its cell or in one next to it
+    let cell = |p: (f64, f64)| ((p.0 * 100.0).round() as i64, (p.1 * 100.0).round() as i64);
+    let mut pads_at: std::collections::HashMap<(i64, i64), Vec<usize>> =
+        std::collections::HashMap::new();
+    for (i, p) in copper_pads.iter().enumerate() {
+        if p.shape.size().is_some() {
+            let list = pads_at.entry(cell(p.at)).or_default();
+            if list.len() < 4 {
+                list.push(i);
+            }
+        }
+    }
     for layer in layers.iter().filter(|l| l.format == "excellon") {
         for h in &layer.holes {
             if h.diameter < rules.min_hole_mm - 1e-9 {
@@ -1195,11 +1255,18 @@ pub fn run_drc(layers: &[Layer], rules: &Rules, max_findings: usize) -> Drc {
                 }
             }
             if h.plated {
-                let pad = copper_pads.iter().find(|p| {
-                    (p.at.0 - h.at.0).abs() < 0.01
-                        && (p.at.1 - h.at.1).abs() < 0.01
-                        && p.shape.size().is_some()
-                });
+                let (cx, cy) = cell(h.at);
+                let pad = (-1..=1)
+                    .flat_map(|dx| (-1..=1).map(move |dy| (cx + dx, cy + dy)))
+                    .filter_map(|key| pads_at.get(&key))
+                    .flatten()
+                    .copied()
+                    .filter(|&i| {
+                        let p = copper_pads[i];
+                        (p.at.0 - h.at.0).abs() < 0.01 && (p.at.1 - h.at.1).abs() < 0.01
+                    })
+                    .min()
+                    .map(|i| copper_pads[i]);
                 if let Some((w, hh)) = pad.and_then(|p| p.shape.size()) {
                     let ring = w.min(hh) / 2.0 - h.diameter / 2.0;
                     if ring < rules.min_annular_ring_mm - 1e-9 {

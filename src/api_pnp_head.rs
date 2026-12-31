@@ -8,7 +8,7 @@
 //! Whatever switches something on (an actuator above 0, a pulse or a priming, the check, which opens the valves) needs all of this: the switch
 //! `pnp_head_outputs_enabled` of `server.cfg` (off by default), a person and never a token of a program, the role `operator` and the scope `jobs:start`, from Studio
 //! the password typed again (`POST /api/v1/auth/motion-unlock`), a head node that is ready when asked now, and no job running on the machine the node belongs to. A
-//! phone is refused unless the switch `pnp_head_phone_outputs` is on (off by default), and then it always types the password again. Switching off and stopping are open to any valid login or token, with the switch on or off: they only make the machine safer.
+//! phone is refused unless the switch `pnp_head_phone_outputs` is on (off by default), and then its login needs a password typed lately (an unlock lasts `motion_unlock_s` seconds, counted again from each order that uses it). Switching off and stopping are open to any valid login or token, with the switch on or off: they only make the machine safer.
 //!
 //! The confirmation of the parked nozzles is the word of a person who looked at the head, needed after every start of the node: the role `operator` and the scope
 //! `jobs:start`, never a token of a program, a phone included, the password typed again from every application, and no job running on the machine of the node. It switches
@@ -25,6 +25,7 @@ use serde_json::{json, Value};
 
 use crate::api::{ApiError, ApiJson, ApiResult, Authed, Shared};
 use crate::auth::{Identity, Role};
+use crate::node_update::Updating;
 use crate::pnp_head;
 use crate::pnp_nodes::{self, NodeError, NodeRecord};
 
@@ -127,9 +128,34 @@ async fn may_switch_on(
     Ok(node)
 }
 
-/// What an order of switching off asks for: any valid login or token, and a head node that is switched on.
+/// Takes the machine of the node while something is being switched on: no job starts on it until the order ends. The job is looked at again with the machine taken,
+/// because the node was asked its status in between.
+fn reserve<'a>(s: &'a Shared, node: &NodeRecord) -> Result<Option<Updating<'a>>, ApiError> {
+    if node.machine.is_empty() {
+        return Ok(None);
+    }
+    let busy = || {
+        ApiError::new(
+            StatusCode::CONFLICT,
+            "pnp_node_busy",
+            "the machine of this node is in use: nothing else is switched on",
+        )
+    };
+    let held = s.node_updates.hold(&node.machine).map_err(|_| busy())?;
+    if crate::stop_all::active_job(s, &node.machine).is_some() {
+        return Err(busy());
+    }
+    Ok(Some(held))
+}
+
+/// What an order of switching off asks for: any valid login or token, and a registered head node. It goes also to a node that is switched off here, and with the nodes off:
+/// what was left switched on has to be switched off from the server too.
 fn may_switch_off(s: &Shared, id: &str) -> Result<NodeRecord, ApiError> {
-    head_node(s, id)
+    let node = s.pnp_nodes.target(id).ok_or(NodeError::Unknown)?;
+    if node.kind != "head" {
+        return Err(NodeError::Bad("only a head node has a dispenser and actuators".into()).into());
+    }
+    Ok(node)
 }
 
 fn unreachable() -> ApiError {
@@ -247,6 +273,11 @@ async fn actuator(
         } else {
             may_switch_on(&s, &who, &token, &id).await?
         };
+        let _held = if b.percent == 0 {
+            None
+        } else {
+            reserve(&s, &node)?
+        };
         let path = format!("/api/actuator?id={}&percent={}", b.actuator, b.percent);
         let v = ask(&node, "POST", &path, wait_of(&s)).await?;
         pnp_head::parse_actuator(&v["actuator"]).ok_or_else(bad_answer)
@@ -299,6 +330,11 @@ async fn dispenser(
             may_switch_off(&s, &id)?
         } else {
             may_switch_on(&s, &who, &token, &id).await?
+        };
+        let _held = if matches!(b.action, Dispense::Stop) {
+            None
+        } else {
+            reserve(&s, &node)?
         };
         let v = ask(
             &node,
@@ -400,6 +436,7 @@ async fn selftest(
 ) -> ApiResult {
     let order = async {
         let node = may_switch_on(&s, &who, &token, &id).await?;
+        let _held = reserve(&s, &node)?;
         let v = ask(&node, "POST", "/api/selftest", pnp_head::SELFTEST_WAIT)
             .await
             // a check that could not be run leaves no earlier one standing
