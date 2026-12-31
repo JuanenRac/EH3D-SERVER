@@ -66,6 +66,7 @@ All notable changes to this project are documented here.
 - The video of the camera of a head ends within 30 seconds when the login that opened it ends, like the events.
 - A file a program uploads replaces the waiting one of the same name only after it has been accepted, and never a job a person queued.
 - Releasing a printer behind OctoPrint after an emergency stop no longer says it was rearmed: it says to rearm it by hand.
+- Hiding a project, registering a phone or changing a printer that cannot be saved is undone in memory and on disk; a project that cannot be removed is not told as removed, and a project folder that cannot be read stops the start instead of showing no projects.
 
 ## [0.5.0] - A switch for the orders to Klipper and OctoPrint printers
 
