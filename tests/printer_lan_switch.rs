@@ -52,7 +52,7 @@ fn printer() -> (String, Arc<Mutex<Vec<String>>>) {
 async fn switch(s: &Server, boss: &str, on: bool) -> (StatusCode, Value) {
     let mut body = json!({"key": "printer3d_lan_enabled", "value": on});
     if on {
-        body["account_password"] = json!(PASSWORD);
+        body["account_password"] = json!("una-clave-larga");
     }
     call(
         s,
@@ -112,7 +112,7 @@ async fn with_the_switch_off_only_what_stops_reaches_the_printer() {
         "/api/v1/work/jobs",
         Some(&boss),
         Some(json!({"machine": "k1", "name": "run", "app": "studio",
-            "request": {"kind": "gcode", "commands": ["G28"]}})),
+            "request": {"kind": "gcode", "text": "G28"}})),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{job}");
