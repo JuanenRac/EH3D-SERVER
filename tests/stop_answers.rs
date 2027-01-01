@@ -163,3 +163,75 @@ async fn a_laser_whose_controller_is_away_says_so_and_a_simulator_says_stopped()
         assert_eq!(body["evidence"], "simulator", "{id}: {body}");
     }
 }
+
+/// A stand-in for a node with no token: it answers the login and keeps the kinds of the frames it was sent.
+fn node_double() -> (String, std::sync::Arc<std::sync::Mutex<Vec<u8>>>) {
+    use eh3d_drillpro::protocol::node::{encode, kind, Decoder};
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = seen.clone();
+    std::thread::spawn(move || {
+        for mut c in listener.incoming().flatten() {
+            let _ = c.write_all(&encode(kind::CHALLENGE, &[7u8; 16]).unwrap());
+            let mut frames = Decoder::default();
+            let mut buf = [0u8; 1024];
+            while let Ok(n @ 1..) = c.read(&mut buf) {
+                frames.feed(&buf[..n]);
+                while let Some(f) = frames.next_frame() {
+                    kept.lock().unwrap().push(f.kind);
+                    if f.kind == kind::HELLO {
+                        let mut info = vec![0, 0, 1];
+                        info.extend(38_400u32.to_le_bytes());
+                        info.extend(4096u32.to_le_bytes());
+                        let _ = c.write_all(&encode(kind::INFO, &info).unwrap());
+                    }
+                }
+            }
+        }
+    });
+    (address, seen)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bungard_with_no_job_is_still_told_to_stop() {
+    use eh3d_drillpro::protocol::node::kind;
+    let s = common::server("stop-answer-alone");
+    let boss = admin(&s).await;
+    let (address, seen) = node_double();
+    for (id, address) in [("here", address), ("away", nobody())] {
+        let (status, body) = call(
+            &s,
+            Method::POST,
+            "/api/v1/machines",
+            Some(&boss),
+            Some(json!({"id": id, "name": id, "connection": {"kind": "node", "address": address}})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let body = stop(&s, &boss, "/api/v1/machines/here/stop").await;
+    assert_eq!(
+        words(&body),
+        (json!(true), json!("asked"), json!(false)),
+        "{body}"
+    );
+    assert_eq!(body["asked"], "emergency_stop", "{body}");
+    // the order is on its way when the answer is read: the double may not have taken it yet
+    let limit = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !seen.lock().unwrap().contains(&kind::ABORT) {
+        assert!(
+            std::time::Instant::now() < limit,
+            "no abort reached the node"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let body = stop(&s, &boss, "/api/v1/machines/away/stop").await;
+    assert_eq!(body["ok"], false, "{body}");
+    assert_eq!(body["asked"], "emergency_stop", "{body}");
+    // refused at once, or still being tried when the button stops waiting
+    assert!(
+        body["outcome"] == "not_reached" || body["outcome"] == "no_answer",
+        "{body}"
+    );
+}

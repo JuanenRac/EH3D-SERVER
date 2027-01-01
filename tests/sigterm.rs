@@ -14,15 +14,30 @@ use std::time::{Duration, Instant};
 
 #[test]
 fn sigterm_stops_the_server_in_order_with_a_success_status() {
-    stopped_with("plain", false);
+    stopped_with("plain", false, "-TERM");
 }
 
 #[test]
 fn sigterm_ends_the_server_though_a_client_never_finishes_its_request() {
-    stopped_with("held", true);
+    stopped_with("held", true, "-TERM");
 }
 
-fn stopped_with(name: &str, held: bool) {
+#[test]
+fn a_lost_terminal_and_sigquit_stop_the_server_in_order_too() {
+    // a test run that ignores SIGHUP hands that to the server, which then keeps it ignored
+    let ignored = std::fs::read_to_string("/proc/self/status").is_ok_and(|s| {
+        s.lines()
+            .find_map(|l| l.strip_prefix("SigIgn:"))
+            .and_then(|m| u64::from_str_radix(m.trim(), 16).ok())
+            .is_some_and(|m| m & 1 != 0)
+    });
+    if !ignored {
+        stopped_with("hangup", false, "-HUP");
+    }
+    stopped_with("quit", false, "-QUIT");
+}
+
+fn stopped_with(name: &str, held: bool, signal: &str) {
     let dir =
         std::env::temp_dir().join(format!("eh3d-server-sigterm-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -73,7 +88,7 @@ fn stopped_with(name: &str, held: bool) {
     });
 
     let sent = Command::new("kill")
-        .arg("-TERM")
+        .arg(signal)
         .arg(child.id().to_string())
         .status()
         .unwrap();
@@ -86,7 +101,7 @@ fn stopped_with(name: &str, held: bool) {
         }
         if Instant::now() > end {
             let _ = child.kill();
-            panic!("the server did not stop on SIGTERM");
+            panic!("the server did not stop on {signal}");
         }
         std::thread::sleep(Duration::from_millis(50));
     };
