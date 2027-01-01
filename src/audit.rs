@@ -15,9 +15,11 @@
 //! Each line of `audit.jsonl` ends with `h`, the SHA-256 of the `h` of the line before it and of the line itself: a line that is changed, taken out or put in
 //! between is seen ([`broken_at`]). Lines cut off the end of the newest file are not seen, and neither is a chain written again by someone who can write the file.
 
+use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// A text file that grows by lines and is set aside when it gets big. A line that cannot be written is lost without a word: the log is not worth stopping a job for.
 pub struct LogFile {
@@ -131,6 +133,20 @@ pub struct Audit {
     file: LogFile,
     /// The chain value of the last line written; `None` until it is read from the files.
     last: Mutex<Option<String>>,
+    /// The refusals written in the minute that runs.
+    denials: Mutex<Denials>,
+}
+
+/// The refusals of one address that are written in a minute; the rest are counted and told in one line.
+const DENIALS_A_MINUTE: u32 = 20;
+/// The addresses counted apart in a minute; those that come after share one count.
+const DENIAL_ADDRESSES: usize = 256;
+
+#[derive(Default)]
+struct Denials {
+    since: Option<Instant>,
+    written: HashMap<String, u32>,
+    left_out: u64,
 }
 
 impl Audit {
@@ -140,11 +156,56 @@ impl Audit {
         Audit {
             file: log,
             last: Mutex::new(None),
+            denials: Mutex::new(Denials::default()),
         }
     }
 
     pub fn path(&self) -> &Path {
         self.file.path()
+    }
+
+    /// A request that was refused. Refusals in a row from one address must not push the older lines out of the files: after a number of them in a minute they are
+    /// only counted, and `denied_more` says how many when the next minute begins.
+    pub fn denial(&self, ip: &str, fields: &[(&str, &str)]) {
+        self.denial_at(Instant::now(), ip, fields);
+    }
+
+    fn denial_at(&self, now: Instant, ip: &str, fields: &[(&str, &str)]) {
+        let (left_out, write) = {
+            let mut d = self
+                .denials
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut left_out = 0;
+            if d.since
+                .is_none_or(|since| now.duration_since(since) >= Duration::from_secs(60))
+            {
+                left_out = d.left_out;
+                *d = Denials {
+                    since: Some(now),
+                    ..Denials::default()
+                };
+            }
+            let key = if d.written.len() >= DENIAL_ADDRESSES && !d.written.contains_key(ip) {
+                ""
+            } else {
+                ip
+            };
+            let count = d.written.entry(key.to_string()).or_insert(0);
+            let write = *count < DENIALS_A_MINUTE;
+            if write {
+                *count += 1;
+            } else {
+                d.left_out += 1;
+            }
+            (left_out, write)
+        };
+        if left_out > 0 {
+            self.event("denied_more", &[("count", &left_out.to_string())]);
+        }
+        if write {
+            self.event("denied", fields);
+        }
     }
 
     /// Says that something happened, and who did it (`who`, `role` and, when it is known, `ip` are the fields to give).
@@ -470,6 +531,28 @@ mod tests {
         let without: Vec<&str> = text.lines().filter(|l| !l.contains("job_start")).collect();
         std::fs::write(&path, without.join("\n")).unwrap();
         assert_eq!(broken_at(&path), Some(("audit.jsonl".to_string(), 2)));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn refusals_in_a_row_are_counted_and_do_not_fill_the_audit() {
+        let d = dir("denials");
+        let audit = Audit::new(&d, true, 1024);
+        let start = std::time::Instant::now();
+        for _ in 0..50 {
+            audit.denial_at(start, "10.0.0.9", &[("ip", "10.0.0.9")]);
+        }
+        audit.denial_at(start, "10.0.0.5", &[("ip", "10.0.0.5")]);
+        audit.denial_at(
+            start + std::time::Duration::from_secs(61),
+            "10.0.0.9",
+            &[("ip", "10.0.0.9")],
+        );
+        let text = std::fs::read_to_string(audit.path()).unwrap();
+        assert_eq!(text.matches("\"event\":\"denied\"").count(), 22);
+        assert_eq!(text.matches("\"event\":\"denied_more\"").count(), 1);
+        assert!(text.contains("\"count\":\"30\""));
+        assert_eq!(broken_at(audit.path()), None);
         let _ = std::fs::remove_dir_all(&d);
     }
 
