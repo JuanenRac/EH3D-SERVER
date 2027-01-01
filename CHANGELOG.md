@@ -25,6 +25,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- The stop of the server is now tested with a CNC machine and a laser of the plugins at work.
 - A print for a printer whose bed nobody had written was taken without any check and the answer did not say so. The answer of a print now says how much of the bed it was checked against (`bed_check`: `on`, `partial` or `off`).
 - The emergency stop of a 3D printer whose stored settings cannot be read is now covered by a test: it is answered as a stop that sent nothing.
 - A G-code job went to a GRBL controller that reports in inches (`$13=1`), and the place a stop recorded, the keep-out boxes and the way back of the job were read wrong. The job is now refused before any line of it goes out. Tried with a simulated controller only.

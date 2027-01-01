@@ -202,6 +202,51 @@ async fn once_the_server_is_stopping_no_job_is_started() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_of_the_server_stops_the_machines_of_the_plugins_that_are_working() {
+    let s = common::server("safety-end-plugins");
+    let boss = admin(&s).await;
+    // a line of the CNC machine takes an hour and the move of the laser 100 s: both are still at it when the server stops
+    make_machine(&s, &boss, "c1", "cnc", json!({"step_ms": 3600000})).await;
+    make_machine(
+        &s,
+        &boss,
+        "l1",
+        "laser",
+        json!({"interlock_source": "simulator"}),
+    )
+    .await;
+    for (machine, text) in [
+        ("c1", "G21 G90\nG1 X10 F600\nG1 X20\n"),
+        ("l1", "M4 S100\nG1 X100 F60\nM5"),
+    ] {
+        let (status, job) = call(
+            &s,
+            Method::POST,
+            "/api/v1/work/jobs",
+            Some(&boss),
+            Some(json!({"machine": machine, "request": {"kind": "gcode", "text": text}, "name": "run", "app": "studio"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{job}");
+        let id = job["id"].as_str().unwrap();
+        let (status, started) = call(
+            &s,
+            Method::POST,
+            &format!("/api/v1/work/jobs/{id}/start"),
+            Some(&boss),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{started}");
+    }
+    s.state.stop_all();
+    let cnc = machine_detail(&s, &boss, "c1").await;
+    assert_eq!(cnc["latched"], true, "{cnc}");
+    let laser = machine_detail(&s, &boss, "l1").await;
+    assert_eq!(laser["estop_latched"], true, "{laser}");
+}
+
 #[tokio::test]
 async fn a_retention_that_an_administrator_set_is_still_there_after_the_server_starts_again() {
     let s = common::server("safety-retention");
