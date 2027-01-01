@@ -4310,6 +4310,8 @@
           "cutter_does_not_fit",
           "forbidden",
           "forbidden_scope",
+          "keepout_crossed",
+          "keepout_unchecked",
           "no_work",
           "out_of_table",
           "outside_course",
@@ -4428,7 +4430,7 @@
             }
           },
           "422": {
-            "description": "Refused with `bad_board`, `bad_dcf`, `bad_gcode`, `bad_hole`, `bad_keepout`, `bad_ncd`, `bad_path`, `bad_rack`, `bad_sorting`, `bad_tool`, `both_sources`, `course_unknown`, `cutter_does_not_fit`, `no_work`, `out_of_table`, `outside_course`, `spindle_limit`, `too_big`, `unknown_tool`, `wrong_machine`.",
+            "description": "Refused with `bad_board`, `bad_dcf`, `bad_gcode`, `bad_hole`, `bad_keepout`, `bad_ncd`, `bad_path`, `bad_rack`, `bad_sorting`, `bad_tool`, `both_sources`, `course_unknown`, `cutter_does_not_fit`, `keepout_crossed`, `keepout_unchecked`, `no_work`, `out_of_table`, `outside_course`, `spindle_limit`, `too_big`, `unknown_tool`, `wrong_machine`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4471,6 +4473,8 @@
           "cutter_does_not_fit",
           "forbidden",
           "forbidden_scope",
+          "keepout_crossed",
+          "keepout_unchecked",
           "no_work",
           "out_of_table",
           "outside_course",
@@ -4585,7 +4589,7 @@
             }
           },
           "422": {
-            "description": "Refused with `bad_board`, `bad_dcf`, `bad_gcode`, `bad_hole`, `bad_keepout`, `bad_ncd`, `bad_path`, `bad_rack`, `bad_sorting`, `bad_tool`, `both_sources`, `course_unknown`, `cutter_does_not_fit`, `no_work`, `out_of_table`, `outside_course`, `spindle_limit`, `too_big`, `unknown_tool`, `wrong_machine`.",
+            "description": "Refused with `bad_board`, `bad_dcf`, `bad_gcode`, `bad_hole`, `bad_keepout`, `bad_ncd`, `bad_path`, `bad_rack`, `bad_sorting`, `bad_tool`, `both_sources`, `course_unknown`, `cutter_does_not_fit`, `keepout_crossed`, `keepout_unchecked`, `no_work`, `out_of_table`, `outside_course`, `spindle_limit`, `too_big`, `unknown_tool`, `wrong_machine`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4887,6 +4891,8 @@
           "cutter_does_not_fit",
           "forbidden",
           "forbidden_scope",
+          "keepout_crossed",
+          "keepout_unchecked",
           "machine_busy",
           "no_work",
           "not_ready",
@@ -4980,7 +4986,7 @@
             }
           },
           "422": {
-            "description": "Refused with `bad_board`, `bad_dcf`, `bad_gcode`, `bad_hole`, `bad_keepout`, `bad_ncd`, `bad_path`, `bad_rack`, `bad_sorting`, `bad_tool`, `both_sources`, `course_unknown`, `cutter_does_not_fit`, `no_work`, `out_of_table`, `outside_course`, `paths_changed`, `spindle_limit`, `too_big`, `unknown_tool`, `wrong_machine`.",
+            "description": "Refused with `bad_board`, `bad_dcf`, `bad_gcode`, `bad_hole`, `bad_keepout`, `bad_ncd`, `bad_path`, `bad_rack`, `bad_sorting`, `bad_tool`, `both_sources`, `course_unknown`, `cutter_does_not_fit`, `keepout_crossed`, `keepout_unchecked`, `no_work`, `out_of_table`, `outside_course`, `paths_changed`, `spindle_limit`, `too_big`, `unknown_tool`, `wrong_machine`.",
             "content": {
               "application/json": {
                 "schema": {

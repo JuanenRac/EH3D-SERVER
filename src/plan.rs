@@ -809,11 +809,32 @@ fn plan_gcode(machine: &MachineRecord, req: &GcodeRequest) -> Result<Planned, Pl
         }
     }
     // a job that goes on is refused, with the reason, where the place the tool has to go back to is not certain
+    let mut from = [0.0; 3];
     if program.resume {
-        crate::gcode::resume_point(&req.gcode, req.skip).map_err(|detail| PlanError {
-            code: "bad_request",
-            detail,
-        })?;
+        let point =
+            crate::gcode::resume_point(&req.gcode, req.skip).map_err(|detail| PlanError {
+                code: "bad_request",
+                detail,
+            })?;
+        from = point.at_mm.map(|v| v.unwrap_or(0.0));
+    }
+    // the moves of the program against the keep-out boxes, already when the job is made. The work zero of a real controller is only known once it is
+    // open, so there the moves are judged when the job starts; the simulator has its work where its machine is
+    let place = matches!(machine.connection, crate::machines::Connection::Demo).then_some(
+        crate::keepout::Place {
+            machine_mm: from,
+            work_mm: from,
+        },
+    );
+    let machine_margin = machine.keepout_margin();
+    let boxes = [
+        (machine.keepouts.as_slice(), machine_margin),
+        (req.keepouts.as_slice(), req.keepout_margin()),
+    ];
+    if let Some(no) =
+        crate::keepout::program_refusal(&program.entries, program.preamble, place, &boxes)
+    {
+        return fail(no.code(), no.why());
     }
     let work = program.work();
     let view = JobView {
