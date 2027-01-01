@@ -79,6 +79,49 @@ async fn emergency_stop(s: &Server, token: &str, id: &str) {
     assert_eq!(status, StatusCode::OK, "{body}");
 }
 
+/// Gives every `bed_x_mm` of a file a value the printer does not take.
+fn spoil(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            for (key, value) in map.iter_mut() {
+                if key == "bed_x_mm" {
+                    *value = json!(5);
+                } else {
+                    spoil(value);
+                }
+            }
+        }
+        Value::Array(list) => list.iter_mut().for_each(spoil),
+        _ => {}
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_emergency_stop_of_a_printer_whose_settings_cannot_be_read_is_answered_as_a_stop() {
+    let s = common::server("safety-bad-settings");
+    let boss = admin(&s).await;
+    make_machine(&s, &boss, "p1", "printer3d", json!({"bed_x_mm": 200})).await;
+    // a value the server would not have taken, as a file written by hand or by another version may hold
+    let path = s.dir.join("work-machines.json");
+    let mut kept: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    spoil(&mut kept);
+    std::fs::write(&path, serde_json::to_vec(&kept).unwrap()).unwrap();
+    let (again, boss) = restarted(&s).await;
+    let (status, body) = call(
+        &again,
+        Method::POST,
+        "/api/v1/work/machines/p1/emergency-stop",
+        Some(&boss),
+        None,
+    )
+    .await;
+    // not a refused request: the answer of a stop, which says that nothing was sent
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["ok"], false, "{body}");
+    assert_eq!(body["stopped"], false, "{body}");
+    assert!(body.to_string().contains("physical stop"), "{body}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_emergency_stop_latches_a_laser_that_has_no_job() {
     let s = common::server("safety-laser-latch");
@@ -157,6 +200,51 @@ async fn once_the_server_is_stopping_no_job_is_started() {
         (StatusCode::CONFLICT, json!("machine_busy")),
         "{body}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_of_the_server_stops_the_machines_of_the_plugins_that_are_working() {
+    let s = common::server("safety-end-plugins");
+    let boss = admin(&s).await;
+    // a line of the CNC machine takes an hour and the move of the laser 100 s: both are still at it when the server stops
+    make_machine(&s, &boss, "c1", "cnc", json!({"step_ms": 3600000})).await;
+    make_machine(
+        &s,
+        &boss,
+        "l1",
+        "laser",
+        json!({"interlock_source": "simulator"}),
+    )
+    .await;
+    for (machine, text) in [
+        ("c1", "G21 G90\nG1 X10 F600\nG1 X20\n"),
+        ("l1", "M4 S100\nG1 X100 F60\nM5"),
+    ] {
+        let (status, job) = call(
+            &s,
+            Method::POST,
+            "/api/v1/work/jobs",
+            Some(&boss),
+            Some(json!({"machine": machine, "request": {"kind": "gcode", "text": text}, "name": "run", "app": "studio"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{job}");
+        let id = job["id"].as_str().unwrap();
+        let (status, started) = call(
+            &s,
+            Method::POST,
+            &format!("/api/v1/work/jobs/{id}/start"),
+            Some(&boss),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{started}");
+    }
+    s.state.stop_all();
+    let cnc = machine_detail(&s, &boss, "c1").await;
+    assert_eq!(cnc["latched"], true, "{cnc}");
+    let laser = machine_detail(&s, &boss, "l1").await;
+    assert_eq!(laser["estop_latched"], true, "{laser}");
 }
 
 #[tokio::test]

@@ -287,6 +287,10 @@ pub struct JobView {
     /// worked out by this server, `false` when the paths of the request were taken as sent. Absent when the machine declares none for the pens of the job.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cutter_applied: Option<bool>,
+    /// For a G-code job of a GRBL controller: the units and modes set on it before the first line of the program. Empty for any other job and for
+    /// one that goes on after a stop, which sets what it needs in its own sequence.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub modes_set_first: String,
 }
 
 impl JobView {
@@ -837,6 +841,12 @@ fn plan_gcode(machine: &MachineRecord, req: &GcodeRequest) -> Result<Planned, Pl
         return fail(no.code(), no.why());
     }
     let work = program.work();
+    let grbl = matches!(machine.connection, crate::machines::Connection::Grbl { .. });
+    let modes_set_first = if grbl && !program.resume {
+        crate::gcode_run::MODES
+    } else {
+        ""
+    };
     let view = JobView {
         kind: "gcode".into(),
         name: req.name.clone().unwrap_or_default(),
@@ -855,6 +865,7 @@ fn plan_gcode(machine: &MachineRecord, req: &GcodeRequest) -> Result<Planned, Pl
         warnings: Vec::new(),
         rack_applied: None,
         cutter_applied: None,
+        modes_set_first: modes_set_first.into(),
     };
     Ok(Planned {
         items: Vec::new(),
@@ -1167,6 +1178,7 @@ fn plan_drill(machine: &MachineRecord, req: &DrillRequest) -> Result<Planned, Pl
         warnings,
         rack_applied: decision.applied,
         cutter_applied: None,
+        modes_set_first: String::new(),
     };
     Ok(Planned {
         items,
@@ -1532,6 +1544,7 @@ fn plan_route(machine: &MachineRecord, req: &RouteRequest) -> Result<Planned, Pl
         warnings,
         rack_applied: decision.applied,
         cutter_applied,
+        modes_set_first: String::new(),
     };
     Ok(Planned {
         items,
@@ -1568,6 +1581,30 @@ mod tests {
 
     const TWO_TOOLS: &str = r#"{"kind":"drill","name":"board","tools":[{"number":1,"feed_mm_min":1000,"spindle_rpm":24000},{"number":2,"extra_stroke_mm":0.5,"feed_mm_min":800,"spindle_rpm":24000}],
         "holes":[{"tool":1,"x_mm":10,"y_mm":10},{"tool":2,"x_mm":20,"y_mm":10},{"tool":1,"x_mm":30,"y_mm":20}]}"#;
+
+    #[test]
+    fn the_view_of_a_gcode_job_of_a_grbl_controller_says_the_modes_set_before_it() {
+        let mut grbl = machine();
+        grbl.connection = Connection::Grbl {
+            port: "none".into(),
+            baud: 115_200,
+        };
+        let request = |skip| {
+            JobRequest::Gcode(GcodeRequest {
+                gcode: "G0 X1\nG0 X2\n".into(),
+                skip,
+                ..GcodeRequest::default()
+            })
+        };
+        let view = plan(&grbl, &request(0)).unwrap().view;
+        assert_eq!(view.modes_set_first, "G21 G90 G17 G94 G54");
+        // a job that goes on sets what it needs in its own sequence, and the simulator is not told anything
+        assert_eq!(plan(&grbl, &request(1)).unwrap().view.modes_set_first, "");
+        assert_eq!(
+            plan(&machine(), &request(0)).unwrap().view.modes_set_first,
+            ""
+        );
+    }
 
     #[test]
     fn a_drilling_job_from_holes_is_planned_and_viewed_in_the_machines_order() {

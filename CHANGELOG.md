@@ -13,6 +13,7 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- The view of a new G-code job of a GRBL controller says the units and modes set on it before the first line of the program (`modes_set_first`), as a laser job already did.
 - The nightly copy of the data can be encrypted: with `passphrase_file` in `backup.cfg` it is sealed with `gpg` (AES-256) and no copy in clear is left; without it each run says the copy is not encrypted.
 - systemd can start again a server that hangs without ending (`WatchdogSec` in the unit, off from the factory).
 - The lines of the audit are chained, so a line changed, taken out or put in between is seen (`chain_broken` in `GET /api/v1/audit`), and four older files of the audit are kept instead of one.
@@ -25,6 +26,11 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- The stop of the server is now tested with a CNC machine and a laser of the plugins at work.
+- A print for a printer whose bed nobody had written was taken without any check and the answer did not say so. The answer of a print now says how much of the bed it was checked against (`bed_check`: `on`, `partial` or `off`).
+- The emergency stop of a 3D printer whose stored settings cannot be read is now covered by a test: it is answered as a stop that sent nothing.
+- A G-code job went to a GRBL controller that reports in inches (`$13=1`), and the place a stop recorded, the keep-out boxes and the way back of the job were read wrong. The job is now refused before any line of it goes out. Tried with a simulated controller only.
+- A G-code job on a GRBL controller in check mode or asleep was told as done although nothing had moved. It now fails and says which of the two it is, and no line is sent to one that is in that state from the start.
 - A 3D print that was running when the server restarted was only told as failed. It now says that the printer may still be printing it and that the server no longer follows it.
 - Refused requests sent one after another could push the older lines of the audit out of its files. Twenty from one address are written in a minute; the rest are counted and told in one `denied_more` line with the next refusal after that minute.
 - A line of G-code to a Klipper printer that takes longer than the interval of its reads (homing, probing, waiting for a temperature) was taken as a lost connection: the heaters went off and the rest was not sent. Its answer is now waited for up to two minutes; reads, heater settings, pause, cancel and the emergency stop keep the short limit. Not tried with a real printer.
