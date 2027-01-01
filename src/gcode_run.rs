@@ -806,7 +806,7 @@ fn wait_held(shared: &Shared, hold: Hold) -> bool {
 }
 
 /// The units and modes the programs are planned for: millimetres, absolute distances, the XY plane, feed per minute and the first work coordinates.
-const MODES: &str = "G21 G90 G17 G94 G54";
+pub(crate) const MODES: &str = "G21 G90 G17 G94 G54";
 
 /// What a job or a hand left set on a GRBL controller does not reach the next program.
 fn set_modes(c: &mut dyn Controller) -> Result<(), String> {

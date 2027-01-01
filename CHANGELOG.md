@@ -13,6 +13,7 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- The view of a new G-code job of a GRBL controller says the units and modes set on it before the first line of the program (`modes_set_first`), as a laser job already did.
 - The nightly copy of the data can be encrypted: with `passphrase_file` in `backup.cfg` it is sealed with `gpg` (AES-256) and no copy in clear is left; without it each run says the copy is not encrypted.
 - systemd can start again a server that hangs without ending (`WatchdogSec` in the unit, off from the factory).
 - The lines of the audit are chained, so a line changed, taken out or put in between is seen (`chain_broken` in `GET /api/v1/audit`), and four older files of the audit are kept instead of one.

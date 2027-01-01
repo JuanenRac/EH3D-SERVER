@@ -467,6 +467,7 @@ impl JobRecord {
                 warnings: vec![],
                 rack_applied: None,
                 cutter_applied: None,
+                modes_set_first: String::new(),
             },
         }
     }
