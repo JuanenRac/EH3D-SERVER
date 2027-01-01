@@ -91,6 +91,44 @@ class Backup(unittest.TestCase):
             B.make_backup(self.source, self.root / "nowhere")
         self.assertEqual(list(self.dest.iterdir()), [])
 
+    def test_a_restore_puts_the_copy_in_place_and_moves_the_data_there_was_aside(self):
+        made = B.make_backup(self.source, self.dest)
+        (self.source / "users.json").write_text("changed since")
+        (self.source / "new.json").write_text("{}")
+        aside = B.restore(self.source, made)
+        self.assertEqual((self.source / "users.json").read_text(), '{"users": []}')
+        self.assertEqual((self.source / "requests" / "j1.json").read_text(), "{}")
+        self.assertFalse((self.source / "new.json").exists())
+        self.assertEqual((aside / "users.json").read_text(), "changed since")
+        # onto a computer with no data folder yet
+        other = self.root / "elsewhere"
+        self.assertIsNone(B.restore(other, made))
+        self.assertTrue((other / "users.json").is_file())
+
+    def test_a_copy_that_is_cut_or_reaches_outside_changes_nothing(self):
+        made = B.make_backup(self.source, self.dest)
+        cut = self.root / "cut.tar.gz"
+        cut.write_bytes(made.read_bytes()[:-20])
+        outside = self.root / "outside.tar.gz"
+        with tarfile.open(outside, "w:gz") as tar:
+            tar.add(self.source / "users.json", arcname="data/../escaped.json")
+        for bad in (cut, outside):
+            with self.assertRaises((ValueError, OSError, EOFError, tarfile.TarError), msg=bad.name):
+                B.restore(self.source, bad)
+            self.assertEqual((self.source / "users.json").read_text(), '{"users": []}')
+            self.assertEqual(sorted(p.name for p in self.root.iterdir() if p.name.startswith("data")), ["data"])
+        self.assertFalse((self.root / "escaped.json").exists())
+
+    def test_a_restore_is_not_done_without_saying_the_server_is_stopped(self):
+        made = B.make_backup(self.source, self.dest)
+        cfg = self.root / "backup.cfg"
+        cfg.write_text(f"source = {self.source}\ndest = {self.dest}\n")
+        (self.source / "users.json").write_text("changed since")
+        self.assertEqual(B.main(["--config", str(cfg), "--restore", str(made)]), 1)
+        self.assertEqual((self.source / "users.json").read_text(), "changed since")
+        self.assertEqual(B.main(["--config", str(cfg), "--restore", str(made), "--server-stopped"]), 0)
+        self.assertEqual((self.source / "users.json").read_text(), '{"users": []}')
+
     def test_the_settings_are_read_and_mistakes_are_errors(self):
         cfg = self.root / "backup.cfg"
         cfg.write_text("# a comment\nsource = /a\ndest = /b\nkeep = 3\n")
