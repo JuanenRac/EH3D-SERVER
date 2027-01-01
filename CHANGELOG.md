@@ -13,11 +13,21 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- `eh3d-backup.py --restore COPY --server-stopped` puts the data of a nightly copy back: it is unpacked whole first and the data there was is moved aside. Restoring was by hand.
+- A person can acknowledge a fault or the safe state of a pick-and-place head node through the server (`POST /api/v1/pnp/nodes/:id/ack`), with the password typed again and no job on its machine. No stop changes. Tried against a node in memory only.
 - The node of the drill head can be reached over HTTPS: `head_address = https://host` and `head_certificate` (the SHA-256 fingerprint of its certificate) in the configuration of the machine. The token is sent only after the node showed that certificate, and never over plain HTTP for such a machine.
 
 ### Fixed
 
+- The feeders of a pick-and-place machine, their counts and calibrations and its counters were lost at every restart of the server; they are now kept in `pnp-machines.json`, which the backups carry.
+- The live channel (`/api/v1/events`) took any number of clients. It now takes `events_clients_max` (32) of them, and one more is refused with `429 too_many_clients`.
+- Making a user or changing a password worked the new password out with the accounts locked, which every request, a stop too, waits on.
+- An update of the server was installed without copying the data first. The helper now runs the installed `eh3d-backup.py` before it replaces the server, and changes nothing when the copy fails; without that script it says no copy was made and goes on. `"backup_before_update": false` in the settings of the helper turns it off.
+- An update helper cut short by a power cut left its status at `updating` and no new request was taken; at the start of the machine it is now told as an error.
 - A job of a laser on its real controller could start with the head somewhere else than where its limits were checked from. The position is compared when the job is started and again before its first line, after the controller has taken the line of the units and modes, so in the work system the job runs in (G54); no line of the job is sent when it differs or the controller does not tell it. The view of such a job says the units and modes set before it (`modes_set_first`).
+- A laser or a 3D printer with a link to a real machine was announced as a simulator only. The detail of a machine says `simulated` by the connection it has now, and `simulator_only` follows it; `evidence` stays as it was.
+- After a print that ends in relative distances or in inches, the next manual list of G-code was judged as absolute millimetres and run otherwise. The server now sends `G90` and `G21` before it.
+- A drilling job with holes very far apart could take all the memory of the server; the way between its holes has now the limit of the way of a routing job (`422 too_big`).
 - A power cut in the middle of an update can no longer leave the machine without `/opt/eh3d-server`: the helper writes the new files to disk before the change and a new unit (`eh3d-update-recover.service`, asked for by `eh3d-server.service`) puts the version before back at the start of the machine. A server installed before has to copy the two units once by hand. Not tried with a real power cut.
 - Two people who save the same machine no longer write over each other without knowing.
 - A drilling or routing job of a real machine whose course is not known was judged inside any course; it is now refused.

@@ -146,6 +146,7 @@ pub struct Feed {
     inner: Mutex<Inner>,
     tx: broadcast::Sender<FeedEvent>,
     clients: Arc<AtomicUsize>,
+    sockets: Arc<AtomicUsize>,
     capacity: usize,
     max_clients: usize,
 }
@@ -171,6 +172,7 @@ impl Feed {
             }),
             tx,
             clients: Arc::new(AtomicUsize::new(0)),
+            sockets: Arc::new(AtomicUsize::new(0)),
             capacity: capacity.max(16),
             max_clients,
         }
@@ -220,6 +222,18 @@ impl Feed {
         }
         Some(ClientGuard {
             clients: self.clients.clone(),
+        })
+    }
+
+    /// The same for a client of the live channel (the websocket), counted apart from the ones of the stream and with the same limit.
+    pub fn join_socket(&self) -> Option<ClientGuard> {
+        let taken = self.sockets.fetch_add(1, Ordering::SeqCst);
+        if taken >= self.max_clients {
+            self.sockets.fetch_sub(1, Ordering::SeqCst);
+            return None;
+        }
+        Some(ClientGuard {
+            clients: self.sockets.clone(),
         })
     }
 

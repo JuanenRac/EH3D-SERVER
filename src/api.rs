@@ -927,6 +927,7 @@ async fn change_password(
     let name = who.clone();
     let result = tokio::task::spawn_blocking(move || {
         crate::auth::check_apart(&s.auth, &who.name, &b.old, ip);
+        crate::auth::hash_apart(&b.new);
         s.auth.locked().change_password_with_code(
             &who.name,
             &b.old,
@@ -1418,9 +1419,12 @@ async fn add_user(
     confirm_account_action(&s, &who, ip, b.proof).await?;
     let audit = s.clone();
     let (name, role) = (b.name.clone(), b.role);
-    tokio::task::spawn_blocking(move || s.auth.locked().add_user(&b.name, b.role, &b.password))
-        .await
-        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", ""))??;
+    tokio::task::spawn_blocking(move || {
+        crate::auth::hash_apart(&b.password);
+        s.auth.locked().add_user(&b.name, b.role, &b.password)
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", ""))??;
     note(
         &audit,
         "user_add",
@@ -1473,6 +1477,9 @@ async fn update_user(
         confirm_account_action(&s, &who, ip, b.proof).await?;
     }
     tokio::task::spawn_blocking(move || {
+        if let Some(password) = &b.password {
+            crate::auth::hash_apart(password);
+        }
         // checked and changed under the same lock
         let mut auth = s.auth.locked();
         auth.check_user_change(&actor, &name, b.role, b.password.is_some(), b.disabled)?;
@@ -3269,11 +3276,22 @@ async fn events(
     ws: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
     let (who, token) = identify_open(&s, &parts, &q)?;
+    // a program that opens without closing does not take the server's memory and connections without end
+    let place = s.feed.join_socket().ok_or_else(|| {
+        ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too_many_clients",
+            "as many clients listen as events_clients_max allows",
+        )
+    })?;
     // the channel only tells: what a client sends is thrown away, so it is not let to be big
     Ok(ws
         .max_message_size(1024)
         .max_frame_size(1024)
-        .on_upgrade(move |socket| relay(socket, s, token, who)))
+        .on_upgrade(move |socket| async move {
+            let _place = place;
+            relay(socket, s, token, who).await;
+        }))
 }
 
 /// How often the websocket asks again whether its session is still good.

@@ -341,6 +341,22 @@ A head node with motors starts with `status.parked` false (`GET /api/v1/pnp/node
 
 Pending to be synchronized: the pick-and-place program. Studio and the Android app have the button; the iOS app has it in its source, not built yet.
 
+## Acknowledging a head
+
+A head node in its safe state (`status.safe`), after a physical stop included, stays there until a person acknowledges it. One new route, no new key in the settings contract and no new error code: copy `docs/openapi.json`.
+
+* `POST /api/v1/pnp/nodes/{id}/ack` with `{"confirm": true}` (the safe state) or `{"confirm": true, "nozzle": n}` (the fault of a nozzle). Same person, password and refusals as the parked nozzles.
+* `409 pnp_node_refused` ends with the word of the node: `stop_pressed`, `still_active` (try again after a few seconds).
+* Offer it while `status.safe` is true or a nozzle shows a fault, after asking the person to look at the head. Never send it by itself.
+
+Pending to be synchronized: Studio, the Android app, the iOS app, the pick-and-place program.
+
+## A real machine is no longer told as a simulator
+
+The `detail` of a machine of a plugin has a new key, `simulated`, and `simulator_only` now has the same value: `false` while the machine has a link to a real one. `evidence` stays `simulator` (how proven the program is). A client shows the notice "simulated" by `simulated` (or `simulator_only` with an older server), and `evidence` only as a note. No new route, setting or error code.
+
+Pending to be synchronized: Studio, the Android app, the iOS app, the screens of the machines.
+
 ## A restart that waits for a person, and keep-out boxes
 
 One new route, three new error codes (`bad_keepout`, `no_restart_waiting`, `restart_changed`, each needs its sentence in the eight languages) and two new fields of a Bungard machine: copy `docs/openapi.json`, `docs/error-codes.json` and `docs/settings-contract.json`.

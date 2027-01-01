@@ -135,6 +135,7 @@ Every route of the router, with the method, who may call it and what it does. Th
 | `/api/v1/pnp/nodes/:id` | GET | viewer + `machines:view` | Read a node with what it said last |
 | `/api/v1/pnp/nodes/:id` | PUT | admin + `machines:manage` | Change a node |
 | `/api/v1/pnp/nodes/:id` | DELETE | admin + `machines:manage` | Remove a node |
+| `/api/v1/pnp/nodes/:id/ack` | POST | operator + `jobs:start` | Acknowledge a fault or the safe state of a head node |
 | `/api/v1/pnp/nodes/:id/actuator` | POST | operator + `jobs:start` | Set one actuator of a head node |
 | `/api/v1/pnp/nodes/:id/dispenser` | POST | operator + `jobs:start` | Pulse, prime or stop the paste dispenser of a head node |
 | `/api/v1/pnp/nodes/:id/outputs` | GET | viewer + `machines:view` | Read the actuators and the paste dispenser of a head node |

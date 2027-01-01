@@ -9,6 +9,7 @@
 """Copies the data folder of the EH3D server (users, tokens, machines, jobs) into one archive, and keeps only the newest ones.
 
     eh3d-backup.py [--config /etc/eh3d-server/backup.cfg] [--dry-run]
+    eh3d-backup.py [--config ...] --restore COPY --server-stopped
 
 Started every night by `eh3d-backup.timer`. The settings are the lines `key = value` of the config file (`source`, `dest`, `keep`; see `deploy/backup.cfg.example`).
 The archive is written under a temporary name, read back to check it is whole and only then given its name (`eh3d-data-YYYYmmdd-HHMMSS.tar.gz`), so the folder of the copies
@@ -18,6 +19,7 @@ writing at this moment (`*.tmp`) are left out. Only the standard library is used
 import argparse
 import os
 import re
+import shutil
 import sys
 import tarfile
 import time
@@ -118,19 +120,77 @@ def prune(dest, keep):
     return removed
 
 
+def restore(source, archive, now=None):
+    """Puts the data of a copy in place of the data folder. The whole copy is unpacked beside it first, so a bad copy changes nothing, and the data there was is
+    moved aside, never removed. Returns where it was moved (None when there was no data folder). The server must be stopped."""
+    new = source.with_name(source.name + ".restoring")
+    if new.exists():
+        raise FileExistsError(f"{new}: is left from an earlier restore; look at it and move it away")
+    owner = (source if source.is_dir() else source.parent).stat()
+    with tarfile.open(archive, "r:gz") as tar:
+        new.mkdir(mode=0o700)
+        try:
+            files = 0
+            for member in tar:
+                parts = member.name.split("/")
+                if parts[0] != "data" or any(x in ("", ".", "..") or "\\" in x or ":" in x for x in parts) or not (member.isfile() or member.isdir()):
+                    raise ValueError(f"{member.name}: is not something a copy of the data holds")
+                target = new.joinpath(*parts[1:])
+                if member.isdir():
+                    target.mkdir(mode=0o700, parents=True, exist_ok=True)
+                else:
+                    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                    with os.fdopen(fd, "wb") as out, tar.extractfile(member) as stream:
+                        shutil.copyfileobj(stream, out)
+                        out.flush()
+                        os.fsync(out.fileno())
+                    files += 1
+            if not files:
+                raise ValueError(f"{archive}: holds no data")
+            if hasattr(os, "geteuid") and os.geteuid() == 0:
+                for path in (new, *new.rglob("*")):
+                    os.chown(path, owner.st_uid, owner.st_gid)
+            aside = None
+            if source.exists():
+                stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(now))
+                aside = source.with_name(f"{source.name}.before-restore-{stamp}")
+                if aside.exists():
+                    raise FileExistsError(f"{aside}: is there already")
+                os.rename(source, aside)
+            try:
+                os.rename(new, source)
+            except OSError:
+                if aside:
+                    os.rename(aside, source)
+                raise
+        except BaseException:
+            shutil.rmtree(new, ignore_errors=True)
+            raise
+    return aside
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Backup of the data folder of the EH3D server")
     parser.add_argument("--config", help="the backup settings (default: the built-in ones)")
     parser.add_argument("--dry-run", action="store_true", help="say what would be done and do nothing")
+    parser.add_argument("--restore", metavar="COPY", help="put the data of this copy in place of the data folder (the data there was is moved aside)")
+    parser.add_argument("--server-stopped", action="store_true", help="needed with --restore: says the server is stopped")
     args = parser.parse_args(argv)
     try:
         cfg = read_config(args.config)
+        if args.restore:
+            if not args.server_stopped:
+                raise ValueError("stop the server first (sudo systemctl stop eh3d-server) and add --server-stopped")
+            aside = restore(cfg["source"], Path(args.restore))
+            print(f"eh3d-backup: restored into {cfg["source"]}" + (f"; the data there was is in {aside}" if aside else ""))
+            return 0
         if args.dry_run:
             print(f"would copy {cfg['source']} into {cfg['dest']} and keep the newest {cfg['keep']}")
             return 0
         made = make_backup(cfg["source"], cfg["dest"])
         removed = prune(cfg["dest"], cfg["keep"])
-    except (OSError, ValueError, tarfile.TarError) as e:
+    except (OSError, ValueError, EOFError, tarfile.TarError) as e:
         print(f"eh3d-backup: {e}", file=sys.stderr)
         return 1
     print(f"eh3d-backup: {made.name} ({made.stat().st_size} bytes); removed {len(removed)} old")

@@ -1035,6 +1035,22 @@ fn plan_drill(machine: &MachineRecord, req: &DrillRequest) -> Result<Planned, Pl
             used.push(h.tool);
         }
     }
+    // the way between the holes is measured before it is planned (tool by tool, as they are drilled): the plan holds every step of it
+    let (mut way, mut here) = (0.0f64, (0.0f64, 0.0f64));
+    for &number in &used {
+        for h in holes.iter().filter(|h| h.tool == number) {
+            way += (h.x_mm - here.0).hypot(h.y_mm - here.1);
+            here = (h.x_mm, h.y_mm);
+        }
+    }
+    if way > MAX_ROUTE_MM {
+        return fail(
+            "too_big",
+            format!(
+                "the way between the holes is over {MAX_ROUTE_MM} mm: send fewer holes or split the job"
+            ),
+        );
+    }
     let mut job_tools: Vec<JobTool> = Vec::new();
     let guard = machine.spindle_guard_for_jobs();
     let mut excess: Vec<crate::spindle::Finding> = Vec::new();
@@ -1767,6 +1783,14 @@ X2000Y1000
     fn a_route_longer_than_the_memory_takes_is_refused_before_it_is_planned() {
         let json = r#"{"kind":"route","tools":[{"number":1,"depth_mm":1.7,"iterations":100,"feed_xy_mm_min":800,"feed_z_mm_min":300,"spindle_rpm":24000}],
             "paths":[{"pen":1,"points_mm":[[0,0],[6000,0]]}]}"#;
+        let refused = plan(&machine(), &serde_json::from_str(json).unwrap());
+        assert_eq!(refused.err().map(|e| e.code), Some("too_big"));
+    }
+
+    #[test]
+    fn a_drilling_way_longer_than_the_memory_takes_is_refused_before_it_is_planned() {
+        let json = r#"{"kind":"drill","tools":[{"number":1,"feed_mm_min":600,"spindle_rpm":24000}],
+            "holes":[{"tool":1,"x_mm":300000,"y_mm":0},{"tool":1,"x_mm":0,"y_mm":0}]}"#;
         let refused = plan(&machine(), &serde_json::from_str(json).unwrap());
         assert_eq!(refused.err().map(|e| e.code), Some("too_big"));
     }

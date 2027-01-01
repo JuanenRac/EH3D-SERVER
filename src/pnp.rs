@@ -13,8 +13,10 @@
 //! to try how the programs deal with a failure.
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 use std::sync::Mutex;
 
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::plugins::{PluginError, PluginResult, PluginStatus, Prepared, WorkState};
@@ -170,7 +172,7 @@ impl PnpConfig {
 }
 
 /// What one feeder holds.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Feeder {
     pub part: String,
     pub count: u64,
@@ -642,7 +644,8 @@ pub fn schedule_with(
 
 // ---- the machines and their jobs -----------------------------------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 struct PnpMachine {
     feeders: BTreeMap<u32, Feeder>,
     x: f64,
@@ -702,6 +705,8 @@ struct PnpJob {
 pub struct PnpEngine {
     jobs: Mutex<HashMap<String, PnpJob>>,
     machines: Mutex<HashMap<String, PnpMachine>>,
+    /// Where the machines are kept between one start of the server and the next. Locked after `machines`, never before.
+    file: Mutex<Option<PathBuf>>,
 }
 
 fn lost() -> PluginError {
@@ -787,6 +792,30 @@ fn advance(job: &mut PnpJob, m: &mut PnpMachine) {
 }
 
 impl PnpEngine {
+    /// Reads what the machines held from `path`, and keeps it there from now on. A file that cannot be read is left as it is and not written over.
+    pub fn keep_in(&self, path: PathBuf) {
+        let mut machines = self.machines.locked();
+        let mut file = self.file.locked();
+        if file.as_ref() == Some(&path) {
+            return;
+        }
+        match crate::store::read_json::<HashMap<String, PnpMachine>>(&path) {
+            Ok(kept) => {
+                machines.extend(kept.unwrap_or_default());
+                *file = Some(path);
+            }
+            Err(e) => eprintln!("eh3d-server: the pick-and-place machines could not be read: {e}"),
+        }
+    }
+
+    fn save(&self, machines: &HashMap<String, PnpMachine>) {
+        if let Some(path) = self.file.locked().as_ref() {
+            if let Err(e) = crate::store::write_json(path, machines) {
+                eprintln!("eh3d-server: the pick-and-place machines could not be saved: {e}");
+            }
+        }
+    }
+
     pub fn busy(&self, machine: &str) -> bool {
         self.jobs
             .locked()
@@ -862,17 +891,20 @@ impl PnpEngine {
             None => {
                 let (list, _) = parse_load(&json!({ "feeders": [body] }), cfg)?;
                 let (_, part, count) = list.into_iter().next().ok_or_else(missing)?;
-                self.machines
-                    .locked()
+                let mut machines = self.machines.locked();
+                machines
                     .entry(machine.to_string())
                     .or_default()
                     .feeders
                     .insert(slot, Feeder { part, count });
+                self.save(&machines);
             }
             Some(Value::Bool(true)) => {
-                if let Some(m) = self.machines.locked().get_mut(machine) {
+                let mut machines = self.machines.locked();
+                if let Some(m) = machines.get_mut(machine) {
                     m.feeders.remove(&slot);
                 }
+                self.save(&machines);
             }
             Some(_) => return bad("clear is true"),
         }
@@ -1020,6 +1052,7 @@ impl PnpEngine {
         }
         job.state = WorkState::Running;
         job.clock.run();
+        self.save(&machines);
         Ok(())
     }
 
@@ -1036,8 +1069,13 @@ impl PnpEngine {
                 .ok_or_else(|| if lost_is_failure { lost() } else { missing() })?;
         let mut machines = self.machines.locked();
         let m = machines.entry(job.machine.clone()).or_default();
+        let before = m.clone();
         advance(job, m);
-        f(job, m)
+        let out = f(job, m);
+        if *m != before {
+            self.save(&machines);
+        }
+        out
     }
 
     pub fn pause(&self, native_id: &str) -> PluginResult<()> {
@@ -1179,6 +1217,42 @@ mod tests {
             {"slot": 1, "part": "R_0603_10k", "count": 5},
             {"slot": 3, "part": "C_0603_100n", "count": 100},
         ])
+    }
+
+    #[test]
+    fn the_feeders_and_their_calibration_are_there_after_a_restart() {
+        let dir = std::env::temp_dir().join(format!("eh3d-pnp-kept-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("pnp-machines.json");
+        let cfg = quick();
+        let e = PnpEngine::default();
+        e.keep_in(file.clone());
+        load(&e, &cfg, feeders(), false);
+        e.set_feeder("p1", &cfg, &json!({"slot": 5, "part": "LED", "count": 7}))
+            .unwrap();
+        let place = e
+            .prepare(
+                "p1",
+                &cfg,
+                &json!({"kind": "place", "placements": two_parts()}),
+            )
+            .unwrap();
+        e.start("p1", &place.native_id).unwrap();
+        e.status(&place.native_id).unwrap();
+        let before = e.detail("p1", &cfg);
+        assert_eq!(before["feeders"][0]["count"], 3);
+        let again = PnpEngine::default();
+        again.keep_in(file.clone());
+        assert_eq!(again.detail("p1", &cfg), before);
+        // a file that does not read is not written over
+        std::fs::write(&file, "{cut").unwrap();
+        let _ = std::fs::remove_file(dir.join("pnp-machines.json.bak"));
+        let blind = PnpEngine::default();
+        blind.keep_in(file.clone());
+        load(&blind, &cfg, feeders(), false);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{cut");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

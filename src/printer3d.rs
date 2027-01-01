@@ -1932,6 +1932,8 @@ struct MachineRt {
     /// Held while a job is started, a target is set or a printer left hot is switched off, so that the last never crosses the others.
     orders: Arc<Mutex<()>>,
     idle_hot: Option<IdleHot>,
+    /// A print sent to the machine ends in relative distances or in inches: the next manual list sets the modes first.
+    other_mode_left: bool,
 }
 
 struct PJob {
@@ -2658,9 +2660,11 @@ impl Printer3dEngine {
             commands,
             preheat,
         } = claim;
+        let mut leaves_other_mode = false;
         match kind {
             "print" => {
-                scan_program(program.as_deref().unwrap_or(""), cfg)?;
+                leaves_other_mode =
+                    scan_program(program.as_deref().unwrap_or(""), cfg)?.leaves_other_mode;
             }
             "gcode" => {
                 scan_program(&commands.join("\n"), cfg)?;
@@ -2698,9 +2702,25 @@ impl Printer3dEngine {
             }
             match kind {
                 "print" if self.latched(machine).is_none() => {
+                    // noted before it is sent: a print that started without answering leaves its mode all the same
+                    self.rt
+                        .locked()
+                        .entry(machine.to_string())
+                        .or_default()
+                        .other_mode_left = leaves_other_mode;
                     driver.start_print(&name, program.as_deref().unwrap_or(""))?
                 }
                 "gcode" => {
+                    // the list was judged from absolute millimetres: they are set again after a print that ends otherwise
+                    let set_modes = self
+                        .rt
+                        .locked()
+                        .get(machine)
+                        .is_some_and(|m| m.other_mode_left);
+                    if set_modes && self.latched(machine).is_none() {
+                        driver.gcode("G90")?;
+                        driver.gcode("G21")?;
+                    }
                     for line in &commands {
                         if self.latched(machine).is_some() {
                             break;
@@ -6160,6 +6180,61 @@ mod tests {
         go.send(()).unwrap();
         assert!(starting.join().unwrap().is_err());
         assert!(cancels.load(std::sync::atomic::Ordering::SeqCst) >= 1);
+    }
+
+    /// A printer that keeps the lines of G-code it is given.
+    struct Recording(Arc<Mutex<Vec<String>>>);
+
+    impl PrinterDriver for Recording {
+        fn state(&self) -> DriverResult<PrinterState> {
+            Ok(PrinterState {
+                state: "idle",
+                raw: "idle".into(),
+                heaters: vec![],
+                job: PrinterJob::default(),
+                t_s: 0.0,
+            })
+        }
+        fn start_print(&self, _: &str, _: &str) -> DriverResult<()> {
+            Ok(())
+        }
+        fn pause(&self) -> DriverResult<()> {
+            Ok(())
+        }
+        fn resume(&self) -> DriverResult<()> {
+            Ok(())
+        }
+        fn cancel(&self) -> DriverResult<()> {
+            Ok(())
+        }
+        fn set_target(&self, _: &str, _: f64) -> DriverResult<()> {
+            Ok(())
+        }
+        fn emergency_stop(&self) -> DriverResult<()> {
+            Ok(())
+        }
+        fn gcode(&self, line: &str) -> DriverResult<()> {
+            self.0.lock().unwrap().push(line.to_string());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_list_after_a_print_that_ends_in_relative_distances_sets_the_modes_first() {
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let for_driver = sent.clone();
+        let e = Printer3dEngine::with_factory(Box::new(move |_| {
+            Ok(Arc::new(Recording(for_driver.clone())) as Arc<dyn PrinterDriver>)
+        }));
+        let cfg = PrinterConfig::default();
+        let print = json!({"kind": "print", "text": format!("{PART}\nG91\n")});
+        let p = e.prepare("p1", &cfg, &print).unwrap();
+        e.start("p1", &cfg, &p.native_id).unwrap();
+        e.discard(&p.native_id);
+        let list = json!({"kind": "gcode", "text": "G1 X1 F60"});
+        let l = e.prepare("p1", &cfg, &list).unwrap();
+        e.start("p1", &cfg, &l.native_id).unwrap();
+        assert_eq!(*sent.lock().unwrap(), ["G90", "G21", "G1 X1 F60"]);
     }
 
     #[test]

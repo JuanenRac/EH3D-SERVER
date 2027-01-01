@@ -33,11 +33,16 @@ impl Drop for Running {
 }
 
 async fn start(name: &str) -> Running {
+    start_with(name, ServerConfig::default().events_clients_max).await
+}
+
+async fn start_with(name: &str, clients: usize) -> Running {
     let dir = std::env::temp_dir().join(format!("eh3d-server-wss-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let state = AppState::open(ServerConfig {
         data_dir: dir.clone(),
         tasks_selftest: true,
+        events_clients_max: clients,
         ..ServerConfig::default()
     })
     .unwrap();
@@ -256,4 +261,23 @@ async fn a_big_message_of_a_client_closes_the_live_channel() {
     })
     .await;
     assert!(closed.is_ok(), "the channel stayed open");
+}
+
+#[tokio::test]
+async fn one_live_channel_more_than_the_limit_is_refused_and_a_place_is_given_back() {
+    let r = start_with("cap", 1).await;
+    let (_, boss) = token(&r, "boss", Role::Admin);
+    let first = connect(&r, &boss).await;
+    let mut second = TcpStream::connect(r.addr).await.unwrap();
+    let request = format!(
+        "GET /api/v1/events HTTP/1.1\r\nHost: test\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nAuthorization: Bearer {boss}\r\n\r\n",
+    );
+    second.write_all(request.as_bytes()).await.unwrap();
+    let mut head = [0u8; 12];
+    second.read_exact(&mut head).await.unwrap();
+    assert_eq!(&head, b"HTTP/1.1 429");
+    // the place of a client that left is taken by the next one
+    drop(first);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    connect(&r, &boss).await;
 }

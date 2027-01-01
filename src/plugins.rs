@@ -216,6 +216,12 @@ pub trait MachinePlugin: Send + Sync {
         Value::Null
     }
 
+    /// Whether what this machine does happens only in a model of it, with the connection it has now. A plugin with a link to a real machine answers `false`
+    /// while the machine uses it. It says nothing of how proven the program is (that is `evidence`).
+    fn simulated(&self, _st: &Arc<AppState>, _machine: &str) -> bool {
+        true
+    }
+
     /// The machines of this kind as entries of the list of the printers (`GET /api/v1/printers`), marked `"origin": "machine"`, made from what the server already has:
     /// no source is read and nothing is connected to. None for a plugin whose machines are not in that list.
     fn printer_entries(

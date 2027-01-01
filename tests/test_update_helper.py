@@ -108,6 +108,36 @@ class UpdateHelper(unittest.TestCase):
         self.assertFalse(H.handle(self.folder, config(self.root), self.gh.get, self.run))
         self.assertEqual(self.gh.requested, [])
 
+    def test_the_data_is_copied_before_an_update_and_a_copy_that_fails_changes_nothing(self):
+        script = self.root / "eh3d-backup.py"
+        script.write_text("", encoding="utf-8")
+        target = self.root / "opt" / "eh3d-server"
+        target.mkdir(parents=True)
+        (target / "eh3d-server").write_text("before", encoding="utf-8")
+        cfg = config(self.root)
+        cfg["server"]["backup"] = [str(script), str(self.root / "no-settings.cfg")]
+        asked = []
+
+        def fails(cmd, check=False):
+            asked.append(cmd)
+            if str(script) in cmd:
+                raise subprocess.CalledProcessError(1, cmd)
+
+        (self.root / "meet" / "request.json").write_text(json.dumps({"action": "apply", "components": ["server"], "allow_unsigned": True}), encoding="utf-8")
+        self.assertTrue(H.handle(self.folder, cfg, self.gh.get, fails))
+        status = self.folder.read("status.json")
+        self.assertEqual(status["state"], "error")
+        self.assertIn("copy of the data failed", status["message"])
+        self.assertEqual((target / "eh3d-server").read_text(encoding="utf-8"), "before")
+        self.assertEqual(len(asked), 1, "nothing was restarted")
+
+        # With a copy that works, it is made first and then the update goes on.
+        asked.clear()
+        (self.root / "meet" / "request.json").write_text(json.dumps({"action": "apply", "components": ["server"], "allow_unsigned": True}), encoding="utf-8")
+        self.assertTrue(H.handle(self.folder, cfg, self.gh.get, lambda cmd, check=False: asked.append(cmd)))
+        self.assertIn(str(script), asked[0])
+        self.assertGreater(len(asked), 1, "the service is restarted afterwards")
+
     def test_a_link_left_in_the_shared_folder_is_never_written_through(self):
         import os
         target = self.root / "root-file.txt"
@@ -945,6 +975,16 @@ class InterruptedUpdate(unittest.TestCase):
         self.assertEqual(H.main(["--dir", str(self.root / "meet"), "--config", str(cfg), "--recover"]), 0)
         self.assertEqual((self.opt / "eh3d-server" / "eh3d-server").read_text(encoding="utf-8"), "before")
         self.assertFalse((self.root / "meet").exists(), "recovering does nothing with the requests")
+
+    def test_a_status_left_by_an_interrupted_run_is_an_error_after_the_start_of_the_machine(self):
+        meet = self.root / "meet"
+        meet.mkdir()
+        cfg = self.root / "helper.json"
+        cfg.write_text(json.dumps(config(self.root)), encoding="utf-8")
+        for state, after in (("updating", "error"), ("checking", "error"), ("done", "done")):
+            (meet / "status.json").write_text(json.dumps({"state": state, "log": ["one"]}), encoding="utf-8")
+            self.assertEqual(H.main(["--dir", str(meet), "--config", str(cfg), "--recover"]), 0)
+            self.assertEqual(json.loads((meet / "status.json").read_text(encoding="utf-8"))["state"], after, state)
 
     def test_a_folder_that_is_there_and_a_first_install_cut_short_are_left_alone(self):
         self.folder_with("eh3d-server", "installed")

@@ -374,11 +374,12 @@ op("PUT", "/account", "auth", "person", "Change the own password", body="Passwor
    desc="A token of a program has no password and is refused with `403 forbidden`. Wrong old passwords count like wrong passwords of a login. A person with the second step on sends `code` too.")
 op("POST", "/tickets", "auth", "any", "Make a ticket for the camera or the websocket", ok=(200, "Ticket", "application/json"), errors=["throttled"],
    desc="Good for one use within 30 seconds and made for the session that asked, so the address of the camera or of the websocket never carries the token.")
-op("GET", "/events", "system", "viewer", "Open the websocket of the events", security=SECURITY_OPEN, ok=(101, None, None), ok_desc="Switching protocols: a websocket.",
+op("GET", "/events", "system", "viewer", "Open the websocket of the events", security=SECURITY_OPEN, ok=(101, None, None), ok_desc="Switching protocols: a websocket.", errors=["too_many_clients"],
    query=[q("ticket", S, "A ticket from `POST /tickets` (a browser cannot set a header on a websocket)."),
           q("token", S, "The token itself; accepted only when `url_token` is on in `server.cfg`.")],
    desc="The first text is `hello` with the summaries of the jobs; then `job`, `job_removed`, `machine`, `task`, `task_removed`, `project`, `revision` and `project_removed`, "
-        "the last four only for who may see them; `resync` tells a client that fell behind to ask again. The server pings every `events_ping_s` and closes idle connections.")
+        "the last four only for who may see them; `resync` tells a client that fell behind to ask again. The server pings every `events_ping_s` and closes idle connections. "
+        "At most `events_clients_max` clients are on the websocket at once (`429 too_many_clients`).")
 
 # -- maintenance
 op("GET", "/system/health", "maintenance", "admin", "The health of the computer of the server", scope="admin:policy", ok=(200, "SystemHealth", "application/json"),
@@ -555,6 +556,9 @@ SCHEMAS.update({
     "PnpSelftestAnswer": obj({"selftest": ref("PnpSelftest"), "evidence": S, "simulator_only": B}, ["selftest", "evidence", "simulator_only"]),
     "PnpParkedOrder": obj({"confirm": s("true: a person has looked at the head, every nozzle is at the top and every rotation at zero.") | {"type": "boolean"}}, ["confirm"]),
     "PnpParkedAnswer": obj({"ok": B, "parked": B, "evidence": S, "simulator_only": B}, ["ok", "parked", "evidence", "simulator_only"]),
+    "PnpAckOrder": obj({"confirm": s("true: a person has looked at the head and the cause is gone.") | {"type": "boolean"},
+                        "nozzle": {"type": "integer", "minimum": 1, "maximum": 16, "description": "The nozzle whose fault is cleared; without it the safe state of the head."}}, ["confirm"]),
+    "PnpAckAnswer": obj({"ok": B, "acknowledged": B, "evidence": S, "simulator_only": B}, ["ok", "acknowledged", "evidence", "simulator_only"]),
 })
 op("GET", "/nodes/versions", "pnp", "viewer", "Read the firmware versions of the nodes and which need a look", scope="machines:view", ok=(200, "NodeVersions", "application/json"),
    errors=["node_versions_off"], desc="Read only (off until the switch node_versions_enabled is on). The registered feeder and head nodes show what the poller last heard; the node of each machine's drill head is asked for its open status. `state` is `unchecked`, `unknown`, `behind`, `current` or `ahead`; `notice` is true for a node in use that is `behind` or `unknown`. The server never updates a node.")
@@ -600,6 +604,9 @@ op("POST", "/pnp/nodes/{id}/selftest", "pnp", "operator", "Run the check of a he
 op("POST", "/pnp/nodes/{id}/parked", "pnp", "operator", "Confirm the parked nozzles of a head node", scope="jobs:start", body="PnpParkedOrder", ok=(200, "PnpParkedAnswer", "application/json"),
    errors=HEAD_ERR + ["forbidden", "phone_start_refused", "motion_locked", "pnp_node_busy", "bad_request"], example={"confirm": True},
    desc="Needed after every start of a head with motors (`status.parked` is false). For a person, a phone included, never a token of a program, with the password typed again from every application, with no job on the machine of the node. It does not depend on `pnp_head_outputs_enabled`. The node refuses it after a physical stop (`pnp_node_refused`, `safe_state`). Simulator only.")
+op("POST", "/pnp/nodes/{id}/ack", "pnp", "operator", "Acknowledge a fault or the safe state of a head node", scope="jobs:start", body="PnpAckOrder", ok=(200, "PnpAckAnswer", "application/json"),
+   errors=HEAD_ERR + ["forbidden", "phone_start_refused", "motion_locked", "pnp_node_busy", "bad_request"], example={"confirm": True},
+   desc="Sends `/api/ack` to the node: with `nozzle` the fault of that nozzle, without it the safe state, a latched physical stop included. For a person, a phone included, never a token of a program, with the password typed again from every application, with no job on the machine of the node. It does not depend on `pnp_head_outputs_enabled`. The node refuses while the cause is still there (`pnp_node_refused`, for example `stop_pressed` or `still_active`). The server never sends it by itself and no stop changes. Simulator only.")
 
 # -- the update of the firmware of the nodes (docs/NODE_UPDATE.md)
 SCHEMAS.update({
@@ -1036,7 +1043,7 @@ SCHEMAS.update({
         "id": s(), "name": s(), "plugin": s(), "state": {"type": "string", "enum": ["idle", "busy"]}, "job": nullable(S),
         "capabilities": {"type": "object", "additionalProperties": True},
         "phone_file": {"type": "boolean", "description": "Only when true: the machine takes a program file from a phone now (`POST /work/machines/{id}/phone-file`)."},
-        "detail": {"type": "object", "additionalProperties": True, "description": "What the plugin says of the machine besides its state; the plugins that have only run against a simulator (`laser`, `pnp`, `pcb`, `cnc`, `gerber`, `cam`, `printer3d`) always send it with `evidence: \"simulator\"` and `simulator_only: true`, so that no client shows them as proven on hardware; the rest of what they say is optional: `laser` (`estop_latched`, `position_mm`, `beam_on`, `power`, `bed_mm`...), `pnp` (`feeders`, `head`, `placed_total`, `failed_picks`...) and `pcb` (`jobs_done`, `last_kind`, `last_verdict`, `rules`...), `cnc` (`latched`, `position_mm`, `spindle_rpm`, `travel_mm`...) and `printer3d` (`model`, `online`, `latched`, `limits_c`, `temperatures`...)."},
+        "detail": {"type": "object", "additionalProperties": True, "description": "What the plugin says of the machine besides its state; the plugins that have only run against a simulator (`laser`, `pnp`, `pcb`, `cnc`, `gerber`, `cam`, `printer3d`) always send it with `evidence: \"simulator\"` (the program is not proven on hardware) and with `simulated` and `simulator_only` (true while the machine is only a model; false while it has a link to a real one: `grbl_link = tcp`, a Moonraker, OctoPrint, Marlin or Bambu connection); the rest of what they say is optional: `laser` (`estop_latched`, `position_mm`, `beam_on`, `power`, `bed_mm`...), `pnp` (`feeders`, `head`, `placed_total`, `failed_picks`...) and `pcb` (`jobs_done`, `last_kind`, `last_verdict`, `rules`...), `cnc` (`latched`, `position_mm`, `spindle_rpm`, `travel_mm`...) and `printer3d` (`model`, `online`, `latched`, `limits_c`, `temperatures`...)."},
     }, ["id", "name", "plugin", "state"], description="`job` is the job of the generic queue that has the machine, when there is one."),
     "WorkMachineList": obj({"machines": arr(ref("WorkMachineInfo"))}, ["machines"]),
     "NewWorkMachine": obj({"id": s("Lowercase letters, digits and hyphens, up to 32."), "name": s(minLength=1, maxLength=80), "plugin": s(),

@@ -13,6 +13,9 @@
 //! The confirmation of the parked nozzles is the word of a person who looked at the head, needed after every start of the node: the role `operator` and the scope
 //! `jobs:start`, never a token of a program, a phone included, the password typed again from every application, and no job running on the machine of the node. It switches
 //! nothing on, so it does not depend on `pnp_head_outputs_enabled` or `pnp_head_phone_outputs`; the node itself refuses it after a physical stop.
+//!
+//! The acknowledgement of a fault or of the safe state (`/api/ack` of the node) asks for the same as the parked nozzles. The node keeps a physical stop latched
+//! until this is sent and refuses it while the cause is still there.
 
 use std::time::Duration;
 
@@ -36,6 +39,7 @@ pub fn routes() -> Router<Shared> {
         .route("/api/v1/pnp/nodes/:id/dispenser", post(dispenser))
         .route("/api/v1/pnp/nodes/:id/selftest", post(selftest))
         .route("/api/v1/pnp/nodes/:id/parked", post(parked))
+        .route("/api/v1/pnp/nodes/:id/ack", post(ack))
 }
 
 fn off() -> ApiError {
@@ -363,8 +367,9 @@ struct ParkedOrder {
     confirm: bool,
 }
 
-/// What a confirmation of the parked nozzles has to pass before the node is asked: a person, the password of the login typed again, no job on the machine.
-fn may_confirm_parked(
+/// What the word of a person about a head (the parked nozzles, an acknowledgement) has to pass before the node is asked: a person, the password of the login typed
+/// again, no job on the machine.
+fn may_vouch_for_head(
     s: &Shared,
     who: &Identity,
     token: &str,
@@ -376,7 +381,7 @@ fn may_confirm_parked(
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "forbidden",
-            "a person confirms the parked nozzles of a head, never a token of a program",
+            "a person speaks for a head (parked nozzles, acknowledgement), never a token of a program",
         ));
     }
     let node = head_node(s, id)?;
@@ -406,7 +411,7 @@ async fn parked(
         ));
     }
     let order = async {
-        let node = may_confirm_parked(&s, &who, &token, &id)?;
+        let node = may_vouch_for_head(&s, &who, &token, &id)?;
         let v = ask(&node, "POST", "/api/parked", wait_of(&s)).await?;
         if v["ok"] != true {
             return Err(bad_answer());
@@ -425,6 +430,49 @@ async fn parked(
     order?;
     Ok(axum::Json(
         json!({ "ok": true, "parked": true, "evidence": "simulator", "simulator_only": true }),
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AckOrder {
+    confirm: bool,
+    /// The nozzle whose fault is cleared; without it the safe state of the head.
+    nozzle: Option<u8>,
+}
+
+/// A person acknowledges a fault of a nozzle, or (without a nozzle) the safe state of the head, a latched physical stop included. The node decides whether the cause
+/// is gone; the server never sends it by itself. It does not change how anything is stopped.
+async fn ack(
+    State(s): State<Shared>,
+    Authed(who, token): Authed,
+    Path(id): Path<String>,
+    ApiJson(b): ApiJson<AckOrder>,
+) -> ApiResult {
+    if !b.confirm || b.nozzle.is_some_and(|n| !(1..=16).contains(&n)) {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "bad_request",
+            "confirm is true when a person has looked at the head, and a nozzle is 1 to 16",
+        ));
+    }
+    let (path, what) = match b.nozzle {
+        Some(n) => (format!("/api/ack?n={n}"), format!("ack nozzle {n}")),
+        None => ("/api/ack".to_string(), "ack safe state".to_string()),
+    };
+    let order = async {
+        let node = may_vouch_for_head(&s, &who, &token, &id)?;
+        let v = ask(&node, "POST", &path, wait_of(&s)).await?;
+        if v["ok"] != true {
+            return Err(bad_answer());
+        }
+        Ok(())
+    }
+    .await;
+    audit(&s, &who, "pnp_head_ack", &id, &what, order.as_ref().err());
+    order?;
+    Ok(axum::Json(
+        json!({ "ok": true, "acknowledged": true, "evidence": "simulator", "simulator_only": true }),
     ))
 }
 
