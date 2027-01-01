@@ -26,6 +26,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- A laser controller set to report in inches (`$13=1`) had its positions read as millimetres. Before a job goes to a real controller the server now asks for its settings (`$$`), and with `$13=1`, or no list of settings, no line of the job is sent: set `$13=0` on the controller. Tried against a double of the controller, never on a machine.
 - The stop of the server is now tested with a CNC machine and a laser of the plugins at work.
 - A print for a printer whose bed nobody had written was taken without any check and the answer did not say so. The answer of a print now says how much of the bed it was checked against (`bed_check`: `on`, `partial` or `off`).
 - The emergency stop of a 3D printer whose stored settings cannot be read is now covered by a test: it is answered as a stop that sent nothing.

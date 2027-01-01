@@ -11,6 +11,8 @@
 //! The jobs go to the controller only when `laser_grbl_jobs` is on in `server.cfg` (off by default); otherwise they run in the simulator of the plugin
 //! and the link sends nothing but `?`. A job sent to the controller ([`stream_job`]):
 //! - is looked at first: nothing is sent unless the controller answers with a status report that says `Idle` (never in `Alarm`);
+//! - goes only to a controller that reports in millimetres: its settings are asked for first (`$$`), and with `$13=1` (reports in inches) every position
+//!   it tells would be misread, so no line of the job is sent;
 //! - goes out only from the place it was analysed from: the units and modes ([`MODES`], which select `G54`) go first, and once the controller took them its work
 //!   position (`WPos`, or `MPos` less `WCO`, in millimetres), so the one of `G54`, may not be more than [`START_TOLERANCE_MM`] away; a controller that does not
 //!   tell it gets no line of the job;
@@ -510,6 +512,9 @@ fn stream_inner<T: LineTransport>(
     }
     let mut report = report;
     if job.modes {
+        if let Some(end) = not_in_millimetres(t, job, o, on_report) {
+            return end;
+        }
         if let Some(end) = set_modes(t, job, o, on_report) {
             return end;
         }
@@ -650,6 +655,67 @@ fn stream_inner<T: LineTransport>(
         }
         // the other lines (`[MSG:...]`, `[GC:...]`) are skipped
     }
+}
+
+/// The most lines taken of the list of settings of a controller.
+const MAX_SETTING_LINES: usize = 1000;
+
+/// Asks the controller for its settings (`$$`) before anything else goes to it: how the job ends when it reports in inches (`$13=1`) or does not list them,
+/// and `None` when it reports in millimetres. A list with no `$13` is taken as millimetres, the setting GRBL starts with. The `$G20` and `$G21` of a program
+/// do not change the unit of the reports, only `$13` does.
+fn not_in_millimetres<T: LineTransport>(
+    t: &mut T,
+    job: &RealJob,
+    o: StreamOptions,
+    on_report: &mut impl FnMut(&str) -> Result<(), String>,
+) -> Option<RealState> {
+    let why = 'refused: {
+        if let Err(e) = t.write_all(b"$$\n") {
+            break 'refused format!("the connection to the controller failed: {e}");
+        }
+        let mut deadline = Instant::now() + o.timeout;
+        let mut inches = false;
+        let mut taken = 0;
+        loop {
+            if job.stop.load(Ordering::SeqCst) {
+                let stopped = held_up(t, job);
+                return Some(RealState::Stopped(format!("emergency stop: {stopped}")));
+            }
+            if Instant::now() >= deadline || taken > MAX_SETTING_LINES {
+                break 'refused "the controller did not list its settings ($$)".to_string();
+            }
+            let line = match t.read_line(READ_SLICE) {
+                Ok(Some(l)) => l,
+                Ok(None) => continue,
+                Err(e) => break 'refused format!("the connection to the controller failed: {e}"),
+            };
+            deadline = Instant::now() + o.timeout;
+            taken += 1;
+            let l = line.trim();
+            if l == "ok" {
+                if !inches {
+                    return None;
+                }
+                break 'refused "the controller reports in inches ($13=1): set $13=0 on it"
+                    .to_string();
+            } else if let Some(value) = l.strip_prefix("$13=") {
+                inches = value.split_whitespace().next() != Some("0");
+            } else if let Some(code) = l.strip_prefix("error:") {
+                break 'refused format!(
+                    "the controller refused to list its settings with error:{code}"
+                );
+            } else if let Some(code) = l.strip_prefix("ALARM:") {
+                break 'refused format!("the controller raised ALARM:{code}");
+            } else if let Some(report) = report_of_line(l) {
+                if let Err(why) = on_report(&report) {
+                    break 'refused why;
+                }
+            }
+        }
+    };
+    Some(RealState::Failed(format!(
+        "{why}: no line of the job was sent"
+    )))
 }
 
 /// Sends [`MODES`] and waits for the controller to take them: how the job ends when it does not, and `None` when it did.
@@ -1446,6 +1512,8 @@ mod tests {
         /// The most bytes the buffer held at once.
         most: usize,
         fail_at: Option<(usize, &'static str)>,
+        /// What it lists of its settings to `$$`, before the `ok`; `None` is no answer at all.
+        settings: Option<&'static [&'static str]>,
         /// The `?` it answers before it falls silent.
         reports_left: usize,
         /// Whether the next read answers a waiting report before a line.
@@ -1464,6 +1532,7 @@ mod tests {
                 lines: Vec::new(),
                 most: 0,
                 fail_at: None,
+                settings: Some(&["$0=10", "$13=0", "$32=1"]),
                 reports_left: usize::MAX,
                 report_turn: false,
             }
@@ -1504,6 +1573,13 @@ mod tests {
                     }
                     b'\n' => {
                         let line = String::from_utf8(std::mem::take(&mut self.partial)).unwrap();
+                        if line == "$$" {
+                            if let Some(list) = self.settings {
+                                self.out.extend(list.iter().map(|l| l.to_string()));
+                                self.out.push_back("ok".into());
+                            }
+                            continue;
+                        }
                         assert!(
                             self.used() + line.len() < self.rx,
                             "the receive buffer would overflow with {line}"
@@ -1892,7 +1968,7 @@ mod tests {
                     && why.contains("no line of the job was sent"),
                 "{why}"
             );
-            assert_eq!(written, format!("?{MODES}\n?").into_bytes());
+            assert_eq!(written, format!("?$$\n{MODES}\n?").into_bytes());
             assert!(!job.sent());
             assert_eq!(job.found_elsewhere(), Some(found));
         }
@@ -1909,7 +1985,7 @@ mod tests {
         assert_eq!(end, RealState::Done);
         // the question of the state, the modes, and two more until the offset is told
         assert!(
-            written.starts_with(format!("?{MODES}\n??G1").as_bytes()),
+            written.starts_with(format!("?$$\n{MODES}\n??G1").as_bytes()),
             "{written:?}"
         );
         assert_eq!(job.acked(), 3);
@@ -1919,7 +1995,7 @@ mod tests {
             matches!(&end, RealState::Failed(w) if w.contains("work position") && w.contains("no line of the job was sent")),
             "{end:?}"
         );
-        let mut asked = format!("?{MODES}\n").into_bytes();
+        let mut asked = format!("?$$\n{MODES}\n").into_bytes();
         asked.extend_from_slice(&[b'?'; POSITION_ASKS]);
         assert_eq!(written, asked);
         assert!(!job.sent());
@@ -2007,6 +2083,48 @@ mod tests {
         assert_eq!(g.lines, [MODES]);
         assert_eq!(job.acked(), 0);
         assert!(job.sent() && g.written.ends_with(&ESTOP_BYTES));
+    }
+
+    #[test]
+    fn a_controller_that_reports_in_inches_or_lists_no_settings_gets_no_line_of_the_job() {
+        type List = Option<&'static [&'static str]>;
+        let cases: [(List, &str); 3] = [
+            (
+                Some(&["$0=10", "$13=1", "$32=1"]),
+                "reports in inches ($13=1)",
+            ),
+            (
+                Some(&["$13=1 (report inches, bool)"]),
+                "reports in inches ($13=1)",
+            ),
+            (None, "did not list its settings"),
+        ];
+        for (settings, said) in cases {
+            let mut g = FakeTransport::new(128);
+            g.settings = settings;
+            let job = RealJob::checked("w17", "ana", program(3), (0.0, 0.0));
+            let end = stream_job(&mut g, &job, quick(), |_| Ok(()));
+            let RealState::Failed(why) = end else {
+                panic!("{settings:?}: {end:?}")
+            };
+            assert!(
+                why.contains(said) && why.contains("no line of the job was sent"),
+                "{why}"
+            );
+            // only the two questions went out
+            assert_eq!(g.written, b"?$$\n");
+            assert!(g.lines.is_empty() && !job.sent());
+            assert_eq!(job.found_elsewhere(), None);
+        }
+        // a list without $13 is a controller that reports in millimetres
+        let origin = VecDeque::from(["<Idle|WPos:0.000,0.000,0.000>"]);
+        let mut g = Reports(FakeTransport::new(128), origin);
+        g.0.settings = Some(&["$0=10"]);
+        let job = RealJob::checked("w18", "ana", program(3), (0.0, 0.0));
+        assert_eq!(
+            stream_job(&mut g, &job, quick(), |_| Ok(())),
+            RealState::Done
+        );
     }
 
     /// The line of [`FakeTransport`] cut after some lines were taken: nothing more can be written to it.
