@@ -555,6 +555,9 @@ SCHEMAS.update({
     "PnpSelftestAnswer": obj({"selftest": ref("PnpSelftest"), "evidence": S, "simulator_only": B}, ["selftest", "evidence", "simulator_only"]),
     "PnpParkedOrder": obj({"confirm": s("true: a person has looked at the head, every nozzle is at the top and every rotation at zero.") | {"type": "boolean"}}, ["confirm"]),
     "PnpParkedAnswer": obj({"ok": B, "parked": B, "evidence": S, "simulator_only": B}, ["ok", "parked", "evidence", "simulator_only"]),
+    "PnpAckOrder": obj({"confirm": s("true: a person has looked at the head and the cause is gone.") | {"type": "boolean"},
+                        "nozzle": {"type": "integer", "minimum": 1, "maximum": 16, "description": "The nozzle whose fault is cleared; without it the safe state of the head."}}, ["confirm"]),
+    "PnpAckAnswer": obj({"ok": B, "acknowledged": B, "evidence": S, "simulator_only": B}, ["ok", "acknowledged", "evidence", "simulator_only"]),
 })
 op("GET", "/nodes/versions", "pnp", "viewer", "Read the firmware versions of the nodes and which need a look", scope="machines:view", ok=(200, "NodeVersions", "application/json"),
    errors=["node_versions_off"], desc="Read only (off until the switch node_versions_enabled is on). The registered feeder and head nodes show what the poller last heard; the node of each machine's drill head is asked for its open status. `state` is `unchecked`, `unknown`, `behind`, `current` or `ahead`; `notice` is true for a node in use that is `behind` or `unknown`. The server never updates a node.")
@@ -600,6 +603,9 @@ op("POST", "/pnp/nodes/{id}/selftest", "pnp", "operator", "Run the check of a he
 op("POST", "/pnp/nodes/{id}/parked", "pnp", "operator", "Confirm the parked nozzles of a head node", scope="jobs:start", body="PnpParkedOrder", ok=(200, "PnpParkedAnswer", "application/json"),
    errors=HEAD_ERR + ["forbidden", "phone_start_refused", "motion_locked", "pnp_node_busy", "bad_request"], example={"confirm": True},
    desc="Needed after every start of a head with motors (`status.parked` is false). For a person, a phone included, never a token of a program, with the password typed again from every application, with no job on the machine of the node. It does not depend on `pnp_head_outputs_enabled`. The node refuses it after a physical stop (`pnp_node_refused`, `safe_state`). Simulator only.")
+op("POST", "/pnp/nodes/{id}/ack", "pnp", "operator", "Acknowledge a fault or the safe state of a head node", scope="jobs:start", body="PnpAckOrder", ok=(200, "PnpAckAnswer", "application/json"),
+   errors=HEAD_ERR + ["forbidden", "phone_start_refused", "motion_locked", "pnp_node_busy", "bad_request"], example={"confirm": True},
+   desc="Sends `/api/ack` to the node: with `nozzle` the fault of that nozzle, without it the safe state, a latched physical stop included. For a person, a phone included, never a token of a program, with the password typed again from every application, with no job on the machine of the node. It does not depend on `pnp_head_outputs_enabled`. The node refuses while the cause is still there (`pnp_node_refused`, for example `stop_pressed` or `still_active`). The server never sends it by itself and no stop changes. Simulator only.")
 
 # -- the update of the firmware of the nodes (docs/NODE_UPDATE.md)
 SCHEMAS.update({

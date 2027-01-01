@@ -8649,6 +8649,181 @@
         }
       }
     },
+    "/pnp/nodes/{id}/ack": {
+      "post": {
+        "operationId": "post_pnp_nodes_id_ack",
+        "tags": [
+          "pnp"
+        ],
+        "summary": "Acknowledge a fault or the safe state of a head node",
+        "description": "Sends `/api/ack` to the node: with `nozzle` the fault of that nozzle, without it the safe state, a latched physical stop included. For a person, a phone included, never a token of a program, with the password typed again from every application, with no job on the machine of the node. It does not depend on `pnp_head_outputs_enabled`. The node refuses while the cause is still there (`pnp_node_refused`, for example `stop_pressed` or `still_active`). The server never sends it by itself and no stop changes. Simulator only. Role operator or higher. Scope `jobs:start` if the token is limited by scopes.",
+        "x-role": "operator",
+        "x-scope": "jobs:start",
+        "x-error-codes": [
+          "bad_pnp_node",
+          "bad_request",
+          "forbidden",
+          "forbidden_scope",
+          "motion_locked",
+          "phone_start_refused",
+          "pnp_node_busy",
+          "pnp_node_disabled",
+          "pnp_node_refused",
+          "pnp_node_unreachable",
+          "pnp_nodes_off",
+          "unauthorized",
+          "unknown_pnp_node"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of the item in the path (a machine, job, token, task, artifact, upload or project, as the route says).",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PnpAckOrder"
+              },
+              "example": {
+                "confirm": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PnpAckAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused with `bad_request`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_request",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Refused with `unauthorized`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unauthorized",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused with `forbidden`, `forbidden_scope`, `motion_locked`, `phone_start_refused`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "forbidden",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused with `unknown_pnp_node`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "unknown_pnp_node",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused with `pnp_node_busy`, `pnp_node_disabled`, `pnp_node_refused`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "pnp_node_busy",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused with `bad_pnp_node`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "bad_pnp_node",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Refused with `pnp_nodes_off`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "pnp_nodes_off",
+                  "detail": ""
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Refused with `pnp_node_unreachable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "example": {
+                  "error": "pnp_node_unreachable",
+                  "detail": ""
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/node-updates": {
       "get": {
         "operationId": "get_node_updates",
@@ -33638,6 +33813,49 @@
         "required": [
           "ok",
           "parked",
+          "evidence",
+          "simulator_only"
+        ],
+        "additionalProperties": false
+      },
+      "PnpAckOrder": {
+        "type": "object",
+        "properties": {
+          "confirm": {
+            "type": "boolean",
+            "description": "true: a person has looked at the head and the cause is gone."
+          },
+          "nozzle": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16,
+            "description": "The nozzle whose fault is cleared; without it the safe state of the head."
+          }
+        },
+        "required": [
+          "confirm"
+        ],
+        "additionalProperties": false
+      },
+      "PnpAckAnswer": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "acknowledged": {
+            "type": "boolean"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "simulator_only": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "acknowledged",
           "evidence",
           "simulator_only"
         ],

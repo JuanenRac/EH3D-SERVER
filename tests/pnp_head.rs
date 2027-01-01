@@ -106,6 +106,12 @@ fn answer(h: &mut Head, method: &str, path: &str, authorised: bool) -> (u16, Val
             (200, json!({"ok": true, "why": "cleared"}))
         }
         "/api/stop" => (200, json!({"ok": true})),
+        "/api/ack" if h.latched => (409, json!({"ok": false, "why": "stop_pressed"})),
+        "/api/ack" => {
+            h.safe = false;
+            (200, json!({"ok": true, "why": "cleared"}))
+        }
+        "/api/ack?n=1" => (200, json!({"ok": true, "why": "cleared"})),
         "/api/selftest" if h.old_firmware => (404, json!({"error": "not_found"})),
         "/api/selftest" if h.check_cut => (
             409,
@@ -894,6 +900,53 @@ async fn a_node_that_refuses_the_parked_nozzles_is_said_as_a_refusal() {
         (got, v["error"].as_str()),
         (502, Some("pnp_node_unreachable")),
         "{v}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_with_the_password_acknowledges_a_head_and_nobody_else() {
+    let s = nodes_on("pnph-ack", false);
+    let boss = admin(&s).await;
+    let head = Node::default();
+    head.lock().unwrap().safe = true;
+    let id = register(&s, &boss, "head", &start_head(head.clone()).await, "").await;
+    let person = studio(&s, &boss).await;
+    let yes = || Some(json!({"confirm": true}));
+    let program = scoped_token(&s, &boss, "operator", &["jobs:start"]).await;
+    let (got, v) = post(&s, &program, &id, "ack", yes()).await;
+    assert_eq!((got, v["error"].as_str()), (403, Some("forbidden")), "{v}");
+    let (got, v) = post(&s, &person, &id, "ack", yes()).await;
+    assert_eq!((got, v["error"].as_str()), (403, Some("motion_locked")), "{v}");
+    unlock(&s, &person).await;
+    for bad in [
+        json!({"confirm": false}),
+        json!({"confirm": true, "nozzle": 0}),
+    ] {
+        let (got, v) = post(&s, &person, &id, "ack", Some(bad)).await;
+        assert_eq!(got, 422, "{v}");
+    }
+    assert!(orders(&head).is_empty(), "{:?}", orders(&head));
+    // a stop of every machine sends what it sent before and never an acknowledgement
+    stop_all(&s, &person, &id).await;
+    assert!(!orders(&head).iter().any(|o| o.contains("ack")));
+    head.lock().unwrap().orders.clear();
+    head.lock().unwrap().latched = true;
+    let (got, v) = post(&s, &person, &id, "ack", yes()).await;
+    assert_eq!(
+        (got, v["error"].as_str()),
+        (409, Some("pnp_node_refused")),
+        "{v}"
+    );
+    assert!(v.to_string().contains("stop_pressed"), "{v}");
+    head.lock().unwrap().latched = false;
+    let (got, v) = post(&s, &person, &id, "ack", yes()).await;
+    assert_eq!((got, v["acknowledged"].as_bool()), (200, Some(true)), "{v}");
+    let one = Some(json!({"confirm": true, "nozzle": 1}));
+    let (got, v) = post(&s, &person, &id, "ack", one).await;
+    assert_eq!(got, 200, "{v}");
+    assert_eq!(
+        orders(&head),
+        ["POST /api/ack", "POST /api/ack", "POST /api/ack?n=1"]
     );
 }
 
