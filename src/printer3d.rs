@@ -2519,7 +2519,14 @@ impl Printer3dEngine {
                         ),
                     ];
                 }
+                // a program is judged only against the sides of the bed somebody wrote: the answer says how much of it was
+                let bed_check = match cfg.bed.iter().filter(|side| side.is_some()).count() {
+                    0 => "off",
+                    3 => "on",
+                    _ => "partial",
+                };
                 json!({
+                    "bed_check": bed_check,
                     "kind": "print", "name": job.name, "lines": scan.lines, "layers": scan.layers, "max_hotend_c": scan.max_hotend_c,
                     "max_bed_c": scan.max_bed_c, "max_feed_mm_s": scan.max_feed_mm_s, "travel_mm": round2(scan.travel_mm), "macros": scan.macros, "pauses": scan.pauses,
                     "estimate_s": round2(scan.estimate_s), "preheat": request.get("preheat").and_then(Value::as_bool).unwrap_or(false),
@@ -3801,6 +3808,21 @@ mod tests {
         e.emergency_stop();
         assert_eq!(e.state().state, "emergency");
         assert_eq!(e.state().heater("bed").unwrap().target_c, 0.0);
+    }
+
+    #[test]
+    fn a_print_says_how_much_of_the_bed_it_was_checked_against() {
+        let e = engine();
+        let mut cfg = quick();
+        for (bed, said) in [
+            ([None, None, None], "off"),
+            ([Some(2000.0), Some(2000.0), None], "partial"),
+            ([Some(2000.0), Some(2000.0), Some(2000.0)], "on"),
+        ] {
+            cfg.bed = bed;
+            let p = e.prepare("p1", &cfg, &print(PART)).unwrap();
+            assert_eq!(p.view["bed_check"], said, "{bed:?}");
+        }
     }
 
     #[test]
