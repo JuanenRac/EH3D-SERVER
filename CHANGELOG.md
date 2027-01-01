@@ -18,6 +18,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- The live channel (`/api/v1/events`) took any number of clients. It now takes `events_clients_max` (32) of them, and one more is refused with `429 too_many_clients`.
 - Making a user or changing a password worked the new password out with the accounts locked, which every request, a stop too, waits on.
 - An update of the server was installed without copying the data first. The helper now runs the installed `eh3d-backup.py` before it replaces the server, and changes nothing when the copy fails; without that script it says no copy was made and goes on. `"backup_before_update": false` in the settings of the helper turns it off.
 - An update helper cut short by a power cut left its status at `updating` and no new request was taken; at the start of the machine it is now told as an error.

@@ -374,11 +374,12 @@ op("PUT", "/account", "auth", "person", "Change the own password", body="Passwor
    desc="A token of a program has no password and is refused with `403 forbidden`. Wrong old passwords count like wrong passwords of a login. A person with the second step on sends `code` too.")
 op("POST", "/tickets", "auth", "any", "Make a ticket for the camera or the websocket", ok=(200, "Ticket", "application/json"), errors=["throttled"],
    desc="Good for one use within 30 seconds and made for the session that asked, so the address of the camera or of the websocket never carries the token.")
-op("GET", "/events", "system", "viewer", "Open the websocket of the events", security=SECURITY_OPEN, ok=(101, None, None), ok_desc="Switching protocols: a websocket.",
+op("GET", "/events", "system", "viewer", "Open the websocket of the events", security=SECURITY_OPEN, ok=(101, None, None), ok_desc="Switching protocols: a websocket.", errors=["too_many_clients"],
    query=[q("ticket", S, "A ticket from `POST /tickets` (a browser cannot set a header on a websocket)."),
           q("token", S, "The token itself; accepted only when `url_token` is on in `server.cfg`.")],
    desc="The first text is `hello` with the summaries of the jobs; then `job`, `job_removed`, `machine`, `task`, `task_removed`, `project`, `revision` and `project_removed`, "
-        "the last four only for who may see them; `resync` tells a client that fell behind to ask again. The server pings every `events_ping_s` and closes idle connections.")
+        "the last four only for who may see them; `resync` tells a client that fell behind to ask again. The server pings every `events_ping_s` and closes idle connections. "
+        "At most `events_clients_max` clients are on the websocket at once (`429 too_many_clients`).")
 
 # -- maintenance
 op("GET", "/system/health", "maintenance", "admin", "The health of the computer of the server", scope="admin:policy", ok=(200, "SystemHealth", "application/json"),

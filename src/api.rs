@@ -3276,11 +3276,22 @@ async fn events(
     ws: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
     let (who, token) = identify_open(&s, &parts, &q)?;
+    // a program that opens without closing does not take the server's memory and connections without end
+    let place = s.feed.join_socket().ok_or_else(|| {
+        ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too_many_clients",
+            "as many clients listen as events_clients_max allows",
+        )
+    })?;
     // the channel only tells: what a client sends is thrown away, so it is not let to be big
     Ok(ws
         .max_message_size(1024)
         .max_frame_size(1024)
-        .on_upgrade(move |socket| relay(socket, s, token, who)))
+        .on_upgrade(move |socket| async move {
+            let _place = place;
+            relay(socket, s, token, who).await;
+        }))
 }
 
 /// How often the websocket asks again whether its session is still good.

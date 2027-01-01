@@ -420,9 +420,10 @@ paths:
       tags:
         - system
       summary: Open the websocket of the events
-      description: "The first text is `hello` with the summaries of the jobs; then `job`, `job_removed`, `machine`, `task`, `task_removed`, `project`, `revision` and `project_removed`, the last four only for who may see them; `resync` tells a client that fell behind to ask again. The server pings every `events_ping_s` and closes idle connections. Role viewer or higher."
+      description: "The first text is `hello` with the summaries of the jobs; then `job`, `job_removed`, `machine`, `task`, `task_removed`, `project`, `revision` and `project_removed`, the last four only for who may see them; `resync` tells a client that fell behind to ask again. The server pings every `events_ping_s` and closes idle connections. At most `events_clients_max` clients are on the websocket at once (`429 too_many_clients`). Role viewer or higher."
       x-role: viewer
       x-error-codes:
+        - too_many_clients
         - unauthorized
       parameters:
         - name: ticket
@@ -451,6 +452,15 @@ paths:
                 "$ref": "#/components/schemas/ErrorBody"
               example:
                 error: unauthorized
+                detail: ""
+        "429":
+          description: "Refused with `too_many_clients`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorBody"
+              example:
+                error: too_many_clients
                 detail: ""
   "/system/health":
     get:
