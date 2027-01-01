@@ -133,6 +133,8 @@ pub const ALL: &[(&str, u16, &str)] = &[
     ("internal", 500, "A task of the server failed; the server is still up."),
     ("job_active", 409, "The job is running: stop it first."),
     ("jog_while_running", 409, "A job is running or held on the machine: stop it before a jog."),
+    ("keepout_crossed", 422, "A move of the G-code program goes through a keep-out box of the machine or of the job: the detail names the box and the line."),
+    ("keepout_unchecked", 422, "With keep-out boxes set, a line of the G-code program cannot be tested against them (another work system, a shifted zero, a move to a stored place, an arc outside the XY plane): the detail names the line."),
     ("laser_adjust_limit", 422, "A live adjustment of a laser job asks for more power, or a slower or a faster head, than the server or the machine allows for that job."),
     ("laser_adjust_off", 409, "The adjustment of a laser job that runs is off: laser_live_adjust is not on in server.cfg."),
     ("laser_estop_latched", 409, "An emergency stop latched the laser machine: nothing is prepared or started on it until an administrator releases it."),

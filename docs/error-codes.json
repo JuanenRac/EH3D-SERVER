@@ -605,6 +605,16 @@
     "status": 409
   },
   {
+    "code": "keepout_crossed",
+    "description": "A move of the G-code program goes through a keep-out box of the machine or of the job: the detail names the box and the line.",
+    "status": 422
+  },
+  {
+    "code": "keepout_unchecked",
+    "description": "With keep-out boxes set, a line of the G-code program cannot be tested against them (another work system, a shifted zero, a move to a stored place, an arc outside the XY plane): the detail names the line.",
+    "status": 422
+  },
+  {
     "code": "laser_adjust_limit",
     "description": "A live adjustment of a laser job asks for more power, or a slower or a faster head, than the server or the machine allows for that job.",
     "status": 422

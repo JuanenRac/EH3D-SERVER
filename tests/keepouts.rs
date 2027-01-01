@@ -253,3 +253,97 @@ async fn boxes_of_a_job_that_do_not_read_are_refused_and_no_job_is_kept() {
     let (_, jobs) = call(&s, Method::GET, "/api/v1/jobs", Some(&boss), None).await;
     assert_eq!(jobs, json!([]));
 }
+
+/// On the way of the first move of [`PROGRAM`] from (0, 0, 0), at the height of the table.
+const LOW: &str = "low 10 5 -1 20 15 6";
+
+/// What the server says of a new job of `request` on `m1`, for both routes that plan it: the status and the body of each.
+async fn planned(s: &Server, boss: &str, request: &Value) -> [(StatusCode, Value); 2] {
+    let preview = call(
+        s,
+        Method::POST,
+        "/api/v1/machines/m1/preview",
+        Some(boss),
+        Some(request.clone()),
+    )
+    .await;
+    let job = call(
+        s,
+        Method::POST,
+        "/api/v1/machines/m1/jobs",
+        Some(boss),
+        Some(request.clone()),
+    )
+    .await;
+    [preview, job]
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_through_a_box_of_the_machine_or_of_the_job_is_not_made_into_a_job() {
+    for (name, machine, job) in [
+        ("keepout-new-machine", &[LOW][..], &[][..]),
+        ("keepout-new-job", &[], &[LOW]),
+    ] {
+        let s = common::server(name);
+        let boss = admin(&s).await;
+        mill(&s, &boss, machine).await;
+        let request = json!({"kind": "gcode", "gcode": PROGRAM, "keepouts": job});
+        for (status, body) in planned(&s, &boss, &request).await {
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+            assert_eq!(body["error"], "keepout_crossed", "{body}");
+            let why = body["detail"].as_str().unwrap();
+            assert!(why.contains("box low") && why.contains("line 2"), "{why}");
+        }
+        let (_, jobs) = call(&s, Method::GET, "/api/v1/jobs", Some(&boss), None).await;
+        assert_eq!(jobs, json!([]));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_box_set_after_the_job_was_made_keeps_it_from_starting() {
+    let s = common::server("keepout-late");
+    let boss = admin(&s).await;
+    mill(&s, &boss, &[]).await;
+    let request = json!({"kind": "gcode", "gcode": PROGRAM});
+    let (status, job) = call(
+        &s,
+        Method::POST,
+        "/api/v1/machines/m1/jobs",
+        Some(&boss),
+        Some(request),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{job}");
+    let path = format!("/api/v1/jobs/{}", job["id"].as_str().unwrap());
+    let record = json!({"id": "m1", "name": "mill", "connection": {"kind": "demo"}, "tool_head": "spindle", "keepouts": [LOW]});
+    let (status, body) = put(&s, &boss, record).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = call(
+        &s,
+        Method::POST,
+        &format!("{path}/start"),
+        Some(&boss),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"], "keepout_crossed", "{body}");
+    let (_, job) = call(&s, Method::GET, &path, Some(&boss), None).await;
+    assert_eq!(job["state"], "ready", "{job}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_that_cannot_be_tested_is_refused_only_with_boxes_set() {
+    let s = common::server("keepout-unchecked");
+    let boss = admin(&s).await;
+    mill(&s, &boss, &[]).await;
+    let mut request = json!({"kind": "gcode", "gcode": "G55\nG0 X30\n"});
+    for (status, body) in planned(&s, &boss, &request).await {
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    request["keepouts"] = json!([FAR]);
+    for (status, body) in planned(&s, &boss, &request).await {
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["error"], "keepout_unchecked", "{body}");
+    }
+}

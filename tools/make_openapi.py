@@ -462,7 +462,7 @@ op("GET", "/fleet", "machines", "viewer", "Every machine at once, grouped by sta
 
 # -- jobs
 PLAN_ERR = ["bad_request", "no_work", "both_sources", "spindle_limit", "unknown_tool", "bad_tool", "bad_board", "out_of_table", "outside_course", "bad_ncd", "bad_dcf",
-            "bad_gcode", "bad_hole", "bad_path", "bad_rack", "bad_sorting", "cutter_does_not_fit", "too_big", "wrong_machine", "bad_keepout", "course_unknown"]
+            "bad_gcode", "bad_hole", "bad_path", "bad_rack", "bad_sorting", "cutter_does_not_fit", "too_big", "wrong_machine", "bad_keepout", "course_unknown", "keepout_crossed", "keepout_unchecked"]
 op("POST", "/machines/{id}/preview", "jobs", "operator", "Plan a job and show its view, creating nothing", scope="jobs:prepare", body="JobRequest",
    ok=(200, "JobView", "application/json"), errors=MACHINE_ERR + PLAN_ERR,
    example={"kind": "drill", "name": "board 1", "board_mm": 1.6, "tools": [{"number": 1, "feed_mm_min": 1000, "spindle_rpm": 24000}],

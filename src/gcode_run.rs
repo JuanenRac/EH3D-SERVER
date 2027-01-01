@@ -633,6 +633,40 @@ fn way_back_clear(
     refusal.map_or(Ok(()), |why| Err(format!("{REFUSED}: {why}")))
 }
 
+/// Whether the moves of the program keep out of the boxes of the machine and of the job, with the work zero the controller has now. Looked at before
+/// any line of the program goes out: a job that would go through a box is not started (or not resumed).
+fn program_clear(
+    c: &mut dyn Controller,
+    shared: &Shared,
+    lines: &[Entry],
+    preamble: usize,
+    resume: bool,
+) -> Result<(), String> {
+    let refused = if resume {
+        "the job is not resumed"
+    } else {
+        "the job is not started"
+    };
+    let own = &shared.options;
+    if own.keepouts.is_empty() && own.job_keepouts.is_empty() {
+        return Ok(());
+    }
+    let status = c
+        .status()
+        .map_err(|e| format!("{refused}: the state of the controller could not be read ({e})"))?;
+    let (at, work) = (status.machine_mm, status.work_mm);
+    let place = crate::keepout::Place {
+        machine_mm: [at[0], at[1], at[2]],
+        work_mm: [work[0], work[1], work[2]],
+    };
+    let boxes = [
+        (own.keepouts.as_slice(), own.keepout_margin_mm),
+        (own.job_keepouts.as_slice(), own.job_keepout_margin_mm),
+    ];
+    crate::keepout::program_refusal(lines, preamble, Some(place), &boxes)
+        .map_or(Ok(()), |no| Err(format!("{refused}: {}", no.why())))
+}
+
 /// Before a line of the sequence of a job that goes on that a person confirms apart (the power of the spindle or the laser, the way down into
 /// the work): waits for the machine to be still, then for the person, and looks once more that it is idle where it stood. `Ok(false)` when the
 /// job was cancelled meanwhile.
@@ -789,13 +823,16 @@ fn drive(
         let sequence = &lines[..preamble.min(lines.len())];
         resume_ready(c.as_mut(), shared, shared.options.expected_mm)?;
         way_back_clear(c.as_mut(), shared, sequence)?;
+        program_clear(c.as_mut(), shared, lines, preamble, resume)?;
         if !wait_held(shared, Hold::Resume) {
             return cancelled(c.as_mut(), shared);
         }
         resume_ready(c.as_mut(), shared, shared.options.expected_mm)?;
         way_back_clear(c.as_mut(), shared, sequence)?;
+        program_clear(c.as_mut(), shared, lines, preamble, resume)?;
     } else {
         alarm_of(c.as_mut())?;
+        program_clear(c.as_mut(), shared, lines, preamble, resume)?;
     }
     shared.set(GState::Running);
     for (i, entry) in lines.iter().enumerate() {
@@ -1617,6 +1654,45 @@ mod tests {
             "{why}"
         );
         assert!(said(&told).is_empty(), "{:?}", said(&told));
+    }
+
+    #[test]
+    fn a_job_is_not_started_when_its_program_goes_through_a_box_where_the_work_zero_puts_it() {
+        // the work zero is 100 mm along X: only a box there is in the way of the program
+        for (zone, crossed) in [
+            ("vise 110 5 -1 120 15 1", true),
+            ("low 10 5 -1 20 15 1", false),
+        ] {
+            let program = gcode::parse("G21 G90\nG0 X30 Y20\n", 0, false).unwrap();
+            let shared = Arc::new(Shared::with(RunOptions {
+                keepouts: vec![zone.to_string()],
+                ..Default::default()
+            }));
+            let told = Arc::new(Told::default());
+            *told.at.lock().unwrap() = [100.0, 0.0, 0.0];
+            let machine = Scripted {
+                inner: SimController::new(),
+                told: told.clone(),
+            };
+            let end = drive(
+                Box::new(machine),
+                &program.entries,
+                program.preamble,
+                program.resume,
+                Duration::from_secs(10),
+                &shared,
+            );
+            if crossed {
+                let why = end.unwrap_err();
+                assert!(
+                    why.starts_with("the job is not started") && why.contains("box vise"),
+                    "{why}"
+                );
+                assert!(said(&told).is_empty(), "{:?}", said(&told));
+            } else {
+                assert_eq!(end, Ok(GState::Done));
+            }
+        }
     }
 
     fn confirm_the_first_question(shared: &Shared) {
