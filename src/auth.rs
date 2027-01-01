@@ -1453,16 +1453,12 @@ impl Auth {
         }
     }
 
-    /// As [`Auth::use_motion`], for an order that needs the password typed whatever the login is (a phone switching an output on): true only when this login has
-    /// an unlock that still lasts, which then lasts `secs` from now.
-    pub fn use_typed_unlock(&mut self, token: &str, now: u64, secs: u64) -> bool {
-        match self.sessions.get_mut(&sha(token)) {
-            Some(s) if s.motion_until > now => {
-                s.motion_until = now + secs;
-                true
-            }
-            _ => false,
-        }
+    /// For an order that needs the password typed whatever the login is (a phone switching an output on): true only when this login has an unlock that still lasts.
+    /// Unlike [`Auth::use_motion`] it does not make the unlock last longer, so that a series of such orders does not keep the password valid for ever.
+    pub fn use_typed_unlock(&mut self, token: &str, now: u64) -> bool {
+        self.sessions
+            .get(&sha(token))
+            .is_some_and(|s| s.motion_until > now)
     }
 
     /// The login of `token` may not move a machine again until its password is typed.
@@ -2233,6 +2229,20 @@ mod tests {
             .unwrap();
         a.lock_motion(&studio);
         assert!(!a.use_motion(&studio, 2000, 300));
+    }
+
+    #[test]
+    fn an_order_that_needs_the_password_typed_does_not_make_the_unlock_last_longer() {
+        let (mut a, _) = set_up("auth-typed");
+        let (phone, ..) = a
+            .login_with("juan", "una-clave-larga", 1000, None, "android", 0)
+            .unwrap();
+        assert!(!a.use_typed_unlock(&phone, 1000), "never typed");
+        a.unlock_motion(&phone, "una-clave-larga", 1000, None, 300)
+            .unwrap();
+        assert!(a.use_typed_unlock(&phone, 1200));
+        assert!(a.use_typed_unlock(&phone, 1299));
+        assert!(!a.use_typed_unlock(&phone, 1300), "300 s after the password");
     }
 
     #[test]

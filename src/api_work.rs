@@ -650,11 +650,11 @@ pub(crate) fn need_motion(s: &Shared, token: &str) -> Result<(), ApiError> {
     ))
 }
 
-/// The login has typed its password lately, whatever it is (no login passes without, unlike [`need_motion`]).
+/// The login has typed its password lately, whatever it is (no login passes without, unlike [`need_motion`]). The order does not make the unlock last longer.
 pub(crate) fn need_typed_unlock(s: &Shared, token: &str) -> Result<(), ApiError> {
     if s.auth
         .locked()
-        .use_typed_unlock(token, crate::jobs::now(), s.cfg.motion_unlock_s)
+        .use_typed_unlock(token, crate::jobs::now())
     {
         return Ok(());
     }
