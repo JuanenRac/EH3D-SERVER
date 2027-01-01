@@ -25,6 +25,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- A laser controller set to report in inches (`$13=1`) had its positions read as millimetres. Before a job goes to a real controller the server now asks for its settings (`$$`), and with `$13=1`, or no list of settings, no line of the job is sent: set `$13=0` on the controller. Tried against a double of the controller, never on a machine.
 - A phone that had typed its password kept it valid for as long as it went on ordering: each order that switched an output of a pick-and-place head on, or that spoke for the head, started the time again. It now counts `motion_unlock_s` from when the password was typed.
 - After a check of the work through the camera the ring of LEDs came back white and with all its sectors. The tone or colour and the sectors it had are put back with its level.
 - On a machine whose queue starts by itself, a job queued after one that failed or was stopped started at once, maybe onto the part left there. It now waits for a person, also after a restart of the server.

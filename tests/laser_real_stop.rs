@@ -34,11 +34,15 @@ fn controller() -> (String, Arc<Mutex<Vec<u8>>>) {
                     all.lock().unwrap().push(one[0]);
                     if one[0] != b'?' {
                         line.push(one[0]);
-                        if one[0] == b'\n'
-                            && std::mem::take(&mut line) == b"G21G90G17G94G54M5S0\n"
-                            && c.write_all(b"ok\r\n").is_err()
-                        {
-                            break;
+                        if one[0] == b'\n' {
+                            let answer: &[u8] = match std::mem::take(&mut line).as_slice() {
+                                b"$$\n" => b"$13=0\r\nok\r\n",
+                                b"G21G90G17G94G54M5S0\n" => b"ok\r\n",
+                                _ => b"",
+                            };
+                            if c.write_all(answer).is_err() {
+                                break;
+                            }
                         }
                     }
                     if one[0] == b'?'

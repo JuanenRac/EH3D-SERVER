@@ -32,6 +32,9 @@ enum Origin {
 /// The line that goes before a job.
 const MODES_LINE: &str = "G21G90G17G94G54M5S0\n";
 
+/// The question about the settings that goes before it.
+const SETTINGS_LINE: &str = "$$\n";
+
 /// An idle controller whose head is at the machine position X12.5 Y3 with the work origin of `G54` at X2 Y1, so at the work position X10.5 Y2. The only line it
 /// answers is the one of the units and modes.
 fn controller(origin: Origin) -> (String, Arc<Mutex<Vec<u8>>>) {
@@ -53,9 +56,17 @@ fn controller(origin: Origin) -> (String, Arc<Mutex<Vec<u8>>>) {
                     all.lock().unwrap().push(one[0]);
                     if one[0] != b'?' {
                         line.push(one[0]);
-                        if one[0] == b'\n' && std::mem::take(&mut line) == MODES_LINE.as_bytes() {
-                            g54.store(true, Ordering::SeqCst);
-                            if c.write_all(b"ok\r\n").is_err() {
+                        if one[0] == b'\n' {
+                            let taken = std::mem::take(&mut line);
+                            let answer: &[u8] = if taken == MODES_LINE.as_bytes() {
+                                g54.store(true, Ordering::SeqCst);
+                                b"ok\r\n"
+                            } else if taken == SETTINGS_LINE.as_bytes() {
+                                b"$13=0\r\nok\r\n"
+                            } else {
+                                b""
+                            };
+                            if c.write_all(answer).is_err() {
                                 break;
                             }
                         }
@@ -244,6 +255,7 @@ async fn a_head_found_elsewhere_as_the_job_is_about_to_go_fails_it_with_nothing_
     assert!(
         text(&heard)
             .replace(MODES_LINE, "")
+            .replace(SETTINGS_LINE, "")
             .chars()
             .all(|c| c == '?'),
         "something of the job reached the controller: {:?}",
