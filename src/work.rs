@@ -446,6 +446,19 @@ impl WorkBook {
             .find(|j| j.machine == machine && j.state.active())
     }
 
+    /// Whether the last job that ran on the machine did not get to its end (failed or cancelled). It is read from the book, so it is still so after a restart.
+    pub fn left_unfinished(&self, machine: &str) -> bool {
+        self.list
+            .iter()
+            .filter(|j| {
+                j.machine == machine
+                    && j.state.finished()
+                    && j.history.iter().any(|h| h.state == WorkState::Running)
+            })
+            .max_by_key(|j| j.finished)
+            .is_some_and(|j| matches!(j.state, WorkState::Failed | WorkState::Cancelled))
+    }
+
     /// The place of a queued job among the queued jobs of its machine (1 is the next); 0 for a job that is not queued.
     pub fn position(&self, job: &WorkJob) -> usize {
         if job.state != WorkState::Queued {
@@ -729,6 +742,9 @@ const AUTO_START_TRIES: u32 = 3;
 
 /// A queued job the queue may start: its id, its machine, the kind of the machine and the id the plugin knows it by.
 type Queued = (String, String, String, String);
+
+const LEFT_UNFINISHED: &str =
+    "the job before did not get to its end: look at the machine, then start this one";
 
 /// Runs `work` in a thread of its own, unless the one an earlier call made for the same `key` still runs.
 fn apart(busy: &Arc<Mutex<HashSet<String>>>, key: String, work: impl FnOnce() + Send + 'static) {
@@ -1239,7 +1255,6 @@ impl AppState {
             .ok_or(Fail::Plugin(PluginError::UnknownMachine))
     }
 
-    /// The change of state that a person made, as the book keeps it and the stream tells it.
     /// A job that had started and did not get to its end may have left its part on the machine: a queue that starts by itself starts nothing more there until a
     /// person has looked and started the next job.
     fn hold_the_queue_after(self: &Arc<Self>, ended: &WorkJob) {
@@ -1262,12 +1277,7 @@ impl AppState {
                 .collect();
             waiting
                 .iter()
-                .filter_map(|id| {
-                    book.hold(
-                        id,
-                        "the job before did not get to its end: look at the machine, then start this one",
-                    )
-                })
+                .filter_map(|id| book.hold(id, LEFT_UNFINISHED))
                 .collect()
         };
         for job in held {
@@ -1619,6 +1629,14 @@ impl AppState {
             return;
         };
         if !plugin.auto_start(self, &machine) {
+            return;
+        }
+        // a job queued after the failure waits for a person as the ones that were waiting then do
+        if self.work.jobs.locked().left_unfinished(&machine) {
+            let held = self.work.jobs.locked().hold(&id, LEFT_UNFINISHED);
+            if let Some(job) = held {
+                self.announce_job("job.state", &job);
+            }
             return;
         }
         let waits = self

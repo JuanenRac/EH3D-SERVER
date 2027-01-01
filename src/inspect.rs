@@ -97,6 +97,34 @@ fn level_and_ceiling(body: &[u8]) -> Option<(bool, u32, u32)> {
     ))
 }
 
+/// The tone, the colour and the sectors the ring had, as words to send back with its level (empty when the node does not say them).
+fn look_of(body: &[u8]) -> String {
+    let Ok(v) = serde_json::from_slice::<Value>(body) else {
+        return String::new();
+    };
+    let mut look = String::new();
+    match v.get("tone").and_then(Value::as_str) {
+        // a colour of its own is set by saying the colour, not by the name of the tone
+        Some("custom") => {
+            if let Some(c) = v.get("color").and_then(Value::as_str) {
+                if c.len() == 6 && c.chars().all(|c| c.is_ascii_hexdigit()) {
+                    look.push_str(&format!("&color={c}"));
+                }
+            }
+        }
+        Some(t) if !t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') => {
+            look.push_str(&format!("&tone={t}"));
+        }
+        _ => {}
+    }
+    if let Some(s) = v.get("sectors").and_then(Value::as_u64) {
+        if (1..=0xff).contains(&s) {
+            look.push_str(&format!("&sectors=0x{s:02x}"));
+        }
+    }
+    look
+}
+
 /// The whole check.
 pub async fn run(
     address: &head::Place,
@@ -106,10 +134,12 @@ pub async fn run(
 ) -> Result<Report, InspectError> {
     // how the ring was, to put it back
     let mut before: Option<(bool, u32, u32)> = None;
+    let mut look = String::new();
     let mut ceiling = 80u32;
     if params.light_level.is_some() || params.cue {
         if let Ok((200, body)) = call(address, token, "GET", "/api/light").await {
             before = level_and_ceiling(&body);
+            look = look_of(&body);
             if let Some((_, _, c)) = before {
                 ceiling = c;
             }
@@ -174,9 +204,12 @@ pub async fn run(
     if params.restore_light {
         if let Some((was_on, was_level, _)) = before {
             let path = if was_on {
-                format!("/api/light?on=1&level={was_level}")
-            } else {
+                format!("/api/light?on=1&level={was_level}{look}")
+            } else if look.is_empty() {
                 "/api/light?on=0".to_string()
+            } else {
+                // off, but the next person who turns it on finds it as they left it
+                format!("/api/light?on=0&level={was_level}{look}")
             };
             let _ = call(address, token, "POST", &path).await;
         }
@@ -237,6 +270,20 @@ mod tests {
         assert!(failed.is_err());
         let last = seen.lock().unwrap().last().cloned().unwrap();
         assert!(last.starts_with("POST /api/light?on=0 "), "{last}");
+    }
+
+    #[test]
+    fn the_tone_and_the_sectors_of_the_ring_are_said_back() {
+        assert_eq!(
+            look_of(br#"{"tone":"warm","sectors":15,"color":"ffb060"}"#),
+            "&tone=warm&sectors=0x0f"
+        );
+        assert_eq!(
+            look_of(br#"{"tone":"custom","sectors":255,"color":"ff8800"}"#),
+            "&color=ff8800&sectors=0xff"
+        );
+        assert_eq!(look_of(br#"{"tone":"a b","sectors":0,"color":"zz"}"#), "");
+        assert_eq!(look_of(b"nope"), "");
     }
 
     #[test]

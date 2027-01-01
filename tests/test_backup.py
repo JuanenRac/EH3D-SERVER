@@ -6,6 +6,7 @@
 # EH3D-SERVER - tests/test_backup.py: the backup of the data folder (deploy/eh3d-backup.py).    python -I tests/test_backup.py
 import importlib.util
 import os
+import shutil
 import stat
 import tarfile
 import tempfile
@@ -127,6 +128,46 @@ class Backup(unittest.TestCase):
         self.assertEqual(B.main(["--config", str(cfg), "--restore", str(made)]), 1)
         self.assertEqual((self.source / "users.json").read_text(), "changed since")
         self.assertEqual(B.main(["--config", str(cfg), "--restore", str(made), "--server-stopped"]), 0)
+        self.assertEqual((self.source / "users.json").read_text(), '{"users": []}')
+
+    def test_with_a_passphrase_no_copy_in_clear_is_left_and_a_restore_opens_it(self):
+        secret = self.root / "passphrase"
+        secret.write_text("a long passphrase of the workshop\n")
+
+        def seal(passphrase_file, source, target, decrypt=False):
+            data = source.read_bytes()
+            target.write_bytes(bytes(b ^ 0x5A for b in data))
+
+        real, B.gpg = B.gpg, seal
+        try:
+            made = B.make_backup(self.source, self.dest, passphrase_file=secret)
+            self.assertTrue(made.name.endswith(".tar.gz.gpg") and B.NAME.match(made.name))
+            self.assertEqual([p.name for p in self.dest.iterdir()], [made.name], "no copy in clear is left")
+            with self.assertRaises(ValueError):
+                B.restore(self.source, made)
+            (self.source / "users.json").write_text("changed since")
+            B.restore(self.source, made, passphrase_file=secret)
+        finally:
+            B.gpg = real
+        self.assertEqual((self.source / "users.json").read_text(), '{"users": []}')
+
+    def test_a_copy_that_cannot_be_encrypted_is_not_kept_in_clear(self):
+        with self.assertRaises(ValueError):
+            B.make_backup(self.source, self.dest, passphrase_file=self.root / "missing")
+        self.assertEqual(list(self.dest.iterdir()), [])
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("gpg"), "needs gpg on a POSIX system")
+    def test_gpg_encrypts_the_copy_and_only_the_passphrase_opens_it(self):
+        secret = self.root / "passphrase"
+        secret.write_text("a long passphrase of the workshop\n")
+        made = B.make_backup(self.source, self.dest, passphrase_file=secret)
+        with self.assertRaises(tarfile.ReadError):
+            tarfile.open(made)
+        wrong = self.root / "wrong"
+        wrong.write_text("another passphrase\n")
+        with self.assertRaises(OSError):
+            B.restore(self.source, made, passphrase_file=wrong)
+        B.restore(self.source, made, passphrase_file=secret)
         self.assertEqual((self.source / "users.json").read_text(), '{"users": []}')
 
     def test_the_settings_are_read_and_mistakes_are_errors(self):

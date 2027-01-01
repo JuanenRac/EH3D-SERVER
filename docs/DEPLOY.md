@@ -54,6 +54,18 @@ Then log in, add the machine (`docs/API.md`) with the address and the token of i
 
 ## On the CM5, as a service
 
+One command does the whole installation from an unpacked release (verify it first, see "The first installation by hand") or from a build of your own:
+
+```bash
+sudo python3 deploy/eh3d-install.py install                          # from a build: --binary target/release/eh3d-server
+```
+
+It makes the account and the folders, copies the program, the units and the scripts of the nightly copy and of the updates, writes `server.cfg` only when there is none, turns them on, installs `unattended-upgrades` so that the security updates of the system are applied by themselves (the computer never restarts by itself; `--no-security-updates` leaves the system as it is) and waits for `GET /api/v1/health` to answer. The firewall is off unless you ask: `--firewall` (or a yes to the question at a terminal) installs `ufw`, allows SSH (port 22), 443, 18200 and 5353/udp (mDNS) and turns it on; `uninstall` leaves it on (`sudo ufw disable` turns it off). It can be run again; a server that is running is not restarted, because a restart stops the machines. The name of your file of signers, the HTTPS proxy and the passphrase of the copies stay yours to set up. `sudo python3 deploy/eh3d-install.py uninstall` removes the program and the units and keeps the data, the settings and the copies. The script is tried by `tests/test_deploy_files.py` with stand-ins; it has not been run on a real computer.
+
+A server that hangs without ending is not started again unless the two `Watchdog` lines of `eh3d-server.service` are turned on (`sudo systemctl edit eh3d-server`, or take out the `#` and reload). They are off from the factory: a program that is stuck may not be able to stop its machines, so decide it for your own machines.
+
+The same by hand:
+
 ```bash
 sudo useradd --system --home /var/lib/eh3d-server eh3d
 sudo install -d -o eh3d /var/lib/eh3d-server /etc/eh3d-server /opt/eh3d-server
@@ -65,7 +77,7 @@ sudo install deploy/eh3d-server.service /etc/systemd/system/
 sudo systemctl enable --now eh3d-server
 ```
 
-The unit stops the running jobs when the service stops (`systemctl stop` sends SIGTERM and the server stops the machines first, as it does on Ctrl-C; it has 90 seconds, more than the longest `grbl_stop_wait_s`): drilling, G-code, laser, CNC and the other jobs of the machine plugins, but **not a 3D printer, which goes on with its print**. From that moment nothing is started or resumed, restarts the server if it dies, and keeps it from writing anywhere but its data folder, the folder of the updates and the folder of its settings (`/etc/eh3d-server`, so that a client can change a setting of `server.cfg`, see below). It is also hardened: the files it writes can be read by its user only (`UMask=0077`), it belongs to the group `dialout` so it can open the serial ports of GRBL controllers, it cannot see the home folders, change the kernel, take new privileges or open sockets other than IP and unix ones. `PrivateDevices` is left off on purpose, because a controller on `/dev/ttyUSB0` is a device. If your system has no group `dialout`, change `SupplementaryGroups` to the group that owns the serial ports. A panic of one thread does not leave the server half dead: a lock that the panic left poisoned is taken over again and `GET /api/v1/health` says `degraded` from then on, which is the signal to look at the journal and restart.
+The unit stops the running jobs when the service stops (`systemctl stop` sends SIGTERM and the server stops the machines first, as it does on Ctrl-C; it has 90 seconds, more than the longest `grbl_stop_wait_s`): drilling, G-code, laser, CNC and the other jobs of the machine plugins, but **not a 3D printer, which goes on with its print**. From that moment nothing is started or resumed. The unit also restarts the server if it dies, and keeps it from writing anywhere but its data folder, the folder of the updates and the folder of its settings (`/etc/eh3d-server`, so that a client can change a setting of `server.cfg`, see below). It is also hardened: the files it writes can be read by its user only (`UMask=0077`), it belongs to the group `dialout` so it can open the serial ports of GRBL controllers, it cannot see the home folders, change the kernel, take new privileges or open sockets other than IP and unix ones. `PrivateDevices` is left off on purpose, because a controller on `/dev/ttyUSB0` is a device. If your system has no group `dialout`, change `SupplementaryGroups` to the group that owns the serial ports. A panic of one thread does not leave the server half dead: a lock that the panic left poisoned is taken over again and `GET /api/v1/health` says `degraded` from then on, which is the signal to look at the journal and restart.
 
 ### Changing settings from a client
 
@@ -123,9 +135,17 @@ sudo systemctl daemon-reload && sudo systemctl enable --now eh3d-backup.timer
 sudo systemctl start eh3d-backup.service && ls -l /var/backups/eh3d-server       # one now, to see it works
 ```
 
-To restore: stop the server (`sudo systemctl stop eh3d-server`), run `sudo /usr/local/lib/eh3d/eh3d-backup.py --config /etc/eh3d-server/backup.cfg --restore /var/backups/eh3d-server/eh3d-data-....tar.gz --server-stopped` and start the server. The copy is unpacked whole first, so a damaged one changes nothing; the data there was is moved aside (`eh3d-server.before-restore-<date>`), never removed, and the restored files are given to the owner of the old folder. Not tried on a server. The copies hold the password hashes and the tokens of the nodes: keep them as private as the data. A copy on the same disk does not protect against the disk: copy them elsewhere too. `python3 -I tests/test_backup.py` tests the script without systemd.
+To restore: stop the server (`sudo systemctl stop eh3d-server`), run `sudo /usr/local/lib/eh3d/eh3d-backup.py --config /etc/eh3d-server/backup.cfg --restore /var/backups/eh3d-server/eh3d-data-....tar.gz --server-stopped` and start the server. The copy is unpacked whole first, so a damaged one changes nothing; the data there was is moved aside (`eh3d-server.before-restore-<date>`), never removed, and the restored files are given to the owner of the old folder. Not tried on a server. **Encrypt the copies.** They hold the password hashes, the tokens of the nodes and the secrets of the second step. With `passphrase_file = /etc/eh3d-server/backup.passphrase` in `backup.cfg` each copy is encrypted with `gpg` (AES-256, `.tar.gz.gpg`) and no copy in clear is left; without it each run says the copy is not encrypted. Make the file with `sudo sh -c 'umask 077; openssl rand -base64 32 > /etc/eh3d-server/backup.passphrase'` and `sudo chown eh3d /etc/eh3d-server/backup.passphrase`, and keep the passphrase somewhere else too: without it a copy cannot be restored. The same command restores an encrypted copy. Keep the copies as private as the data. A copy on the same disk does not protect against the disk: copy them elsewhere too. `python3 -I tests/test_backup.py` tests the script without systemd.
 
-**An encrypted copy from Studio.** With the switch `backup_enabled` on (the security page of Studio, an administrator, or `backup_enabled = true` in `server.cfg`) an administrator can also download an encrypted backup of the data folder and restore it, without a shell (see `docs/API.md`). The copy of the timer above is not encrypted. A restore takes effect at the next start: `sudo systemctl restart eh3d-server`.
+**A copy that stops being made is said.** When the newest copy is more than 48 hours old, `GET /api/v1/system/health` warns with `backup_old` (`journalctl -u eh3d-backup` says why).
+
+**Building the computer again.** Only the programs of EH3D can be put back to the version before; the system itself cannot. If an update of the system leaves the computer not starting, write a new card or disk with Debian, install the server (above), stop it, restore the newest copy and start it. So the copies, and their passphrase, have to be somewhere else than this computer.
+
+**The disk is not encrypted.** Whoever takes the computer or its disk can read the users, the tokens of the nodes and the jobs: keep it where only you reach it, and encrypt every copy that leaves it.
+
+**SSH.** Nothing of EH3D changes how SSH is set up. To let in only keys: put your key on the computer (`ssh-copy-id`), check that you get in with it, then write `PasswordAuthentication no` and `PermitRootLogin no` in `/etc/ssh/sshd_config.d/10-keys-only.conf` and run `sudo systemctl reload ssh`. Keep one session open until a new one has worked.
+
+**An encrypted copy from Studio.** With the switch `backup_enabled` on (the security page of Studio, an administrator, or `backup_enabled = true` in `server.cfg`) an administrator can also download an encrypted backup of the data folder and restore it, without a shell (see `docs/API.md`). The copy of the timer above is encrypted only with `passphrase_file` (above). A restore takes effect at the next start: `sudo systemctl restart eh3d-server`.
 
 ### Who can read the data folder
 
@@ -157,7 +177,7 @@ Three records, all in the data folder or the journal, and none of them holds a p
 - **The log of the jobs**, `eh3d-jobs.log`, has a line when a job starts (the job, its machine and how it is reached, who asked for it and who started it, a short hash and the size of the request so that two runs of the same file can be told from two different files, the holes or paths, the items, the estimate) and a line when it ends (`result`, `message`, how far it got, who stopped it, and the real duration against the estimate). It is plain text for whoever has to find out why a job failed.
 - **Who started and who stopped a job** are `started_by` and `stopped_by` in the job itself (`GET /api/v1/jobs`), so the Studio and the apps show them.
 
-`audit.jsonl` and `eh3d-jobs.log` are set aside as `<name>.1` at `log_max_kb` kilobytes, keeping one older copy, so they cannot fill the card. The data folder backup (below) includes them.
+`audit.jsonl` and `eh3d-jobs.log` are set aside as `<name>.1` at `log_max_kb` kilobytes, so they cannot fill the card: the job log keeps that one older copy, the audit four. The data folder backup (below) includes them.
 
 ## Health check
 

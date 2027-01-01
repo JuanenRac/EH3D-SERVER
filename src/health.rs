@@ -12,6 +12,71 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
+/// The days before the end of the certificate from which it is warned about.
+pub const CERTIFICATE_WARN_DAYS: u64 = 30;
+
+/// Whether the certificate that ends at `not_after` has to be made again soon, or has ended already.
+pub fn certificate_ends_soon(not_after: u64, now: u64) -> bool {
+    not_after.saturating_sub(now) <= CERTIFICATE_WARN_DAYS * 86_400
+}
+
+/// What `timedatectl` answers about the clock: `yes` or `no`; anything else says nothing.
+#[cfg(any(target_os = "linux", test))]
+fn clock_answer(text: &str) -> Option<bool> {
+    match text.trim() {
+        "yes" => Some(true),
+        "no" => Some(false),
+        _ => None,
+    }
+}
+
+/// Whether the clock of the computer is kept in step with a time server (it works with `systemd-timesyncd` and with chrony); `None` where it cannot be asked.
+#[cfg(target_os = "linux")]
+fn clock_synchronized() -> Option<bool> {
+    let out = std::process::Command::new("timedatectl")
+        .args(["show", "-p", "NTPSynchronized", "--value"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    clock_answer(&String::from_utf8_lossy(&out.stdout))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn clock_synchronized() -> Option<bool> {
+    None
+}
+
+/// The hours without a new copy of the data from which it is warned about: the copy is nightly, so two nights have failed.
+pub const BACKUP_WARN_HOURS: u64 = 48;
+
+/// The folder of the nightly copies: `dest` of `backup.cfg`, else the usual one.
+fn backup_folder(backup_cfg: &str) -> std::path::PathBuf {
+    backup_cfg
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .find(|(key, _)| key.trim() == "dest")
+        .map_or("/var/backups/eh3d-server", |(_, value)| value.trim())
+        .into()
+}
+
+/// How many hours ago the newest copy in `folder` was made; with no copy yet, how long the folder has been as it is. `None` where there is no such folder
+/// (no nightly copy is set up) or it cannot be read.
+fn backup_age_hours(folder: &Path, now: std::time::SystemTime) -> Option<u64> {
+    let newest = std::fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with("eh3d-data-")
+                && (name.ends_with(".tar.gz") || name.ends_with(".tar.gz.gpg"))
+        })
+        .filter_map(|entry| entry.metadata().and_then(|m| m.modified()).ok())
+        .max()
+        .or_else(|| std::fs::metadata(folder).and_then(|m| m.modified()).ok())?;
+    Some(now.duration_since(newest).unwrap_or_default().as_secs() / 3600)
+}
+
 /// The share of memory in use, in per cent, from which it is warned about.
 pub const MEMORY_WARN_PCT: f64 = 90.0;
 
@@ -228,6 +293,13 @@ pub fn warnings(figures: &Value, disk_warn_pct: u64, temp_warn_c: u64) -> Vec<&'
     if over(&figures["memory"]["used_pct"], MEMORY_WARN_PCT) {
         found.push("memory_high");
     }
+    // codes of the log-in and expiry dates go wrong with a clock that is off
+    if figures["clock_synchronized"].as_bool() == Some(false) {
+        found.push("clock_not_synced");
+    }
+    if over(&figures["backup_age_hours"], BACKUP_WARN_HOURS as f64) {
+        found.push("backup_old");
+    }
     found
 }
 
@@ -256,6 +328,11 @@ pub fn figures(data_dir: &Path) -> Value {
         // on Windows that path would be a folder of the current drive
         "temperature_c": (!cfg!(windows)).then(|| temperature(Path::new("/sys/class/thermal"))).flatten(),
         "process": process,
+        "clock_synchronized": clock_synchronized(),
+        "backup_age_hours": backup_age_hours(
+            &backup_folder(&read("/etc/eh3d-server/backup.cfg").unwrap_or_default()),
+            std::time::SystemTime::now(),
+        ),
     })
 }
 
@@ -325,6 +402,47 @@ mod tests {
             .join("eh3d-health-no-such-folder")
             .join("x");
         assert_eq!(disk_of(&missing), None);
+    }
+
+    #[test]
+    fn a_clock_that_is_not_kept_in_step_and_a_certificate_near_its_end_are_seen() {
+        assert_eq!(clock_answer("no\n"), Some(false));
+        assert_eq!(clock_answer("yes\n"), Some(true));
+        assert_eq!(clock_answer(""), None);
+        let off = json!({"clock_synchronized": false});
+        assert_eq!(warnings(&off, 90, 80), vec!["clock_not_synced"]);
+        assert!(warnings(&json!({"clock_synchronized": null}), 90, 80).is_empty());
+        let now = 1_000_000;
+        assert!(certificate_ends_soon(now + 10 * 86_400, now));
+        assert!(certificate_ends_soon(now - 1, now));
+        assert!(!certificate_ends_soon(now + 31 * 86_400, now));
+    }
+
+    #[test]
+    fn a_nightly_copy_that_has_not_been_made_for_two_days_is_warned_about() {
+        assert_eq!(
+            backup_folder("# x\nkeep = 3\ndest = /mnt/copies\n"),
+            std::path::PathBuf::from("/mnt/copies")
+        );
+        assert_eq!(
+            backup_folder(""),
+            std::path::PathBuf::from("/var/backups/eh3d-server")
+        );
+        let dir = std::env::temp_dir().join(format!("eh3d-copies-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let now = std::time::SystemTime::now();
+        assert_eq!(backup_age_hours(&dir, now), None);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("eh3d-data-20000101-000000.tar.gz.gpg"), "x").unwrap();
+        let later = now + Duration::from_secs(72 * 3600);
+        assert!(backup_age_hours(&dir, later).is_some_and(|h| (71..=72).contains(&h)));
+        assert_eq!(
+            warnings(&json!({"backup_age_hours": 72}), 90, 80),
+            vec!["backup_old"]
+        );
+        assert!(warnings(&json!({"backup_age_hours": 20}), 90, 80).is_empty());
+        assert!(warnings(&json!({"backup_age_hours": null}), 90, 80).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

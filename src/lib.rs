@@ -130,4 +130,5 @@ pub mod tls_pin;
 pub mod totp;
 pub mod updates;
 pub mod voice;
+pub mod watchdog;
 pub mod work;

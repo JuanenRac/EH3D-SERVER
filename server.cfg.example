@@ -299,7 +299,7 @@ events_idle_s = 90
 audit_file = true
 # Write a line at the start and at the end of every job to eh3d-jobs.log in the data folder (which file, which machine and connection, how it ended, how long it took against the estimate), for diagnosing failures afterwards.
 job_log = true
-# The size in kilobytes (16 to 1048576) at which audit.jsonl and eh3d-jobs.log are set aside as <name>.1 (one older copy is kept) and a new file starts.
+# The size in kilobytes (16 to 1048576) at which audit.jsonl and eh3d-jobs.log are set aside as <name>.1 and a new file starts (the job log keeps that one older copy, the audit four).
 log_max_kb = 1024
 # The most places a request may name in the rack of a drilling or routing job, in rack.first and in the entries of rack.slots (1 to 14, the tool changer of the machines has fourteen).
 rack_max_slots = 14

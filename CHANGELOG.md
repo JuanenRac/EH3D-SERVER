@@ -13,12 +13,23 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- The nightly copy of the data can be encrypted: with `passphrase_file` in `backup.cfg` it is sealed with `gpg` (AES-256) and no copy in clear is left; without it each run says the copy is not encrypted.
+- systemd can start again a server that hangs without ending (`WatchdogSec` in the unit, off from the factory).
+- The lines of the audit are chained, so a line changed, taken out or put in between is seen (`chain_broken` in `GET /api/v1/audit`), and four older files of the audit are kept instead of one.
+- The health of the computer warns (`backup_old`) when no nightly copy has been made for 48 hours; the guide says how to build the computer again from a copy, that the disk is not encrypted and how to let SSH in with keys only.
+- The installer can turn on the firewall (`--firewall`, or a yes at a terminal; off otherwise), allowing SSH first.
+- `deploy/eh3d-install.py` installs the server with one command, with its units, its nightly copy and the security updates of the system (never a restart by itself), and `uninstall` takes it off keeping the data, the settings and the copies. Tried with stand-ins only.
 - `eh3d-backup.py --restore COPY --server-stopped` puts the data of a nightly copy back: it is unpacked whole first and the data there was is moved aside. Restoring was by hand.
 - A person can acknowledge a fault or the safe state of a pick-and-place head node through the server (`POST /api/v1/pnp/nodes/:id/ack`), with the password typed again and no job on its machine. No stop changes. Tried against a node in memory only.
 - The node of the drill head can be reached over HTTPS: `head_address = https://host` and `head_certificate` (the SHA-256 fingerprint of its certificate) in the configuration of the machine. The token is sent only after the node showed that certificate, and never over plain HTTP for such a machine.
 
 ### Fixed
 
+- A phone that had typed its password kept it valid for as long as it went on ordering: each order that switched an output of a pick-and-place head on, or that spoke for the head, started the time again. It now counts `motion_unlock_s` from when the password was typed.
+- After a check of the work through the camera the ring of LEDs came back white and with all its sectors. The tone or colour and the sectors it had are put back with its level.
+- On a machine whose queue starts by itself, a job queued after one that failed or was stopped started at once, maybe onto the part left there. It now waits for a person, also after a restart of the server.
+- Nothing told that the certificate of the server was about to end, until the browser and the phones refused it. The health of the computer gives its end and warns 30 days before (`certificate_expiring`).
+- Nothing told that the clock of the computer was not kept in step, which breaks the codes of the second step and the expiry of the logins. The health warns `clock_not_synced`.
 - The feeders of a pick-and-place machine, their counts and calibrations and its counters were lost at every restart of the server; they are now kept in `pnp-machines.json`, which the backups carry.
 - The live channel (`/api/v1/events`) took any number of clients. It now takes `events_clients_max` (32) of them, and one more is refused with `429 too_many_clients`.
 - Making a user or changing a password worked the new password out with the accounts locked, which every request, a stop too, waits on.

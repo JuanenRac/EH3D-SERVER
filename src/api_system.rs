@@ -131,11 +131,23 @@ impl Drop for Turn {
 
 fn health_of(s: &Shared) -> Value {
     let mut answer = crate::health::figures(&s.cfg.data_dir);
-    let warnings = crate::health::warnings(
+    let mut warnings = crate::health::warnings(
         &answer,
         s.cfg.health_disk_warn_pct,
         s.cfg.health_temp_warn_c,
     );
+    let certificate_ends = s
+        .cfg
+        .tls_cert_file
+        .as_ref()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|pem| crate::api_auth::pem_not_after(&pem));
+    if certificate_ends
+        .is_some_and(|end| crate::health::certificate_ends_soon(end, crate::jobs::now()))
+    {
+        warnings.push("certificate_expiring");
+    }
+    answer["certificate_expires_at"] = json!(certificate_ends);
     answer["at"] = json!(crate::jobs::now());
     answer["uptime_s"] = json!(s.started.elapsed().as_secs());
     answer["os"] = json!(std::env::consts::OS);
