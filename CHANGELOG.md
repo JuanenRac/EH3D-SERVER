@@ -25,6 +25,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- A G-code job went to a GRBL controller that reports in inches (`$13=1`), and the place a stop recorded, the keep-out boxes and the way back of the job were read wrong. The job is now refused before any line of it goes out. Tried with a simulated controller only.
 - A G-code job on a GRBL controller in check mode or asleep was told as done although nothing had moved. It now fails and says which of the two it is, and no line is sent to one that is in that state from the start.
 - A 3D print that was running when the server restarted was only told as failed. It now says that the printer may still be printing it and that the server no longer follows it.
 - Refused requests sent one after another could push the older lines of the audit out of its files. Twenty from one address are written in a minute; the rest are counted and told in one `denied_more` line with the next refusal after that minute.

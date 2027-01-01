@@ -244,11 +244,31 @@ fn open_grbl(
     let for_resume = handle.clone();
     *shared.resume_now.locked() = Some(Box::new(move || for_resume.resume()));
     *shared.stopper.locked() = Some(handle);
-    Ok(Box::new(
-        GrblController::new(link)
-            .with_timeouts(timeouts)
-            .with_spindle_stop_on_pause(door),
-    ))
+    let mut controller = GrblController::new(link)
+        .with_timeouts(timeouts)
+        .with_spindle_stop_on_pause(door);
+    in_millimetres(&mut controller)?;
+    Ok(Box::new(controller))
+}
+
+/// A job goes only to a controller that reports in millimetres: with `$13=1` the place a stop records, the keep-out boxes and the way back of a job
+/// that goes on would all be read wrong. Nothing is sent but the requests of the state and of the settings.
+#[cfg(any(test, feature = "serial"))]
+fn in_millimetres<T: eh3d_controller::grbl::LineTransport>(
+    c: &mut eh3d_controller::grbl::GrblController<T>,
+) -> Result<(), String> {
+    // the state first: a board that restarted when its port was opened is answering again once it has told it
+    c.status()
+        .map_err(|e| format!("the state of the controller could not be read ({e})"))?;
+    c.max_travel()
+        .map_err(|e| format!("the settings of the controller could not be read ($$): {e}"))?;
+    if c.reports_in_inches() {
+        return Err(
+            "the controller reports in inches ($13=1): set $13=0 on it; no line of the job was sent"
+                .into(),
+        );
+    }
+    Ok(())
 }
 
 #[cfg(not(feature = "serial"))]
@@ -2203,6 +2223,31 @@ mod tests {
             );
         }
         report
+    }
+
+    /// The simulated GRBL with its list of settings saying `$13` as given.
+    struct Units(GrblDevice, &'static str);
+
+    impl Device for Units {
+        fn input(&mut self, bytes: &[u8]) -> Vec<u8> {
+            let answer = String::from_utf8_lossy(&self.0.input(bytes)).to_string();
+            answer
+                .replace("$100=", &format!("$13={}\n$100=", self.1))
+                .into_bytes()
+        }
+    }
+
+    #[test]
+    fn a_job_is_not_opened_on_a_controller_that_reports_in_inches() {
+        for (unit, taken) in [("0", true), ("1", false)] {
+            let device = Units(GrblDevice::new(Flavor::Grbl), unit);
+            let mut c = GrblController::new(WireLink::new(device, Impair::clean()));
+            let checked = in_millimetres(&mut c);
+            assert_eq!(checked.is_ok(), taken, "$13={unit}: {checked:?}");
+            if let Err(why) = checked {
+                assert!(why.contains("inches"), "{why}");
+            }
+        }
     }
 
     /// A job on a connection to the simulated machine, as `open_grbl` makes it: the port shared with the stop.
