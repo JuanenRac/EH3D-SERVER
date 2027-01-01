@@ -2242,7 +2242,10 @@ mod tests {
             .unwrap();
         assert!(a.use_typed_unlock(&phone, 1200));
         assert!(a.use_typed_unlock(&phone, 1299));
-        assert!(!a.use_typed_unlock(&phone, 1300), "300 s after the password");
+        assert!(
+            !a.use_typed_unlock(&phone, 1300),
+            "300 s after the password"
+        );
     }
 
     #[test]

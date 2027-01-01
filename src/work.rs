@@ -1277,9 +1277,7 @@ impl AppState {
                 .collect();
             waiting
                 .iter()
-                .filter_map(|id| {
-                    book.hold(id, LEFT_UNFINISHED)
-                })
+                .filter_map(|id| book.hold(id, LEFT_UNFINISHED))
                 .collect()
         };
         for job in held {

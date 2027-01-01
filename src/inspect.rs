@@ -282,10 +282,7 @@ mod tests {
             look_of(br#"{"tone":"custom","sectors":255,"color":"ff8800"}"#),
             "&color=ff8800&sectors=0xff"
         );
-        assert_eq!(
-            look_of(br#"{"tone":"a b","sectors":0,"color":"zz"}"#),
-            ""
-        );
+        assert_eq!(look_of(br#"{"tone":"a b","sectors":0,"color":"zz"}"#), "");
         assert_eq!(look_of(b"nope"), "");
     }
 
