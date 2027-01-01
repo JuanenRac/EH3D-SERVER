@@ -79,6 +79,49 @@ async fn emergency_stop(s: &Server, token: &str, id: &str) {
     assert_eq!(status, StatusCode::OK, "{body}");
 }
 
+/// Gives every `bed_x_mm` of a file a value the printer does not take.
+fn spoil(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            for (key, value) in map.iter_mut() {
+                if key == "bed_x_mm" {
+                    *value = json!(5);
+                } else {
+                    spoil(value);
+                }
+            }
+        }
+        Value::Array(list) => list.iter_mut().for_each(spoil),
+        _ => {}
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_emergency_stop_of_a_printer_whose_settings_cannot_be_read_is_answered_as_a_stop() {
+    let s = common::server("safety-bad-settings");
+    let boss = admin(&s).await;
+    make_machine(&s, &boss, "p1", "printer3d", json!({"bed_x_mm": 200})).await;
+    // a value the server would not have taken, as a file written by hand or by another version may hold
+    let path = s.dir.join("work-machines.json");
+    let mut kept: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    spoil(&mut kept);
+    std::fs::write(&path, serde_json::to_vec(&kept).unwrap()).unwrap();
+    let (again, boss) = restarted(&s).await;
+    let (status, body) = call(
+        &again,
+        Method::POST,
+        "/api/v1/work/machines/p1/emergency-stop",
+        Some(&boss),
+        None,
+    )
+    .await;
+    // not a refused request: the answer of a stop, which says that nothing was sent
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["ok"], false, "{body}");
+    assert_eq!(body["stopped"], false, "{body}");
+    assert!(body.to_string().contains("physical stop"), "{body}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_emergency_stop_latches_a_laser_that_has_no_job() {
     let s = common::server("safety-laser-latch");
