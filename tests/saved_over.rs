@@ -221,6 +221,17 @@ async fn a_queue_that_starts_by_itself_waits_for_a_person_after_a_print_that_was
         (json!("queued"), json!(true)),
         "{now}"
     );
+    // and so does a print that is queued after the one that was stopped
+    let third = queue_print(&s, &operator).await;
+    for _ in 0..3 {
+        s.state.work_refresh_all();
+    }
+    let late: Value = shown(&s, &operator, &third).await;
+    assert_eq!(
+        (late["state"].clone(), late["held"].clone()),
+        (json!("queued"), json!(true)),
+        "{late}"
+    );
     let (status, body) = call(
         &s,
         Method::POST,
