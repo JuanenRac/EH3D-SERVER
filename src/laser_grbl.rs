@@ -2117,8 +2117,9 @@ mod tests {
             assert_eq!(job.found_elsewhere(), None);
         }
         // a list without $13 is a controller that reports in millimetres
-        let mut g = FakeTransport::new(128);
-        g.settings = Some(&["$0=10"]);
+        let origin = VecDeque::from(["<Idle|WPos:0.000,0.000,0.000>"]);
+        let mut g = Reports(FakeTransport::new(128), origin);
+        g.0.settings = Some(&["$0=10"]);
         let job = RealJob::checked("w18", "ana", program(3), (0.0, 0.0));
         assert_eq!(
             stream_job(&mut g, &job, quick(), |_| Ok(())),
