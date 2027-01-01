@@ -635,6 +635,11 @@
     "status": 422
   },
   {
+    "code": "laser_position_changed",
+    "description": "The head of the laser machine is more than 0.1 mm from where the job was analysed: no line of the job is sent, the server takes the position the controller reports and the job has to be prepared again.",
+    "status": 409
+  },
+  {
     "code": "laser_power_limit",
     "description": "The job asks for more power (S) than the limit of the laser machine (power_limit_pct of max_s) and the machine is set to reject it.",
     "status": 422

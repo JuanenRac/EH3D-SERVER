@@ -1880,6 +1880,8 @@ struct MachineNow {
 
 struct LaserJob {
     machine: String,
+    /// Where the head was taken to be when the job was analysed.
+    start: (f64, f64),
     kind: &'static str,
     steps: Vec<Step>,
     cumulative: Vec<f64>,
@@ -2058,6 +2060,14 @@ pub(crate) fn estop_latched() -> PluginError {
     })
 }
 
+/// The refusal of a job whose machine has its head elsewhere than where the job was analysed from.
+pub(crate) fn position_changed(detail: String) -> PluginError {
+    PluginError::from(LaserError {
+        code: "laser_position_changed",
+        detail,
+    })
+}
+
 fn lost() -> PluginError {
     PluginError::Failed("the laser machine lost the job (the server restarted)".into())
 }
@@ -2110,6 +2120,32 @@ impl LaserEngine {
             Err(std::sync::TryLockError::WouldBlock) => return None,
         };
         Some(held.get(machine).is_some_and(|m| m.latched))
+    }
+
+    /// Where the head was taken to be when the job was analysed.
+    pub fn analysed_from(&self, native_id: &str) -> Option<(f64, f64)> {
+        self.jobs.locked().get(native_id).map(|j| j.start)
+    }
+
+    /// Takes the position the controller of the machine reports for where its head is: the next job is analysed from there.
+    pub fn adopt_position(&self, machine: &str, (x, y): (f64, f64)) {
+        let mut now = self.now.locked();
+        let rt = now.entry(machine.to_string()).or_default();
+        rt.x = x;
+        rt.y = y;
+    }
+
+    /// [`Self::adopt_position`] for a job on the controller that was not sent because the head was elsewhere; only once, before the job is taken as ended.
+    pub fn adopt_for(&self, native_id: &str, found: (f64, f64)) {
+        let machine = self
+            .jobs
+            .locked()
+            .get(native_id)
+            .filter(|j| !j.state.finished())
+            .map(|j| j.machine.clone());
+        if let Some(machine) = machine {
+            self.adopt_position(&machine, found);
+        }
     }
 
     /// Whether the machine is latched by an emergency stop.
@@ -2295,6 +2331,7 @@ impl LaserEngine {
             native_id.clone(),
             LaserJob {
                 machine: machine.to_string(),
+                start,
                 kind: kind_name,
                 steps: analysis.steps,
                 cumulative,

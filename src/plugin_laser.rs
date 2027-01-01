@@ -15,7 +15,9 @@ use serde_json::{json, Map, Value};
 
 use crate::auth::Identity;
 use crate::laser::{LaserConfig, LaserEngine, MAX_LINES, SETTINGS_HELP};
-use crate::laser_grbl::{override_steps, RealJob, RealState, Refused, RESET_OVERRIDES};
+use crate::laser_grbl::{
+    moved_detail, override_steps, same_place, RealJob, RealState, Refused, MODES, RESET_OVERRIDES,
+};
 use crate::plugins::{
     work_machine_ids, work_machine_settings, MachineInfo, MachinePlugin, MachineRoute, PluginError,
     PluginResult, PluginStatus, Prepared, WorkState,
@@ -86,6 +88,10 @@ impl LaserPlugin {
             return;
         };
         let state = job.state();
+        // not sent because the head is elsewhere: the server takes where it is before the job is told as ended
+        if let Some(found) = job.found_elsewhere() {
+            self.engine.adopt_for(native_id, found);
+        }
         let end = match &state {
             RealState::Done => Some((WorkState::Done, String::new())),
             RealState::Stopped(m) => Some((WorkState::Cancelled, m.clone())),
@@ -258,7 +264,7 @@ impl MachinePlugin for LaserPlugin {
             "confirm": false,
             "stop": true,
             "stop_is": "emergency stop: the job ends at once and the machine is latched until an administrator releases it (POST .../laser/release); on a real controller the feed hold and the soft reset go to it",
-            "real_controller": "with laser_grbl_jobs on in server.cfg and grbl_link = tcp, the jobs go to the GRBL controller of the machine: nothing is sent while it is in alarm or not idle, the lines go with its receive buffer counted (grbl_rx_buffer_bytes), the first error or alarm ends the job with a feed hold and a soft reset, and every such job starts only with an authorization of its hash; POST .../emergency-stop sends the feed hold and the soft reset at any time",
+            "real_controller": "with laser_grbl_jobs on in server.cfg and grbl_link = tcp, the jobs go to the GRBL controller of the machine: nothing is sent while it is in alarm, not idle or its head is more than 0.1 mm from where the job was analysed (laser_position_changed), the lines go with its receive buffer counted (grbl_rx_buffer_bytes), the first error or alarm ends the job with a feed hold and a soft reset, and every such job starts only with an authorization of its hash; POST .../emergency-stop sends the feed hold and the soft reset at any time",
             "progress": "lines",
             "settings": settings,
             "limits": { "lines": MAX_LINES },
@@ -343,7 +349,12 @@ impl MachinePlugin for LaserPlugin {
         _by: &str,
     ) -> PluginResult<Prepared> {
         let cfg = self.config(st, machine)?;
-        self.engine.prepare(machine, &cfg, request)
+        let mut prepared = self.engine.prepare(machine, &cfg, request)?;
+        if Self::real(st, &cfg) {
+            // what goes to the controller before the first line of the job, said in its summary
+            prepared.view["modes_set_first"] = json!(MODES);
+        }
+        Ok(prepared)
     }
 
     fn start(
@@ -358,6 +369,26 @@ impl MachinePlugin for LaserPlugin {
         if !Self::real(st, &cfg) {
             return self.engine.start(machine, native_id);
         }
+        // a job analysed from elsewhere than where the controller says its head is does not go: the server takes that place and the job is prepared again. The link
+        // looks again before the first byte, so a head moved after the last report does not get the job either
+        let analysed = self.engine.analysed_from(native_id).unwrap_or_default();
+        let found = self.links.idle_position(machine, &cfg);
+        if let Some(found) = found.filter(|f| !same_place(analysed, *f)) {
+            if !self.engine.latched(machine) {
+                self.engine.adopt_position(machine, found);
+                st.audit.event(
+                    "laser_grbl_job",
+                    &[
+                        ("machine", machine),
+                        ("state", "job_refused_position"),
+                        ("detail", &moved_detail(analysed, found)),
+                    ],
+                );
+                return Err(crate::laser::position_changed(moved_detail(
+                    analysed, found,
+                )));
+            }
+        }
         // the job goes to the real controller: the link sends it at its next turn and the engine follows the lines it answers. The engine takes it first: it is who
         // looks at the latch of an emergency stop, and nothing is handed to the link before it said yes
         let lines = self.engine.start_real(machine, native_id)?;
@@ -367,11 +398,11 @@ impl MachinePlugin for LaserPlugin {
         }
         let total = lines.len().to_string();
         // asked again with the jobs of the link in hand: a stop that arrived meanwhile has either latched the machine by now or finds the job there
-        let handed =
-            self.links
-                .submit_if(machine, RealJob::with_modes(native_id, by, lines), || {
-                    self.engine.may_send(native_id)
-                });
+        let handed = self.links.submit_if(
+            machine,
+            RealJob::checked(native_id, by, lines, analysed),
+            || self.engine.may_send(native_id),
+        );
         if let Err(why) = handed {
             self.engine.not_sent(native_id);
             return Err(match why {

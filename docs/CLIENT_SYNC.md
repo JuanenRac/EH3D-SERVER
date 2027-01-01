@@ -370,3 +370,18 @@ Pending to be synchronized: Studio, the Android app, the iOS app, and the progra
 * A job of a queue that starts by itself may become `held` after another job of the machine did not get to its end; its `message` says why: show it.
 
 Pending to be synchronized: Studio (the `If-Match` of the machine page and the copy of the settings contract). The phone applications do not save machines.
+
+## A laser whose head is not where its job was analysed
+
+One new error code, `laser_position_changed` (409), answered by `POST /api/v1/work/jobs/{id}/start` on a laser whose jobs go to its controller; a job that fails for it later has a `message` beginning with `laser_position_changed:`. The server has already taken the position of the controller: a client shows the words of the code, never repeats the start and offers to prepare the job again. Copy `docs/error-codes.json` and regenerate the client of `docs/openapi.json`. The sentence in the eight languages:
+
+| Language | Sentence |
+|---|---|
+| `en` | The laser head is not where it was when the job was analysed. Nothing was sent; prepare the job again. |
+| `es` | El cabezal del láser no está donde estaba al analizar el trabajo. No se ha enviado nada; vuelve a preparar el trabajo. |
+| `de` | Der Laserkopf ist nicht dort, wo er bei der Analyse des Auftrags war. Es wurde nichts gesendet; bereiten Sie den Auftrag erneut vor. |
+| `fr` | La tête laser n'est pas là où elle était lors de l'analyse de la tâche. Rien n'a été envoyé ; préparez à nouveau la tâche. |
+| `it` | La testa laser non è dove si trovava quando il lavoro è stato analizzato. Non è stato inviato nulla; prepara di nuovo il lavoro. |
+| `pt` | A cabeça do laser não está onde estava quando o trabalho foi analisado. Nada foi enviado; prepare o trabalho novamente. |
+| `ja` | レーザーヘッドがジョブを解析したときの位置にありません。何も送信していません。ジョブをもう一度準備してください。 |
+| `zh` | 激光头不在分析作业时的位置。没有发送任何内容；请重新准备作业。 |
