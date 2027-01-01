@@ -823,7 +823,8 @@ impl AppState {
                     .locked()
                     .active_on(&m.id)
                     .map(|j| j.id.clone());
-                let detail = mark_simulator(&capabilities, plugin.detail(self, &m.id));
+                let simulated = plugin.simulated(self, &m.id);
+                let detail = mark_simulator(&capabilities, plugin.detail(self, &m.id), simulated);
                 let mut view = json!({
                     "id": m.id, "name": m.name, "plugin": plugin.kind(), "state": m.state,
                     "job": job, "capabilities": capabilities,
@@ -1706,9 +1707,10 @@ impl AppState {
     }
 }
 
-/// What the detail of a machine of a plugin that has only run against a simulator says about itself: `evidence` is `simulator` and `simulator_only` is true, so that no
-/// client shows such a machine as proven on hardware. A plugin with other evidence (or none) keeps its detail as it was.
-pub(crate) fn mark_simulator(capabilities: &Value, detail: Value) -> Value {
+/// What the detail of a machine of a plugin that has only run against a simulator says about itself: `evidence` is `simulator` (how proven the program is), so that
+/// no client shows such a machine as proven on hardware, and `simulated` (with `simulator_only`, the name the clients read) says whether this machine is only a model
+/// with the connection it has now: a client must not say that nothing moves on a machine with a real link. A plugin with other evidence (or none) keeps its detail as it was.
+pub(crate) fn mark_simulator(capabilities: &Value, detail: Value, simulated: bool) -> Value {
     if capabilities.get("evidence").and_then(Value::as_str) != Some("simulator") {
         return detail;
     }
@@ -1719,7 +1721,8 @@ pub(crate) fn mark_simulator(capabilities: &Value, detail: Value) -> Value {
         other => return other,
     };
     map.insert("evidence".into(), json!("simulator"));
-    map.insert("simulator_only".into(), json!(true));
+    map.insert("simulated".into(), json!(simulated));
+    map.insert("simulator_only".into(), json!(simulated));
     Value::Object(map)
 }
 
@@ -1760,21 +1763,23 @@ mod tests {
     #[test]
     fn the_detail_of_a_simulator_says_so_and_the_detail_of_the_others_is_left_alone() {
         let sim = json!({"evidence": "simulator"});
-        let marked = mark_simulator(&sim, Value::Null);
+        let marked = mark_simulator(&sim, Value::Null, true);
         assert_eq!(
             marked,
-            json!({"evidence": "simulator", "simulator_only": true})
+            json!({"evidence": "simulator", "simulated": true, "simulator_only": true})
         );
-        let kept = mark_simulator(&sim, json!({"online": false}));
+        let kept = mark_simulator(&sim, json!({"online": false}), true);
         assert_eq!(kept["online"], false);
         assert_eq!(kept["simulator_only"], true);
+        let real = mark_simulator(&sim, Value::Null, false);
+        assert_eq!(real, json!({"evidence": "simulator", "simulated": false, "simulator_only": false}));
         // a plugin without that evidence keeps what it said, and nothing is added to what is not an object
-        assert_eq!(mark_simulator(&json!({}), Value::Null), Value::Null);
+        assert_eq!(mark_simulator(&json!({}), Value::Null, true), Value::Null);
         assert_eq!(
-            mark_simulator(&json!({"evidence": "hardware"}), json!({"a": 1})),
+            mark_simulator(&json!({"evidence": "hardware"}), json!({"a": 1}), true),
             json!({"a": 1})
         );
-        assert_eq!(mark_simulator(&sim, json!([1])), json!([1]));
+        assert_eq!(mark_simulator(&sim, json!([1]), true), json!([1]));
     }
 
     fn person(name: &str, role: Role) -> Identity {

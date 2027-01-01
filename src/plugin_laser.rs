@@ -280,6 +280,11 @@ impl MachinePlugin for LaserPlugin {
         true
     }
 
+    fn simulated(&self, st: &Arc<AppState>, machine: &str) -> bool {
+        // a link to a controller is a real machine, also with the jobs off: the stop and the state go there
+        self.config(st, machine).is_ok_and(|cfg| !cfg.grbl_link)
+    }
+
     fn check_settings(&self, settings: &Value) -> PluginResult<()> {
         LaserConfig::from_settings(settings)
             .map(|_| ())

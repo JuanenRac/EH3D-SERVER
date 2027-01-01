@@ -351,6 +351,12 @@ A head node in its safe state (`status.safe`), after a physical stop included, s
 
 Pending to be synchronized: Studio, the Android app, the iOS app, the pick-and-place program.
 
+## A real machine is no longer told as a simulator
+
+The `detail` of a machine of a plugin has a new key, `simulated`, and `simulator_only` now has the same value: `false` while the machine has a link to a real one. `evidence` stays `simulator` (how proven the program is). A client shows the notice "simulated" by `simulated` (or `simulator_only` with an older server), and `evidence` only as a note. No new route, setting or error code.
+
+Pending to be synchronized: Studio, the Android app, the iOS app, the screens of the machines.
+
 ## A restart that waits for a person, and keep-out boxes
 
 One new route, three new error codes (`bad_keepout`, `no_restart_waiting`, `restart_changed`, each needs its sentence in the eight languages) and two new fields of a Bungard machine: copy `docs/openapi.json`, `docs/error-codes.json` and `docs/settings-contract.json`.

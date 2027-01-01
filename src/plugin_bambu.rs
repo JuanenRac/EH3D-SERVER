@@ -1292,6 +1292,10 @@ impl MachinePlugin for BambuPlugin {
             .collect()
     }
 
+    fn simulated(&self, st: &Arc<AppState>, machine: &str) -> bool {
+        Self::config(st, machine).is_ok_and(|cfg| cfg.source != SourceKind::Network)
+    }
+
     fn detail(&self, st: &Arc<AppState>, machine: &str) -> Value {
         let Ok(cfg) = Self::config(st, machine) else {
             return Value::Null;

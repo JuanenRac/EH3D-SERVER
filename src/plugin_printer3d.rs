@@ -210,6 +210,11 @@ impl MachinePlugin for Printer3dPlugin {
             .collect()
     }
 
+    fn simulated(&self, st: &Arc<AppState>, machine: &str) -> bool {
+        Self::config(st, machine)
+            .is_ok_and(|cfg| matches!(cfg.connection, crate::printer3d::Connection::Demo))
+    }
+
     fn detail(&self, st: &Arc<AppState>, machine: &str) -> Value {
         match Self::config(st, machine) {
             Ok(cfg) => self.engine.detail(machine, &cfg),

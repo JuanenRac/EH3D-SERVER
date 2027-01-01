@@ -19,6 +19,7 @@ All notable changes to this project are documented here.
 ### Fixed
 
 - A job of a laser on its real controller could start with the head somewhere else than where its limits were checked from. The position is compared when the job is started and again before its first line, after the controller has taken the line of the units and modes, so in the work system the job runs in (G54); no line of the job is sent when it differs or the controller does not tell it. The view of such a job says the units and modes set before it (`modes_set_first`).
+- A laser or a 3D printer with a link to a real machine was announced as a simulator only. The detail of a machine says `simulated` by the connection it has now, and `simulator_only` follows it; `evidence` stays as it was.
 - A power cut in the middle of an update can no longer leave the machine without `/opt/eh3d-server`: the helper writes the new files to disk before the change and a new unit (`eh3d-update-recover.service`, asked for by `eh3d-server.service`) puts the version before back at the start of the machine. A server installed before has to copy the two units once by hand. Not tried with a real power cut.
 - Two people who save the same machine no longer write over each other without knowing.
 - A drilling or routing job of a real machine whose course is not known was judged inside any course; it is now refused.
