@@ -25,7 +25,7 @@ async fn main() {
                 return;
             }
             "--help" | "-h" => {
-                println!("eh3d-server [--config FILE] [--version]\n\nReads server.cfg (or FILE): listen, data_dir, session_hours, max_body_mb, keep_jobs, studio_dir and the rest of server.cfg.example.\nStops the machines that are running and exits on Ctrl-C or SIGTERM, and (exit_on_panic) when a thread panics.");
+                println!("eh3d-server [--config FILE] [--version]\n\nReads server.cfg (or FILE): listen, data_dir, session_hours, max_body_mb, keep_jobs, studio_dir and the rest of server.cfg.example.\nStops the machines that are running and exits on Ctrl-C, SIGTERM or a closed console, and (exit_on_panic) when a thread panics.");
                 return;
             }
             other => {
@@ -112,7 +112,9 @@ async fn main() {
         });
     });
     if let Err(e) = served.await {
-        eprintln!("eh3d-server: {e}");
+        eprintln!("eh3d-server: {e}; the machines that are running are stopped first");
+        let stopper = state.clone();
+        let _ = tokio::task::spawn_blocking(move || stopper.stop_all()).await;
         std::process::exit(1);
     }
 }
@@ -120,21 +122,75 @@ async fn main() {
 /// How long the connections still open have to end once the machines are stopped.
 const SHUTDOWN_GRACE_S: u64 = 5;
 
-/// Waits for the request to stop: Ctrl-C, or SIGTERM, which is what `systemctl stop` and a container send. Either way the machines that are running are stopped first.
+/// Waits for the request to stop: Ctrl-C, SIGTERM (what `systemctl stop` and a container send), SIGQUIT or a lost terminal (SIGHUP, unless the server was
+/// started with it ignored, as `nohup` does); on Windows Ctrl-C, Ctrl-Break, the console being closed or the computer shutting down. Either way the machines
+/// that are running are stopped first. Nothing can do that for a killed process, a crash that ends it or a power cut.
 /// The handlers are installed when this is called, not when the result is first polled.
 #[allow(clippy::manual_async_fn)] // not an `async fn` on purpose: the handlers must be installed when it is called
 fn shutdown_signal() -> impl std::future::Future<Output = ()> {
+    let (told, mut heard) = tokio::sync::mpsc::channel::<()>(1);
     #[cfg(unix)]
-    let term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
-    async move {
-        #[cfg(unix)]
-        if let Some(mut term) = term {
-            tokio::select! {
-                _ = tokio::signal::ctrl_c() => {}
-                _ = term.recv() => {}
-            }
-            return;
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let mut kinds = vec![SignalKind::terminate(), SignalKind::quit()];
+        if !std::fs::read_to_string("/proc/self/status").is_ok_and(|s| hangup_ignored(&s)) {
+            kinds.push(SignalKind::hangup());
         }
-        let _ = tokio::signal::ctrl_c().await;
+        for mut wanted in kinds.into_iter().filter_map(|kind| signal(kind).ok()) {
+            let told = told.clone();
+            tokio::spawn(async move {
+                if wanted.recv().await.is_some() {
+                    let _ = told.send(()).await;
+                }
+            });
+        }
+    }
+    #[cfg(windows)]
+    {
+        use tokio::signal::windows::{ctrl_break, ctrl_close, ctrl_shutdown};
+        macro_rules! watch {
+            ($event:expr) => {
+                if let Ok(mut wanted) = $event {
+                    let told = told.clone();
+                    tokio::spawn(async move {
+                        if wanted.recv().await.is_some() {
+                            let _ = told.send(()).await;
+                        }
+                    });
+                }
+            };
+        }
+        watch!(ctrl_break());
+        watch!(ctrl_close());
+        watch!(ctrl_shutdown());
+    }
+    drop(told);
+    async move {
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            Some(()) = heard.recv() => {}
+        }
+    }
+}
+
+/// Whether `/proc/<pid>/status` says that SIGHUP is ignored (bit 0 of `SigIgn`).
+#[cfg(any(unix, test))]
+fn hangup_ignored(status: &str) -> bool {
+    status
+        .lines()
+        .find_map(|l| l.strip_prefix("SigIgn:"))
+        .and_then(|mask| u64::from_str_radix(mask.trim(), 16).ok())
+        .is_some_and(|mask| mask & 1 != 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hangup_that_was_ignored_at_the_start_stays_ignored() {
+        assert!(hangup_ignored("Name:\tx\nSigIgn:\t0000000000001001\n"));
+        assert!(!hangup_ignored("SigIgn:\t0000000000001000\n"));
+        assert!(!hangup_ignored("Name:\tx\n"));
     }
 }

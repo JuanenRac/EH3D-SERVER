@@ -23,15 +23,17 @@
 //! A plugin is a value of a type that implements [`MachinePlugin`] and is added to [`Registry::standard`]; see `docs/MACHINE_PLUGINS.md`.
 
 use std::collections::HashMap;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use eh3d_drillpro::protocol::Transport as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::auth::Identity;
 use crate::jobs::{new_id, now, JobRecord, JobState};
-use crate::machines::Connection;
+use crate::machines::{Connection, MachineRecord};
 use crate::plan::{self, JobRequest};
 use crate::state::{AppState, PauseError, StartError};
 use crate::stop_all::{asked, evidence, outcome, Halt};
@@ -688,26 +690,53 @@ pub struct MachineStop {
     connection: Option<Connection>,
     /// The job that was active and whether the order could be applied to it.
     job: Option<(String, bool)>,
+    /// With no job on a real machine: how the stop sent to its controller anyway ended, once it has.
+    alone: Option<Receiver<Result<(), String>>>,
 }
 
 impl MachineStop {
     /// Sends the stop.
     pub fn order(st: &AppState, machine: &str, by: &str) -> MachineStop {
-        let connection = st
-            .machines
-            .locked()
-            .get(machine)
-            .map(|m| m.connection.clone());
+        let record = st.machines.locked().get(machine).cloned();
+        let connection = record.as_ref().map(|m| m.connection.clone());
+        let job = st.stop_machine(machine, by);
+        // no job of this server does not mean that nothing turns or moves: a node and a GRBL controller are told all the same
+        let alone = match record {
+            Some(record) if job.is_none() && record.connection != Connection::Demo => {
+                Some(send_stop_alone(record))
+            }
+            _ => None,
+        };
         MachineStop {
             connection,
-            job: st.stop_machine(machine, by),
+            job,
+            alone,
         }
     }
 
     /// How the stop ended: `None` while the job has not ended and `last` is false, so that the caller looks again.
     pub fn read(&self, st: &AppState, last: bool) -> Option<Halt> {
         let Some((id, taken)) = &self.job else {
-            return Some(Halt::new(asked::NONE, outcome::IDLE));
+            let Some(alone) = &self.alone else {
+                return Some(Halt::new(asked::NONE, outcome::IDLE));
+            };
+            let halt = |outcome| Halt::new(asked::EMERGENCY_STOP, outcome);
+            return match alone.try_recv() {
+                Ok(Ok(())) => Some(halt(outcome::ASKED).saying(
+                    "this server has no job on the machine: the stop was sent to its controller and nothing was read back",
+                )),
+                Ok(Err(why)) => Some(halt(outcome::NOT_REACHED).saying(format!(
+                    "this server has no job on the machine and its controller could not be told to stop: {why}"
+                ))),
+                Err(TryRecvError::Empty) if !last => None,
+                Err(TryRecvError::Empty) => Some(
+                    halt(outcome::NO_ANSWER)
+                        .saying("no answer in time: the stop may still be on its way; look at the machine"),
+                ),
+                Err(TryRecvError::Disconnected) => {
+                    Some(halt(outcome::ERROR).saying("the stop failed in the server: look at the machine"))
+                }
+            };
         };
         let job = st.jobs.locked().get(id).cloned();
         let ended = job.as_ref().is_none_or(|j| j.state.finished());
@@ -742,6 +771,58 @@ impl MachineStop {
         };
         Some(halt.of_job(Some(id.clone())))
     }
+}
+
+/// How long the link to a node is left open after the order, so that closing it does not throw the order away.
+const ORDER_LINGER: Duration = Duration::from_millis(200);
+
+/// Sends the stop to a machine that has no job of this server, on a thread of its own so that the caller is not held.
+fn send_stop_alone(record: MachineRecord) -> Receiver<Result<(), String>> {
+    let (told, heard) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("stop-alone".into())
+        .spawn(move || {
+            let _ = told.send(stop_alone(&record));
+        });
+    if let Err(e) = spawned {
+        // the channel is closed with nothing in it, which the reader tells as an error
+        eprintln!("eh3d-server: a thread of the stop of a machine did not start ({e})");
+    }
+    heard
+}
+
+fn stop_alone(record: &MachineRecord) -> Result<(), String> {
+    match &record.connection {
+        Connection::Demo => Ok(()),
+        Connection::Node { .. } => {
+            let config = record.connection_config().map_err(|e| format!("{e:?}"))?;
+            let mut link = config.open().map_err(|e| e.to_string())?;
+            link.abort_link().map_err(|e| e.to_string())?;
+            std::thread::sleep(ORDER_LINGER);
+            // what the node sent meanwhile is read, so that the link is not closed with it pending
+            let _ = link.status();
+            Ok(())
+        }
+        Connection::Grbl { port, baud } => stop_alone_grbl(port, *baud),
+    }
+}
+
+/// The feed hold and the soft reset (which stops the spindle and the coolant) on the port of a GRBL controller.
+#[cfg(feature = "serial")]
+fn stop_alone_grbl(port: &str, baud: u32) -> Result<(), String> {
+    use eh3d_controller::grbl::LineTransport;
+    let mut link = eh3d_controller::serial::SerialTransport::open(port, baud)
+        .map_err(|e| format!("{port}: {e}"))?;
+    link.write_all(&crate::emergency::REAL_TIME_HOLD)
+        .and_then(|()| link.write_all(&crate::emergency::REAL_TIME_RESET))
+        .map_err(|e| format!("{port}: {e}"))
+}
+
+#[cfg(not(feature = "serial"))]
+fn stop_alone_grbl(port: &str, _baud: u32) -> Result<(), String> {
+    Err(format!(
+        "{port}: this server was built without serial port support (build it with --features serial)"
+    ))
 }
 
 // ---- demo ---------------------------------------------------------------------------------------------------------------------------
