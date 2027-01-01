@@ -570,9 +570,11 @@ def install(folder: Folder, comp_id: str, comp: dict, release: dict, get=http_ge
         old = target.parent / (target.name + ".previous")
         if old.exists():
             shutil.rmtree(old)
+        settle()   # the new files are on the disk before anything takes the place of the old ones
         if target.exists():
             target.rename(old)
         new.rename(target)
+        settle()
     folder.step(f"{comp_id}.install", "done")
     folder.say("updating", f"{comp_id}: installed {version}")
     if comp.get("restart"):
@@ -583,6 +585,25 @@ def install(folder: Folder, comp_id: str, comp: dict, release: dict, get=http_ge
             put_back(comp_id, comp, version, run)
         restarted(folder)
         folder.step(f"{comp_id}.restart", "done")
+
+
+def settle(folder_of_install: Path = None) -> None:
+    """Writes to the disk what was copied and renamed, so that a power cut does not leave a name without its files (nothing to do where the system has no such call)."""
+    if hasattr(os, "sync"):
+        os.sync()
+
+
+def recover(config: dict) -> list:
+    """A power cut between the two renames of an update leaves a component with no folder: the version kept beside it is put back. Says which components were."""
+    put = []
+    for comp_id, comp in config.items():
+        target, old = Path(comp["install_dir"]), previous_of(comp)
+        if not target.exists() and old.is_dir():
+            old.rename(target)
+            put.append(comp_id)
+    if put:
+        settle()
+    return put
 
 
 def starts(comp: dict, run) -> bool:
@@ -1023,6 +1044,7 @@ def main(argv=None) -> int:
     p.add_argument("--signers", help="the file of allowed signers (ssh-keygen format): when given or present at /etc/eh3d-update.signers, only signed releases are installed")
     p.add_argument("--allow-unsigned", action="store_true", help="install a release that has no signature when its hash is right (by default a signature is required)")
     p.add_argument("--allow-downgrade", action="store_true", help="install a release that is older than the installed version (by default it is refused)")
+    p.add_argument("--recover", action="store_true", help="only put back the version of a component whose folder an interrupted update left missing (run at boot, before the server)")
     p.add_argument("--config", help="a JSON file that replaces the components (id: repo, asset, install_dir, program, restart) and may hold {\"settings\": {\"require_signature\": false}}")
     a = p.parse_args(argv)
     global SIGNERS, ALLOW_UNSIGNED, ALLOW_DOWNGRADE
@@ -1034,6 +1056,10 @@ def main(argv=None) -> int:
     config, settings = split_settings(config)
     ALLOW_UNSIGNED = a.allow_unsigned or settings.get("require_signature") is False
     ALLOW_DOWNGRADE = a.allow_downgrade or settings.get("allow_downgrade") is True
+    if a.recover:
+        for comp_id in recover(config):
+            print(f"{comp_id}: an update was interrupted; the version before was put back")
+        return 0
     folder = Folder(Path(a.dir))
     folder.path.mkdir(parents=True, exist_ok=True)
     app = dict(APP_COMPONENT)
