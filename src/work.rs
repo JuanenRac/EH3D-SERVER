@@ -401,10 +401,13 @@ impl WorkBook {
             if (crate::plugins::in_memory(&job.plugin) || job.plugin == crate::design::PLUGIN)
                 && !job.state.finished()
             {
+                let was_on_a_printer = job.plugin == "printer3d" && job.state.active();
                 job.state = WorkState::Failed;
                 job.finished = Some(at);
                 job.message = if job.plugin == "demo" {
                     "the server restarted while the demo job was open".into()
+                } else if was_on_a_printer {
+                    "the server restarted while the job was open: the printer may still be printing it, and the server no longer follows it: look at the printer".into()
                 } else {
                     "the server restarted while the job was open".into()
                 };
@@ -1976,6 +1979,32 @@ mod tests {
         assert_eq!(a.state, WorkState::Failed);
         assert!(a.message.contains("restarted"));
         assert_eq!(book.get("b").unwrap().state, WorkState::Done);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_print_open_at_a_restart_says_that_the_printer_may_go_on() {
+        let d = dir("restart-print");
+        {
+            let mut book = WorkBook::open(&d, 100).unwrap();
+            let mut running = job("a", "m1", WorkState::Running);
+            running.plugin = "printer3d".into();
+            book.add(running).unwrap();
+            let mut queued = job("b", "m2", WorkState::Queued);
+            queued.plugin = "printer3d".into();
+            book.add(queued).unwrap();
+        }
+        let book = WorkBook::open(&d, 100).unwrap();
+        assert!(book
+            .get("a")
+            .unwrap()
+            .message
+            .contains("may still be printing"));
+        assert!(!book
+            .get("b")
+            .unwrap()
+            .message
+            .contains("may still be printing"));
         let _ = std::fs::remove_dir_all(&d);
     }
 

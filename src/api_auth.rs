@@ -1467,8 +1467,8 @@ pub async fn audit_denials(
         && !own_line
         && (status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN)
     {
-        s.audit.event(
-            "denied",
+        s.audit.denial(
+            &ip,
             &[
                 ("method", &method),
                 ("path", &path),

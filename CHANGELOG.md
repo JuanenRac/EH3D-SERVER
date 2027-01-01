@@ -25,6 +25,9 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- A 3D print that was running when the server restarted was only told as failed. It now says that the printer may still be printing it and that the server no longer follows it.
+- Refused requests sent one after another could push the older lines of the audit out of its files. Twenty from one address are written in a minute; the rest are counted and told in one `denied_more` line with the next refusal after that minute.
+- A line of G-code to a Klipper printer that takes longer than the interval of its reads (homing, probing, waiting for a temperature) was taken as a lost connection: the heaters went off and the rest was not sent. Its answer is now waited for up to two minutes; reads, heater settings, pause, cancel and the emergency stop keep the short limit. Not tried with a real printer.
 - A phone that had typed its password kept it valid for as long as it went on ordering: each order that switched an output of a pick-and-place head on, or that spoke for the head, started the time again. It now counts `motion_unlock_s` from when the password was typed.
 - After a check of the work through the camera the ring of LEDs came back white and with all its sectors. The tone or colour and the sectors it had are put back with its level.
 - On a machine whose queue starts by itself, a job queued after one that failed or was stopped started at once, maybe onto the part left there. It now waits for a person, also after a restart of the server.
