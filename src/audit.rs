@@ -10,6 +10,10 @@
 //! what is needed to understand a failure afterwards. No secret is ever written: no password, no token and no part of one.
 //!
 //! The files are set aside at a size (`log_max_kb`): the full one becomes `<name>.1` and a new one starts, so they never grow without bound on the SD card of the CM5.
+//! The log of the jobs keeps that one older copy, the audit keeps four.
+//!
+//! Each line of `audit.jsonl` ends with `h`, the SHA-256 of the `h` of the line before it and of the line itself: a line that is changed, taken out or put in
+//! between is seen ([`broken_at`]). Lines cut off the end of the newest file are not seen, and neither is a chain written again by someone who can write the file.
 
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -20,7 +24,20 @@ pub struct LogFile {
     path: PathBuf,
     max_bytes: u64,
     enabled: bool,
+    /// How many older copies are kept.
+    older: u32,
     lock: Mutex<()>,
+}
+
+/// How many older files the audit keeps (`audit.jsonl.1` is the newest of them).
+const AUDIT_OLDER: u32 = 4;
+/// What goes between the text of a line of the audit and its chain value.
+const CHAIN_FIELD: &str = ",\"h\":\"";
+
+fn older_path(path: &Path, n: u32) -> PathBuf {
+    let mut older = path.as_os_str().to_owned();
+    older.push(format!(".{n}"));
+    PathBuf::from(older)
 }
 
 impl LogFile {
@@ -29,6 +46,7 @@ impl LogFile {
             path,
             max_bytes: max_kb.saturating_mul(1024),
             enabled,
+            older: 1,
             lock: Mutex::new(()),
         }
     }
@@ -37,9 +55,10 @@ impl LogFile {
         &self.path
     }
 
-    pub fn append(&self, line: &str) {
+    /// Adds a line; `false` when it was not written.
+    pub fn append(&self, line: &str) -> bool {
         if !self.enabled {
-            return;
+            return false;
         }
         let _guard = self
             .lock
@@ -50,9 +69,10 @@ impl LogFile {
         }
         let size = std::fs::metadata(&self.path).map(|m| m.len()).unwrap_or(0);
         if size > 0 && size + line.len() as u64 + 1 > self.max_bytes {
-            let mut older = self.path.as_os_str().to_owned();
-            older.push(".1");
-            let _ = std::fs::rename(&self.path, PathBuf::from(older));
+            for n in (1..self.older).rev() {
+                let _ = std::fs::rename(older_path(&self.path, n), older_path(&self.path, n + 1));
+            }
+            let _ = std::fs::rename(&self.path, older_path(&self.path, 1));
         }
         if let Ok(mut file) = std::fs::OpenOptions::new()
             .create(true)
@@ -68,8 +88,9 @@ impl LogFile {
             if last[0] != b'\n' {
                 let _ = writeln!(file);
             }
-            let _ = writeln!(file, "{line}");
+            return writeln!(file, "{line}").is_ok();
         }
+        false
     }
 }
 
@@ -108,12 +129,17 @@ pub fn line(event: &str, fields: &[(&str, &str)]) -> String {
 /// The audit of the server.
 pub struct Audit {
     file: LogFile,
+    /// The chain value of the last line written; `None` until it is read from the files.
+    last: Mutex<Option<String>>,
 }
 
 impl Audit {
     pub fn new(data_dir: &Path, file: bool, max_kb: u64) -> Audit {
+        let mut log = LogFile::new(data_dir.join("audit.jsonl"), file, max_kb);
+        log.older = AUDIT_OLDER;
         Audit {
-            file: LogFile::new(data_dir.join("audit.jsonl"), file, max_kb),
+            file: log,
+            last: Mutex::new(None),
         }
     }
 
@@ -129,14 +155,114 @@ impl Audit {
             object.insert("t".into(), serde_json::json!(crate::jobs::now()));
             object.insert("event".into(), serde_json::json!(event));
             for (k, v) in fields {
-                if *k != "t" && *k != "event" {
+                if !matches!(*k, "t" | "event" | "h") {
                     object.insert((*k).into(), serde_json::json!(v));
                 }
             }
-            self.file
-                .append(&serde_json::Value::Object(object).to_string());
+            let body = serde_json::Value::Object(object).to_string();
+            let mut last = self
+                .last
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let previous = last.take().unwrap_or_else(|| last_chain(self.file.path()));
+            let chain = chain_of(&previous, &body);
+            let line = format!("{}{CHAIN_FIELD}{chain}\"}}", &body[..body.len() - 1]);
+            let written = self.file.append(&line);
+            *last = Some(if written { chain } else { previous });
         }
     }
+}
+
+/// The files of the audit that may be there, the oldest first.
+fn audit_files(path: &Path) -> Vec<PathBuf> {
+    (1..=AUDIT_OLDER)
+        .rev()
+        .map(|n| older_path(path, n))
+        .chain([path.to_path_buf()])
+        .collect()
+}
+
+/// The text of a file of the audit; bytes that a loss of power left behind do not hide the other lines.
+fn audit_text(file: &Path) -> Option<String> {
+    std::fs::read(file)
+        .ok()
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// A line that reads as one object; a line cut short does not.
+fn whole_line(raw: &str) -> bool {
+    matches!(
+        serde_json::from_str::<serde_json::Value>(raw),
+        Ok(serde_json::Value::Object(_))
+    )
+}
+
+fn chain_of(previous: &str, body: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    hash.update(previous.as_bytes());
+    hash.update(body.as_bytes());
+    hex::encode(hash.finalize())
+}
+
+/// A line as its text without the chain value and that value; `None` for a line that is not chained.
+fn unchain(raw: &str) -> Option<(String, &str)> {
+    let at = raw.rfind(CHAIN_FIELD)?;
+    let value = raw[at + CHAIN_FIELD.len()..].strip_suffix("\"}")?;
+    (value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| (format!("{}}}", &raw[..at]), value))
+}
+
+/// The chain value a new line follows: the one of the last whole line there is.
+fn last_chain(path: &Path) -> String {
+    for file in audit_files(path).iter().rev() {
+        let Some(text) = audit_text(file) else {
+            continue;
+        };
+        if let Some(raw) = text.lines().rev().find(|raw| whole_line(raw)) {
+            return unchain(raw)
+                .map(|(_, value)| value.to_string())
+                .unwrap_or_default();
+        }
+    }
+    String::new()
+}
+
+/// Follows the chain of the audit: `None` when every line follows the one before it, else the name of the file and the number of the first line that does not.
+/// Lines written before the lines were chained are let through, and so is what is before the first line that is left once old files have been dropped.
+pub fn broken_at(path: &Path) -> Option<(String, usize)> {
+    let dropped = older_path(path, AUDIT_OLDER).exists();
+    let mut previous = (!dropped).then(String::new);
+    let mut chained = false;
+    for file in audit_files(path) {
+        let Some(text) = audit_text(&file) else {
+            continue;
+        };
+        for (number, raw) in text.lines().enumerate() {
+            if !whole_line(raw) {
+                continue;
+            }
+            let good = match unchain(raw) {
+                Some((body, value)) => {
+                    let follows = previous
+                        .as_deref()
+                        .is_none_or(|p| chain_of(p, &body) == value);
+                    previous = Some(value.to_string());
+                    chained = true;
+                    follows
+                }
+                None => !chained,
+            };
+            if !good {
+                let name = file
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                return Some((name, number + 1));
+            }
+        }
+    }
+    None
 }
 
 /// What `GET /api/v1/audit` asks for: every field that is `None` lets all the lines through.
@@ -148,14 +274,12 @@ pub struct Filter {
     pub limit: usize,
 }
 
-/// The lines of the audit file that match, the newest first and at most `filter.limit`. The older copy the file was set aside as is read first. A line that does not read is
+/// The lines of the audit file that match, the newest first and at most `filter.limit`. The older copies the file was set aside as are read first. A line that does not read is
 /// skipped. Each line comes as an object with `at` (seconds since 1970), `event` and the fields the event was written with.
 pub fn read_lines(path: &Path, filter: &Filter) -> Vec<serde_json::Value> {
-    let mut older = path.as_os_str().to_owned();
-    older.push(".1");
     let mut found: Vec<serde_json::Value> = Vec::new();
-    for file in [PathBuf::from(older), path.to_path_buf()] {
-        let Ok(text) = std::fs::read_to_string(&file) else {
+    for file in audit_files(path) {
+        let Some(text) = audit_text(&file) else {
             continue;
         };
         for raw in text.lines() {
@@ -163,6 +287,7 @@ pub fn read_lines(path: &Path, filter: &Filter) -> Vec<serde_json::Value> {
                 continue;
             };
             let at = line.remove("t").and_then(|v| v.as_u64()).unwrap_or(0);
+            line.remove("h");
             if filter.since.is_some_and(|s| at < s) || filter.until.is_some_and(|u| at > u) {
                 continue;
             }
@@ -325,6 +450,50 @@ mod tests {
         };
         assert_eq!(read_lines(&path, &one)[0]["at"], 200);
         assert!(read_lines(&d.join("missing.jsonl"), &one).is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_line_of_the_audit_that_was_changed_or_taken_out_is_pointed_out() {
+        let d = dir("chain");
+        let first = Audit::new(&d, true, 1024);
+        first.event("login", &[("who", "juan")]);
+        first.event("job_start", &[("who", "juan")]);
+        // a new start of the server goes on with the same chain
+        let path = first.path().to_path_buf();
+        drop(first);
+        Audit::new(&d, true, 1024).event("logout", &[("who", "juan")]);
+        assert_eq!(broken_at(&path), None);
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, text.replacen("job_start", "job_other", 1)).unwrap();
+        assert_eq!(broken_at(&path), Some(("audit.jsonl".to_string(), 2)));
+        let without: Vec<&str> = text.lines().filter(|l| !l.contains("job_start")).collect();
+        std::fs::write(&path, without.join("\n")).unwrap();
+        assert_eq!(broken_at(&path), Some(("audit.jsonl".to_string(), 2)));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_audit_keeps_four_older_files_and_the_chain_goes_through_them() {
+        let d = dir("chain-files");
+        let audit = Audit::new(&d, true, 1);
+        let long = "x".repeat(600);
+        for _ in 0..12 {
+            audit.event("denied", &[("path", &long)]);
+        }
+        assert!(d.join("audit.jsonl.4").exists());
+        assert!(!d.join("audit.jsonl.5").exists());
+        assert_eq!(broken_at(audit.path()), None);
+        let all = Filter {
+            since: None,
+            until: None,
+            who: None,
+            event: None,
+            limit: 100,
+        };
+        let lines = read_lines(audit.path(), &all);
+        assert_eq!(lines.len(), 5);
+        assert!(lines[0].get("h").is_none());
         let _ = std::fs::remove_dir_all(&d);
     }
 

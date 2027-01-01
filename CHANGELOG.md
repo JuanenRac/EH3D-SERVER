@@ -14,6 +14,7 @@ All notable changes to this project are documented here.
 ### Added
 
 - The nightly copy of the data can be encrypted: with `passphrase_file` in `backup.cfg` it is sealed with `gpg` (AES-256) and no copy in clear is left; without it each run says the copy is not encrypted.
+- The lines of the audit are chained, so a line changed, taken out or put in between is seen (`chain_broken` in `GET /api/v1/audit`), and four older files of the audit are kept instead of one.
 - `deploy/eh3d-install.py` installs the server with one command, with its units, its nightly copy and the security updates of the system (never a restart by itself), and `uninstall` takes it off keeping the data, the settings and the copies. Tried with stand-ins only.
 - `eh3d-backup.py --restore COPY --server-stopped` puts the data of a nightly copy back: it is unpacked whole first and the data there was is moved aside. Restoring was by hand.
 - A person can acknowledge a fault or the safe state of a pick-and-place head node through the server (`POST /api/v1/pnp/nodes/:id/ack`), with the password typed again and no job on its machine. No stop changes. Tried against a node in memory only.

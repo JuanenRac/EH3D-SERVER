@@ -1405,7 +1405,8 @@ struct AuditQuery {
     limit: Option<usize>,
 }
 
-/// The lines of the audit that match the filters, the newest first. Read from `audit.jsonl` and the older copy the file was set aside as.
+/// The lines of the audit that match the filters, the newest first. Read from `audit.jsonl` and the older copies the file was set aside as.
+/// `chain_broken` is `null` while every line follows the one before it, else the file and the line where that stops.
 async fn audit_lines(
     State(s): State<Shared>,
     Authed(who, _): Authed,
@@ -1416,8 +1417,8 @@ async fn audit_lines(
     let limit = q.limit.unwrap_or(100).clamp(1, 1000);
     let path = s.audit.path().to_path_buf();
     let enabled = s.cfg.audit_file;
-    let found = tokio::task::spawn_blocking(move || {
-        crate::audit::read_lines(
+    let (found, broken) = tokio::task::spawn_blocking(move || {
+        let found = crate::audit::read_lines(
             &path,
             &crate::audit::Filter {
                 since: q.since,
@@ -1426,11 +1427,15 @@ async fn audit_lines(
                 event: q.event,
                 limit,
             },
-        )
+        );
+        (found, crate::audit::broken_at(&path))
     })
     .await
     .map_err(|_| internal())?;
-    Ok(Json(json!({ "enabled": enabled, "lines": found })))
+    let broken = broken.map(|(file, line)| json!({ "file": file, "line": line }));
+    Ok(Json(
+        json!({ "enabled": enabled, "lines": found, "chain_broken": broken }),
+    ))
 }
 
 async fn apps(State(s): State<Shared>, Authed(_who, _): Authed) -> ApiResult {

@@ -290,7 +290,7 @@ pub struct ServerConfig {
     pub audit_denials: bool,
     /// Write a line at the start and at the end of every job to `eh3d-jobs.log` in the data folder.
     pub job_log: bool,
-    /// The size, in kilobytes, at which `audit.jsonl` and `eh3d-jobs.log` are set aside (one older copy is kept).
+    /// The size, in kilobytes, at which `audit.jsonl` and `eh3d-jobs.log` are set aside (the job log keeps one older copy, the audit four).
     pub log_max_kb: u64,
     /// Whether the server takes computing tasks at all (`/api/v1/tasks`). The tasks have no effect on any machine.
     pub tasks_enabled: bool,

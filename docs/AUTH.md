@@ -172,7 +172,7 @@ Four more switches open the few orders a machine of the plugin `bambu` may send,
 
 Every login (`login`: who, role, application, session, address), every failed login (`login_failed`: the code, never the password), every login refused for its application (`login_denied`), every logout, closing and renewal of a session, and with `audit_denials` (on by default) every request refused with `401` or `403` (`denied`: method, path, address and whether a token came; the query is never written, because a ticket may be in it). The lines go to the console and to `audit.jsonl`. No password and no token is ever written, whole or in part.
 
-`GET /audit?since=&until=&who=&event=&limit=` (administrator) reads them back: the lines of `audit.jsonl` and of the older copy the file was set aside as, the newest first, as objects with `at` (seconds since 1970), `event` and the fields the event was written with. `limit` is 100 by default and at most 1000. With `audit_file` off the answer says `"enabled": false` and has no lines.
+`GET /audit?since=&until=&who=&event=&limit=` (administrator) reads them back: the lines of `audit.jsonl` and of the four older copies the file was set aside as, the newest first, as objects with `at` (seconds since 1970), `event` and the fields the event was written with. `limit` is 100 by default and at most 1000. With `audit_file` off the answer says `"enabled": false` and has no lines. Every line of the file is chained to the one before it: `chain_broken` is `null`, or the `file` and `line` where a line was changed, taken out or put in between. Lines cut off the end, or a chain written again by someone with access to the file, are not seen.
 
 ## What has been tried
 

@@ -167,7 +167,7 @@ Three records, all in the data folder or the journal, and none of them holds a p
 - **The log of the jobs**, `eh3d-jobs.log`, has a line when a job starts (the job, its machine and how it is reached, who asked for it and who started it, a short hash and the size of the request so that two runs of the same file can be told from two different files, the holes or paths, the items, the estimate) and a line when it ends (`result`, `message`, how far it got, who stopped it, and the real duration against the estimate). It is plain text for whoever has to find out why a job failed.
 - **Who started and who stopped a job** are `started_by` and `stopped_by` in the job itself (`GET /api/v1/jobs`), so the Studio and the apps show them.
 
-`audit.jsonl` and `eh3d-jobs.log` are set aside as `<name>.1` at `log_max_kb` kilobytes, keeping one older copy, so they cannot fill the card. The data folder backup (below) includes them.
+`audit.jsonl` and `eh3d-jobs.log` are set aside as `<name>.1` at `log_max_kb` kilobytes, so they cannot fill the card: the job log keeps that one older copy, the audit four. The data folder backup (below) includes them.
 
 ## Health check
 

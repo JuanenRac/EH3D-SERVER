@@ -179,7 +179,7 @@ How the parts of this repository fit together: who uses it, what it holds and wh
 | `events_idle_s` | 90 | 2 to 86400 | seconds without any sign of life (a pong counts) before that websocket is closed |
 | `audit_file` | `true` | true or false | write the audit (who did what) to `audit.jsonl` besides the console |
 | `job_log` | `true` | true or false | write a line at the start and at the end of every job to `eh3d-jobs.log` |
-| `log_max_kb` | 1024 | 16 to 1048576 | kilobytes at which the audit and the job log are set aside (one older copy is kept) |
+| `log_max_kb` | 1024 | 16 to 1048576 | kilobytes at which the audit and the job log are set aside (one older copy of the job log is kept, four of the audit) |
 
 The limits and the switches of the common services (the store, the catalogs, the queue, the stream of events, the logins, the passwords) are keys of the same file, each with its explanation in `server.cfg.example`; `GET /api/v1/auth/policy` shows an administrator the switches of security.
 

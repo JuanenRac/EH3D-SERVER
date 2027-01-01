@@ -1560,7 +1560,7 @@ op("GET", "/audit", "admin", "admin", "Read the audit", scope="admin:policy", ok
    query=[q("since", I, "Only the lines from this moment (seconds since 1970)."), q("until", I, "Only the lines up to this moment."),
           q("who", S, "Only the lines of this person or token."), q("event", S, "Only this event."),
           q("limit", {"type": "integer", "minimum": 1, "maximum": 1000}, "Up to this many lines (100).")],
-   desc="Reads `audit.jsonl` and the older copy it was set aside as, the newest first.")
+   desc="Reads `audit.jsonl` and the older copies it was set aside as, the newest first. `chain_broken` says where the chain of its lines stops.")
 op("GET", "/apps/{app}/quota", "store", "viewer", "The limits of the store and what the application uses", scope="projects:read", ok=(200, "AppQuota", "application/json"),
    errors=["bad_app"], desc="`project_max_mb`, `project_max_file_mb`, `project_max_files` and `project_max_projects` with the use, so that a client shows the limit and not only the use.")
 op("POST", "/apps/pcb/jobs", "work", "operator", "Run the design program on a board of a project", scope="jobs:prepare", body="DesignJobRequest", ok=(201, "WorkJob", "application/json"),
