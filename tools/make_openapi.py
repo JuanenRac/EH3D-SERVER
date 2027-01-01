@@ -171,6 +171,7 @@ SCHEMAS: dict[str, dict] = {
         "kind": s(), "name": s(), "tools": arr({"type": "object"}), "holes": arr({"type": "object"}), "paths": arr({"type": "object"}),
         "bounds_mm": arr(N), "items": I, "hole_ends": arr(I), "estimate_s": N, "travel_mm": N, "skipped_tools": arr(I), "skipped": I,
         "dry_run": {"type": "object"}, "warnings": arr({"type": "object"}), "spindle_warnings": arr({"type": "object"}),
+        "modes_set_first": {"type": "string", "description": "Only for a new G-code job of a GRBL controller: the units and modes set on it before the first line of the program."},
         "rack_applied": {"type": "boolean", "description": "Only when the request had a `rack`: `true` when the plan used it, `false` when it was left out (a `rack_*` warning says why)."},
         "cutter_applied": {"type": "boolean", "description": "Only for a routing job on a machine that declares its cutter: `true` when `paths` is the way of the centre of the cutter worked out by the server, `false` when the paths of the request were taken as sent (warning `cutter_paths_as_sent`)."},
     }, extra=True, description="What a client draws and follows; see `The view` in docs/API.md."),

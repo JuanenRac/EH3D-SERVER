@@ -272,7 +272,7 @@ The G-code and the report are in the `view` (`gcode`, `result`). `GET /work/mach
 | `max_filament_change_mm` | the longest filament a change of filament (`M600`) may pull back or load, 0 to 2000 (600 by default) |
 | `bed_x_mm` | the bed along X, 10 to 2000: a program that goes past it is refused (not set: not checked) |
 | `bed_y_mm` | the bed along Y, 10 to 2000 (not set: not checked) |
-| `bed_z_mm` | the height of the printer, 10 to 2000 (not set: not checked) |
+| `bed_z_mm` | the height of the printer, 10 to 2000 (not set: not checked; the answer of a print says `bed_check`: `on`, `partial` or `off`) |
 | `preheat_default_hotend_c` | the hotend target of a preheat that names none, 0 to 450 (200 by default) |
 | `preheat_default_bed_c` | the bed target of a preheat that names none, 0 to 150 (60 by default) |
 | `poll_ms` | how often the printer is asked, 200 to 10000 (1000 by default) |

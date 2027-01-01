@@ -31701,6 +31701,10 @@
               "type": "object"
             }
           },
+          "modes_set_first": {
+            "type": "string",
+            "description": "Only for a new G-code job of a GRBL controller: the units and modes set on it before the first line of the program."
+          },
           "rack_applied": {
             "type": "boolean",
             "description": "Only when the request had a `rack`: `true` when the plan used it, `false` when it was left out (a `rack_*` warning says why)."
