@@ -125,6 +125,14 @@ class Workflows(unittest.TestCase):
         self.assertIn("cargo test --all-targets --features serial", text)
 
 
+class Scripts(unittest.TestCase):
+    def test_no_script_needs_a_newer_python_than_the_one_of_the_computer(self):
+        # Debian 12 has Python 3.11, where a quote inside the braces of an f-string with the same quote is a syntax error: the nightly copy would not run
+        for script in sorted(DEPLOY.glob("*.py")):
+            found = re.findall(r'f"[^"\n{}]*\{[^{}"\n]*\["', script.read_text(encoding="utf-8"))
+            self.assertEqual(found, [], script.name)
+
+
 class Caddy(unittest.TestCase):
     def test_the_proxy_points_at_the_port_the_server_listens_on_by_default(self):
         text = (DEPLOY / "Caddyfile.example").read_text(encoding="utf-8")

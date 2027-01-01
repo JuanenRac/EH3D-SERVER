@@ -13,6 +13,7 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- The nightly copy of the data can be encrypted: with `passphrase_file` in `backup.cfg` it is sealed with `gpg` (AES-256) and no copy in clear is left; without it each run says the copy is not encrypted.
 - `eh3d-backup.py --restore COPY --server-stopped` puts the data of a nightly copy back: it is unpacked whole first and the data there was is moved aside. Restoring was by hand.
 - A person can acknowledge a fault or the safe state of a pick-and-place head node through the server (`POST /api/v1/pnp/nodes/:id/ack`), with the password typed again and no job on its machine. No stop changes. Tried against a node in memory only.
 - The node of the drill head can be reached over HTTPS: `head_address = https://host` and `head_certificate` (the SHA-256 fingerprint of its certificate) in the configuration of the machine. The token is sent only after the node showed that certificate, and never over plain HTTP for such a machine.

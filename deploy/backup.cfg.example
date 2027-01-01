@@ -6,5 +6,8 @@ source = /var/lib/eh3d-server
 dest = /var/backups/eh3d-server
 # How many copies are kept: after a run the oldest ones beyond this number are removed (1 to 3650).
 keep = 14
+# A file whose first line is a passphrase: the copies are then encrypted with gpg (AES-256) and end in .tar.gz.gpg. Empty, they are not encrypted, and each run says so.
+# Make it readable by the user of the backup only and keep the passphrase somewhere else too: without it a copy cannot be restored.
+passphrase_file =
 # Every file the server writes is replaced whole, so a copy never holds a half-written file; two files can still come from two different moments, so the copy of a quiet server
 # (no job running; the nightly hour is chosen for that) is the one to trust.
