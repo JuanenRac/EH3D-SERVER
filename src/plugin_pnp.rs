@@ -31,7 +31,13 @@ pub struct PnpPlugin {
 }
 
 impl PnpPlugin {
-    fn config(st: &Arc<AppState>, machine: &str) -> PluginResult<PnpConfig> {
+    fn keep(&self, st: &Arc<AppState>) {
+        self.engine
+            .keep_in(st.cfg.data_dir.join("pnp-machines.json"));
+    }
+
+    fn config(&self, st: &Arc<AppState>, machine: &str) -> PluginResult<PnpConfig> {
+        self.keep(st);
         let settings =
             work_machine_settings(st, machine, "pnp").ok_or(PluginError::UnknownMachine)?;
         PnpConfig::from_settings(&settings).map_err(PluginError::Bad)
@@ -94,7 +100,7 @@ impl MachinePlugin for PnpPlugin {
         body: &Value,
         _by: &str,
     ) -> PluginResult<Value> {
-        let cfg = Self::config(st, machine)?;
+        let cfg = self.config(st, machine)?;
         match route {
             "feeders" if body.is_null() => Ok(self.engine.feeders_view(machine, &cfg)),
             "feeders" => self.engine.set_feeder(machine, &cfg, body),
@@ -125,7 +131,7 @@ impl MachinePlugin for PnpPlugin {
     }
 
     fn detail(&self, st: &Arc<AppState>, machine: &str) -> Value {
-        match Self::config(st, machine) {
+        match self.config(st, machine) {
             Ok(cfg) => {
                 let mut detail = self.engine.detail(machine, &cfg);
                 // the feeder and head nodes registered for this machine, with their health (only while the nodes are on)
@@ -152,7 +158,7 @@ impl MachinePlugin for PnpPlugin {
         request: &Value,
         _by: &str,
     ) -> PluginResult<Prepared> {
-        let cfg = Self::config(st, machine)?;
+        let cfg = self.config(st, machine)?;
         self.engine.prepare(machine, &cfg, request)
     }
 
@@ -163,6 +169,7 @@ impl MachinePlugin for PnpPlugin {
         native_id: &str,
         _by: &str,
     ) -> PluginResult<()> {
+        self.keep(st);
         nodes_ready(st, machine)?;
         if st.policy.get().pnp_head_check_required {
             if let Some(why) = st.pnp_nodes.head_check_missing(machine) {

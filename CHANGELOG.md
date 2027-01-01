@@ -19,6 +19,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- The feeders of a pick-and-place machine, their counts and calibrations and its counters were lost at every restart of the server; they are now kept in `pnp-machines.json`, which the backups carry.
 - The live channel (`/api/v1/events`) took any number of clients. It now takes `events_clients_max` (32) of them, and one more is refused with `429 too_many_clients`.
 - Making a user or changing a password worked the new password out with the accounts locked, which every request, a stop too, waits on.
 - An update of the server was installed without copying the data first. The helper now runs the installed `eh3d-backup.py` before it replaces the server, and changes nothing when the copy fails; without that script it says no copy was made and goes on. `"backup_before_update": false` in the settings of the helper turns it off.
