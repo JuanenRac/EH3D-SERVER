@@ -32347,7 +32347,7 @@
       "SystemHealth": {
         "type": "object",
         "properties": {},
-        "description": "`cpu` (`cores`, `usage_pct`, `load_1m`), `memory` (`total_mb`, `available_mb`, `used_pct`), `disk` of the data folder (`total_mb`, `free_mb`, `used_pct`), `temperature_c`, `process` (`memory_mb`), `os`, `arch`, `uptime_s`, `at`, `clock_synchronized`, `certificate_expires_at`, `warnings` (`disk_high`, `temperature_high`, `memory_high`, `clock_not_synced`, `certificate_expiring`) and `thresholds`. A figure the system does not offer is null."
+        "description": "`cpu` (`cores`, `usage_pct`, `load_1m`), `memory` (`total_mb`, `available_mb`, `used_pct`), `disk` of the data folder (`total_mb`, `free_mb`, `used_pct`), `temperature_c`, `process` (`memory_mb`), `os`, `arch`, `uptime_s`, `at`, `clock_synchronized`, `backup_age_hours`, `certificate_expires_at`, `warnings` (`disk_high`, `temperature_high`, `memory_high`, `clock_not_synced`, `certificate_expiring`, `backup_old`) and `thresholds`. A figure the system does not offer is null."
       },
       "SupportBundle": {
         "type": "object",
