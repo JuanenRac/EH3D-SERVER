@@ -19673,7 +19673,7 @@ paths:
       tags:
         - admin
       summary: Read the audit
-      description: "Reads `audit.jsonl` and the older copy it was set aside as, the newest first. Role admin. Scope `admin:policy` if the token is limited by scopes."
+      description: "Reads `audit.jsonl` and the older copies it was set aside as, the newest first. `chain_broken` says where the chain of its lines stops. Role admin. Scope `admin:policy` if the token is limited by scopes."
       x-role: admin
       x-scope: "admin:policy"
       x-error-codes:
@@ -21633,7 +21633,7 @@ components:
     SystemHealth:
       type: object
       properties: {}
-      description: "`cpu` (`cores`, `usage_pct`, `load_1m`), `memory` (`total_mb`, `available_mb`, `used_pct`), `disk` of the data folder (`total_mb`, `free_mb`, `used_pct`), `temperature_c`, `process` (`memory_mb`), `os`, `arch`, `uptime_s`, `at`, `warnings` (`disk_high`, `temperature_high`, `memory_high`) and `thresholds`. A figure the system does not offer is null."
+      description: "`cpu` (`cores`, `usage_pct`, `load_1m`), `memory` (`total_mb`, `available_mb`, `used_pct`), `disk` of the data folder (`total_mb`, `free_mb`, `used_pct`), `temperature_c`, `process` (`memory_mb`), `os`, `arch`, `uptime_s`, `at`, `clock_synchronized`, `certificate_expires_at`, `warnings` (`disk_high`, `temperature_high`, `memory_high`, `clock_not_synced`, `certificate_expiring`) and `thresholds`. A figure the system does not offer is null."
     SupportBundle:
       type: object
       properties: {}
