@@ -466,11 +466,20 @@ impl Drop for GcodeRun {
     }
 }
 
+/// Why a controller in this state moves nothing, so that the lines it takes are not work done.
+fn moves_nothing(state: State) -> Option<&'static str> {
+    match state {
+        State::Check => Some("the controller is in check mode ($C), where nothing moves"),
+        State::Sleep => Some("the controller is asleep, where nothing moves"),
+        _ => None,
+    }
+}
+
 /// What the controller says it is doing, as an alarm the job cannot go on with.
 fn alarm_of(c: &mut dyn Controller) -> Result<(), String> {
     match c.status() {
         Ok(s) if s.state == State::Alarm => Err("the controller is in alarm".into()),
-        Ok(_) => Ok(()),
+        Ok(s) => moves_nothing(s.state).map_or(Ok(()), |why| Err(why.into())),
         Err(e) => Err(e.to_string()),
     }
 }
@@ -933,10 +942,12 @@ fn drive(
                     "the controller went into alarm".into(),
                 ))
             }
-            Ok(s) if matches!(s.state, State::Idle | State::Check | State::Sleep) => {
-                return Ok(GState::Done)
+            Ok(s) if s.state == State::Idle => return Ok(GState::Done),
+            Ok(s) => {
+                if let Some(why) = moves_nothing(s.state) {
+                    return Err(stop_after(c.as_mut(), shared, why.into()));
+                }
             }
-            Ok(_) => {}
             // the status that could not be read because the operator stopped the machine is not a failure
             Err(_) if shared.cancel.load(Ordering::SeqCst) => return cancelled(c.as_mut(), shared),
             // the machine may still be moving with its spindle on: it is stopped as far as the link allows
@@ -1194,6 +1205,65 @@ mod tests {
         };
         assert_eq!(set_modes(&mut c), Ok(()));
         assert_eq!(told.lock().unwrap().as_slice(), [MODES]);
+    }
+
+    /// A controller that says it is in `state` once it has taken `after` lines.
+    struct Asleep {
+        inner: SimController,
+        state: State,
+        after: usize,
+        told: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl Controller for Asleep {
+        fn family(&self) -> eh3d_controller::Family {
+            self.inner.family()
+        }
+        fn capabilities(&self) -> eh3d_controller::Capabilities {
+            self.inner.capabilities()
+        }
+        fn status(&mut self) -> Result<eh3d_controller::Status, eh3d_controller::Error> {
+            let mut s = self.inner.status()?;
+            if self.told.lock().unwrap().len() >= self.after {
+                s.state = self.state;
+            }
+            Ok(s)
+        }
+        fn command(&mut self, command: Command) -> Result<(), eh3d_controller::Error> {
+            self.inner.command(command)
+        }
+        fn send_line(&mut self, line: &str) -> Result<(), eh3d_controller::Error> {
+            self.told.lock().unwrap().push(line.to_string());
+            self.inner.send_line(line)
+        }
+    }
+
+    #[test]
+    fn a_job_is_not_done_on_a_controller_that_moves_nothing() {
+        for (state, said) in [(State::Check, "check mode"), (State::Sleep, "asleep")] {
+            // from the start: no line goes out; once the lines are in: the job is not told as done
+            for after in [0, 2] {
+                let told = Arc::new(Mutex::new(Vec::new()));
+                let controller = Asleep {
+                    inner: SimController::new(),
+                    state,
+                    after,
+                    told: told.clone(),
+                };
+                let p = gcode::parse("G0 X1\nG0 X2\n", 0, false).unwrap();
+                let end = drive(
+                    Box::new(controller),
+                    &p.entries,
+                    p.preamble,
+                    p.resume,
+                    Duration::from_secs(5),
+                    &Shared::new(),
+                );
+                let why = end.unwrap_err();
+                assert!(why.contains(said), "{state:?} {after}: {why}");
+                assert_eq!(told.lock().unwrap().len(), after);
+            }
+        }
     }
 
     /// A controller whose state cannot be read once the lines are in, and which remembers what it was told.

@@ -25,6 +25,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- A G-code job on a GRBL controller in check mode or asleep was told as done although nothing had moved. It now fails and says which of the two it is, and no line is sent to one that is in that state from the start.
 - A 3D print that was running when the server restarted was only told as failed. It now says that the printer may still be printing it and that the server no longer follows it.
 - Refused requests sent one after another could push the older lines of the audit out of its files. Twenty from one address are written in a minute; the rest are counted and told in one `denied_more` line with the next refusal after that minute.
 - A line of G-code to a Klipper printer that takes longer than the interval of its reads (homing, probing, waiting for a temperature) was taken as a lost connection: the heaters went off and the rest was not sent. Its answer is now waited for up to two minutes; reads, heater settings, pause, cancel and the emergency stop keep the short limit. Not tried with a real printer.
