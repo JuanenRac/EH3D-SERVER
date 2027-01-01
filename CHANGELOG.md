@@ -20,6 +20,7 @@ All notable changes to this project are documented here.
 ### Fixed
 
 - A phone that had typed its password kept it valid for as long as it went on ordering: each order that switched an output of a pick-and-place head on, or that spoke for the head, started the time again. It now counts `motion_unlock_s` from when the password was typed.
+- After a check of the work through the camera the ring of LEDs came back white and with all its sectors. The tone or colour and the sectors it had are put back with its level.
 - The feeders of a pick-and-place machine, their counts and calibrations and its counters were lost at every restart of the server; they are now kept in `pnp-machines.json`, which the backups carry.
 - The live channel (`/api/v1/events`) took any number of clients. It now takes `events_clients_max` (32) of them, and one more is refused with `429 too_many_clients`.
 - Making a user or changing a password worked the new password out with the accounts locked, which every request, a stop too, waits on.
