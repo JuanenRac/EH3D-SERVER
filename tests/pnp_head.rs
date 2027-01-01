@@ -916,7 +916,11 @@ async fn a_person_with_the_password_acknowledges_a_head_and_nobody_else() {
     let (got, v) = post(&s, &program, &id, "ack", yes()).await;
     assert_eq!((got, v["error"].as_str()), (403, Some("forbidden")), "{v}");
     let (got, v) = post(&s, &person, &id, "ack", yes()).await;
-    assert_eq!((got, v["error"].as_str()), (403, Some("motion_locked")), "{v}");
+    assert_eq!(
+        (got, v["error"].as_str()),
+        (403, Some("motion_locked")),
+        "{v}"
+    );
     unlock(&s, &person).await;
     for bad in [
         json!({"confirm": false}),

@@ -1332,7 +1332,11 @@ async fn every_simulated_machine_says_in_its_detail_that_it_is_only_a_simulator(
     // a machine with a link to a real one does not say that it is only a model, whatever has been proven of the program
     let moonraker = json!({"connection": {"kind": "moonraker", "url": "http://127.0.0.1:9"}});
     for (id, plugin, settings) in [
-        ("r-laser", "laser", json!({"grbl_link": "tcp", "grbl_address": "127.0.0.1:9"})),
+        (
+            "r-laser",
+            "laser",
+            json!({"grbl_link": "tcp", "grbl_address": "127.0.0.1:9"}),
+        ),
         ("r-printer", "printer3d", moonraker),
     ] {
         make_machine(&s, &boss, id, plugin, settings).await;

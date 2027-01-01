@@ -1772,7 +1772,10 @@ mod tests {
         assert_eq!(kept["online"], false);
         assert_eq!(kept["simulator_only"], true);
         let real = mark_simulator(&sim, Value::Null, false);
-        assert_eq!(real, json!({"evidence": "simulator", "simulated": false, "simulator_only": false}));
+        assert_eq!(
+            real,
+            json!({"evidence": "simulator", "simulated": false, "simulator_only": false})
+        );
         // a plugin without that evidence keeps what it said, and nothing is added to what is not an object
         assert_eq!(mark_simulator(&json!({}), Value::Null, true), Value::Null);
         assert_eq!(
