@@ -157,6 +157,9 @@ const MAX_ANSWER: usize = 2 * 1024 * 1024;
 /// How many times the time limit of one read the whole answer may take.
 const ANSWER_LIMITS: u32 = 4;
 
+/// How long the answer to an order is waited for when the printer answers only once it has carried it out.
+const SLOW_ORDER: Duration = Duration::from_secs(120);
+
 /// The slowest a printer may take a program, in bytes a second: it bounds the time of the whole send.
 const SLOWEST_SEND: u64 = 32 * 1024;
 /// The most characters of what a printer says is wrong that are passed on.
@@ -285,6 +288,18 @@ impl TcpHttp {
         self.public = public;
         self
     }
+}
+
+/// Whether the answer to this request comes only when the printer has finished: Moonraker answers a line of G-code when it was carried out, and homing, probing or
+/// waiting for a temperature take minutes. Setting a heater and `M112` are answered at once and keep the short limit, and so do pause, cancel and the emergency stop:
+/// a stop must not wait.
+fn slow_order(request: &HttpRequest) -> bool {
+    let Some(line) = request.path.strip_prefix("/printer/gcode/script?script=") else {
+        return false;
+    };
+    let line = line.to_ascii_uppercase();
+    let word = line.split("%20").next().unwrap_or("");
+    request.method == "POST" && !matches!(word, "M104" | "M112" | "M140" | "M141")
 }
 
 /// Whether a text can stand in a header or in a field of a form as one token: nothing that ends a line or a quoted text, no other control character.
@@ -483,8 +498,14 @@ impl Http for TcpHttp {
         let addr = printer_address(found, self.public)?;
         let mut stream = TcpStream::connect_timeout(&addr, self.timeout)
             .map_err(|e| format!("cannot connect: {e}"))?;
+        // how long the answer is waited for: a read, and an order the printer answers at once, keep the short limit
+        let (wait, whole) = if slow_order(request) {
+            (SLOW_ORDER, SLOW_ORDER)
+        } else {
+            (self.timeout, self.timeout.saturating_mul(ANSWER_LIMITS))
+        };
         stream
-            .set_read_timeout(Some(self.timeout))
+            .set_read_timeout(Some(wait))
             .map_err(|e| e.to_string())?;
         stream
             .set_write_timeout(Some(self.timeout))
@@ -496,7 +517,7 @@ impl Http for TcpHttp {
         let mut raw = Vec::new();
         let mut chunk = [0u8; 8192];
         // each read has its limit, and so has the whole answer: a printer that gives a byte now and then must not hold the request for ever
-        let deadline = std::time::Instant::now() + self.timeout.saturating_mul(ANSWER_LIMITS);
+        let deadline = std::time::Instant::now() + whole;
         loop {
             if std::time::Instant::now() > deadline {
                 return Err("the answer took too long".into());
@@ -1277,6 +1298,44 @@ pub mod fakes {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_slow_order_is_waited_for_and_a_read_or_a_heater_is_not() {
+        use super::{Http, HttpBody, HttpRequest, TcpHttp};
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = server.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in server.incoming().take(3) {
+                let mut stream = stream.unwrap();
+                std::thread::spawn(move || {
+                    let mut asked = [0u8; 1024];
+                    let _ = stream.read(&mut asked);
+                    std::thread::sleep(std::time::Duration::from_millis(900));
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
+                });
+            }
+        });
+        let http = TcpHttp::new(
+            &format!("http://{at}"),
+            std::time::Duration::from_millis(200),
+        )
+        .unwrap();
+        let ask = |method: &'static str, path: &str| {
+            http.send(&HttpRequest {
+                method,
+                path: path.to_string(),
+                headers: Vec::new(),
+                body: HttpBody::None,
+            })
+        };
+        assert!(ask("GET", "/printer/objects/query?print_stats").is_err());
+        assert!(ask("POST", "/printer/gcode/script?script=M104%20S0").is_err());
+        assert_eq!(
+            ask("POST", "/printer/gcode/script?script=G28").map(|r| r.status),
+            Ok(200)
+        );
+    }
+
     #[test]
     fn a_link_local_address_is_no_printer() {
         for no in [
