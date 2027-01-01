@@ -10,6 +10,7 @@ mod common;
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -24,33 +25,55 @@ enum Origin {
     Always,
     /// Only to a question that follows the one before at once, as a job asks before it goes: the link, which asks every 100 ms, never learns the position.
     OnlyWhenAskedAgain,
+    /// In every report, and the controller was left in `G55`, whose origin is where the head is: the work position reads X0 Y0 until a line selects `G54`.
+    LeftInG55,
 }
 
-/// An idle controller whose head is at the machine position X12.5 Y3 with its work origin at X2 Y1, so at the work position X10.5 Y2. It answers no line.
+/// The line that goes before a job.
+const MODES_LINE: &str = "G21G90G17G94G54M5S0\n";
+
+/// An idle controller whose head is at the machine position X12.5 Y3 with the work origin of `G54` at X2 Y1, so at the work position X10.5 Y2. The only line it
+/// answers is the one of the units and modes.
 fn controller(origin: Origin) -> (String, Arc<Mutex<Vec<u8>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let heard = Arc::new(Mutex::new(Vec::new()));
     let all = heard.clone();
+    // the system in force stays from one connection to the next
+    let g54 = Arc::new(AtomicBool::new(false));
     std::thread::spawn(move || {
         for mut c in listener.incoming().flatten() {
             let all = all.clone();
+            let g54 = g54.clone();
             std::thread::spawn(move || {
                 let mut one = [0u8; 1];
+                let mut line = Vec::new();
                 let mut before: Option<Instant> = None;
                 while let Ok(1) = c.read(&mut one) {
                     all.lock().unwrap().push(one[0]);
                     if one[0] != b'?' {
+                        line.push(one[0]);
+                        if one[0] == b'\n' && std::mem::take(&mut line) == MODES_LINE.as_bytes() {
+                            g54.store(true, Ordering::SeqCst);
+                            if c.write_all(b"ok\r\n").is_err() {
+                                break;
+                            }
+                        }
                         continue;
                     }
                     let tells = match origin {
-                        Origin::Always => true,
+                        Origin::Always | Origin::LeftInG55 => true,
                         Origin::OnlyWhenAskedAgain => {
                             before.is_some_and(|t| t.elapsed() < Duration::from_millis(50))
                         }
                     };
                     before = Some(Instant::now());
-                    let offset = if tells { "|WCO:2.000,1.000,0.000" } else { "" };
+                    let in_g55 = matches!(origin, Origin::LeftInG55) && !g54.load(Ordering::SeqCst);
+                    let offset = match (tells, in_g55) {
+                        (false, _) => "",
+                        (true, true) => "|WCO:12.500,3.000,0.000",
+                        (true, false) => "|WCO:2.000,1.000,0.000",
+                    };
                     let report = format!("<Idle|MPos:12.500,3.000,0.000|FS:0,0|Pn:X{offset}>\r\n");
                     if c.write_all(report.as_bytes()).is_err() {
                         break;
@@ -219,8 +242,41 @@ async fn a_head_found_elsewhere_as_the_job_is_about_to_go_fails_it_with_nothing_
         "{failed}"
     );
     assert!(
-        text(&heard).chars().all(|c| c == '?'),
-        "something but the question reached the controller: {:?}",
+        text(&heard)
+            .replace(MODES_LINE, "")
+            .chars()
+            .all(|c| c == '?'),
+        "something of the job reached the controller: {:?}",
+        text(&heard)
+    );
+    assert_position_taken(&s, &boss).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_head_at_the_analysed_place_only_in_another_work_system_gets_no_line_of_the_job() {
+    // the server takes the head to be at X0 Y0, which is what G55 reads; the job runs in G54, where the head is at X10.5 Y2
+    let (s, boss, heard) = laser("laser-position-system", Origin::LeftInG55).await;
+    let id = authorised_job(&s, &boss).await;
+    let (status, body) = start(&s, &boss, &id).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let end = Instant::now() + Duration::from_secs(10);
+    let failed = loop {
+        let now = job(&s, &boss, &id).await;
+        if now["state"] == "failed" {
+            break now;
+        }
+        assert!(Instant::now() < end, "the job did not fail: {now}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert!(
+        failed["message"]
+            .as_str()
+            .is_some_and(|m| m.starts_with("laser_position_changed:")),
+        "{failed}"
+    );
+    assert!(
+        !text(&heard).contains("X11"),
+        "the job reached the controller: {:?}",
         text(&heard)
     );
     assert_position_taken(&s, &boss).await;

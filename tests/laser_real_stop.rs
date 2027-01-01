@@ -17,7 +17,8 @@ use axum::http::{Method, StatusCode};
 use common::{admin, call, Server};
 use serde_json::{json, Value};
 
-/// A controller that is always idle and never answers a line, so that a job stays on it; it takes as many connections as the server opens.
+/// A controller that is always idle and answers no line but the one of the units and modes, so that a job stays on it; it takes as many connections as the server
+/// opens.
 fn controller() -> (String, Arc<Mutex<Vec<u8>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap().to_string();
@@ -28,8 +29,18 @@ fn controller() -> (String, Arc<Mutex<Vec<u8>>>) {
             let all = all.clone();
             std::thread::spawn(move || {
                 let mut one = [0u8; 1];
+                let mut line = Vec::new();
                 while let Ok(1) = c.read(&mut one) {
                     all.lock().unwrap().push(one[0]);
+                    if one[0] != b'?' {
+                        line.push(one[0]);
+                        if one[0] == b'\n'
+                            && std::mem::take(&mut line) == b"G21G90G17G94G54M5S0\n"
+                            && c.write_all(b"ok\r\n").is_err()
+                        {
+                            break;
+                        }
+                    }
                     if one[0] == b'?'
                         && c.write_all(
                             b"<Idle|MPos:0.000,0.000,0.000|FS:0,0|Pn:X|WCO:0.000,0.000,0.000>\r\n",

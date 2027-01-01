@@ -919,6 +919,51 @@ class UpdateHelper(unittest.TestCase):
             H.urllib.request.urlopen = real
 
 
+class InterruptedUpdate(unittest.TestCase):
+    """A power cut between the two renames of an update: the version kept beside the folder is put back at the next start."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.opt = self.root / "opt"
+        self.opt.mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def folder_with(self, name: str, text: str) -> Path:
+        folder = self.opt / name
+        folder.mkdir()
+        (folder / "eh3d-server").write_text(text, encoding="utf-8")
+        return folder
+
+    def test_a_missing_folder_gets_the_version_before_back(self):
+        self.folder_with("eh3d-server.previous", "before")
+        self.folder_with("eh3d-server.new", "new")
+        cfg = self.root / "helper.json"
+        cfg.write_text(json.dumps(config(self.root)), encoding="utf-8")
+        self.assertEqual(H.main(["--dir", str(self.root / "meet"), "--config", str(cfg), "--recover"]), 0)
+        self.assertEqual((self.opt / "eh3d-server" / "eh3d-server").read_text(encoding="utf-8"), "before")
+        self.assertFalse((self.root / "meet").exists(), "recovering does nothing with the requests")
+
+    def test_a_folder_that_is_there_and_a_first_install_cut_short_are_left_alone(self):
+        self.folder_with("eh3d-server", "installed")
+        self.folder_with("eh3d-server.previous", "before")
+        (self.opt / "eh3d-studio.new").mkdir()
+        self.assertEqual(H.recover(config(self.root)), [])
+        self.assertEqual((self.opt / "eh3d-server" / "eh3d-server").read_text(encoding="utf-8"), "installed")
+        self.assertFalse((self.opt / "eh3d-studio").exists())
+
+    def test_the_server_waits_for_the_recovery_at_the_start_of_the_machine(self):
+        deploy = Path(__file__).resolve().parent.parent / "deploy"
+        server = (deploy / "eh3d-server.service").read_text(encoding="utf-8").splitlines()
+        for key in ("After=", "Wants="):
+            self.assertTrue(any(line.startswith(key) and "eh3d-update-recover.service" in line for line in server), key)
+        unit = (deploy / "eh3d-update-recover.service").read_text(encoding="utf-8")
+        self.assertIn("--recover", unit)
+        self.assertIn("Before=eh3d-server.service", unit)
+
+
 @unittest.skipUnless(shutil.which("ssh-keygen") and os.open in os.supports_dir_fd, "needs ssh-keygen and a system that opens a file inside an open folder (Linux)")
 class UploadedRelease(unittest.TestCase):
     """A release uploaded from Studio: no network, the same checks as a download, and a signature that nothing can leave out."""

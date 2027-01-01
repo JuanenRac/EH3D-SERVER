@@ -353,6 +353,15 @@ One new route, three new error codes (`bad_keepout`, `no_restart_waiting`, `rest
 
 Pending to be synchronized: Studio, the Android app, the iOS app, and the programs that send G-code jobs.
 
+## The moves of a G-code program against the keep-out boxes
+
+Two new error codes, `keepout_crossed` and `keepout_unchecked` (both `422`, each needs its sentence in the eight languages), and a new help text of the machine setting `keepouts`: copy `docs/openapi.json`, `docs/error-codes.json` and `docs/settings-contract.json`.
+
+* `preview`, `POST /machines/{id}/jobs`, `resume-from` and `POST /jobs/{id}/start` may answer them when boxes are set: say the sentence of the code and show `detail`, which names the box and the line. The job stays as it was.
+* On a GRBL machine the moves are judged once the controller is open: a job that is not taken is `failed` and its `message` begins with `the job is not started` or `the job is not resumed`: show it as it comes.
+
+Pending to be synchronized: Studio, the Android app, the iOS app, and the programs that send G-code jobs.
+
 ## A machine saved over the version that was read, and the fingerprint of a node
 
 * `PUT /api/v1/machines/{id}` needs `If-Match` with the `ETag` that `GET /api/v1/machines/{id}` answers (unless the switch `machine_require_if_match` is off; on by default, on the security page): `428 precondition_required` without it, `412 precondition_failed` when the machine changed since it was read. On `412` read the machine again, show what changed and let the person decide; do not send it again by itself.

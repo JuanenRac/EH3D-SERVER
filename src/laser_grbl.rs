@@ -11,8 +11,9 @@
 //! The jobs go to the controller only when `laser_grbl_jobs` is on in `server.cfg` (off by default); otherwise they run in the simulator of the plugin
 //! and the link sends nothing but `?`. A job sent to the controller ([`stream_job`]):
 //! - is looked at first: nothing is sent unless the controller answers with a status report that says `Idle` (never in `Alarm`);
-//! - goes out only from the place it was analysed from: the work position of the controller (`WPos`, or `MPos` less `WCO`, in millimetres) may not be more than
-//!   [`START_TOLERANCE_MM`] away, and a controller that does not tell it gets nothing;
+//! - goes out only from the place it was analysed from: the units and modes ([`MODES`], which select `G54`) go first, and once the controller took them its work
+//!   position (`WPos`, or `MPos` less `WCO`, in millimetres), so the one of `G54`, may not be more than [`START_TOLERANCE_MM`] away; a controller that does not
+//!   tell it gets no line of the job;
 //! - goes out line by line with the receive buffer of the controller counted (`grbl_rx_buffer_bytes`, 128 for GRBL 1.1): a line goes out only while
 //!   the lines not yet answered with `ok` leave room for it;
 //! - ends at the first `error:N`, `ALARM:N`, restart of the controller, lost connection or missing status report, and at an enclosure that opens or an
@@ -181,7 +182,7 @@ pub fn same_place(a: (f64, f64), b: (f64, f64)) -> bool {
 /// Why a job is not sent from `found` when it was analysed from `analysed`.
 pub fn moved_detail(analysed: (f64, f64), found: (f64, f64)) -> String {
     format!(
-        "the head is at X{:.3} Y{:.3} and the job was analysed from X{:.3} Y{:.3}: nothing was sent; the server takes the position of the controller, prepare the job again",
+        "the head is at X{:.3} Y{:.3} and the job was analysed from X{:.3} Y{:.3}: no line of the job was sent; the server takes the position of the controller, prepare the job again",
         found.0, found.1, analysed.0, analysed.1
     )
 }
@@ -321,7 +322,7 @@ pub struct RealJob {
     lines: Vec<String>,
     /// How many lines the controller answered with `ok`.
     acked: AtomicUsize,
-    /// A byte went to the controller for the job (a line, a hold).
+    /// A byte went to the controller for the job (a line, a hold). The line of the units and modes does not count when the controller took it: it moves nothing.
     sent: AtomicBool,
     state: Mutex<RealState>,
     hold: AtomicBool,
@@ -507,6 +508,26 @@ fn stream_inner<T: LineTransport>(
             o.rx_buffer
         ));
     }
+    let mut report = report;
+    if job.modes {
+        if let Some(end) = set_modes(t, job, o, on_report) {
+            return end;
+        }
+        // asked again: the work position is the one of the system the modes selected
+        report = match ask_report(t, o.timeout) {
+            Ok(r) => r,
+            Err(e) => return RealState::Failed(format!("{e}: no line of the job was sent")),
+        };
+        if let Err(why) = on_report(&report) {
+            return RealState::Failed(format!("{why}: no line of the job was sent"));
+        }
+        let state = state_of(&report);
+        if state != "Idle" {
+            return RealState::Failed(format!(
+                "the controller says {state}, not Idle: no line of the job was sent"
+            ));
+        }
+    }
     if let Some(analysed) = job.start {
         if let Some(why) = not_at_start(t, job, o, on_report, report, analysed) {
             return why;
@@ -515,19 +536,6 @@ fn stream_inner<T: LineTransport>(
     job.set(RealState::Running);
     let mut next = 0usize;
     let mut in_flight: VecDeque<usize> = VecDeque::new();
-    // how many of the lines in flight are not lines of the job
-    let mut before = 0usize;
-    if job.modes {
-        job.sent.store(true, Ordering::SeqCst);
-        if let Err(e) = t.write_all(format!("{MODES}\n").as_bytes()) {
-            let stopped = held_up(t, job);
-            return RealState::Failed(format!(
-                "the connection to the controller failed: {e}; {stopped}"
-            ));
-        }
-        in_flight.push_back(MODES.len() + 1);
-        before = 1;
-    }
     let mut held = false;
     let mut asked_at: Option<Instant> = None;
     let mut last_ask = Instant::now();
@@ -608,18 +616,9 @@ fn stream_inner<T: LineTransport>(
                     "the controller answered a line that was not sent; {stopped}"
                 ));
             }
-            if before > 0 {
-                before -= 1;
-            } else {
-                job.acked.fetch_add(1, Ordering::SeqCst);
-            }
+            job.acked.fetch_add(1, Ordering::SeqCst);
         } else if let Some(code) = l.strip_prefix("error:") {
             let stopped = held_up(t, job);
-            if before > 0 {
-                return RealState::Failed(format!(
-                    "the line that sets the units and the modes was refused with error:{code}; {stopped}"
-                ));
-            }
             // GRBL answers the lines in the order they went: the refused one is the first not yet answered
             let n = job.acked() + 1;
             let text = job.lines.get(n - 1).map_or("", String::as_str);
@@ -653,8 +652,56 @@ fn stream_inner<T: LineTransport>(
     }
 }
 
-/// Looks where the head is before the first byte of a job: how the job ends when it is not at `analysed` or the controller does not tell, and `None` when it may
-/// go. `report` is the one already read.
+/// Sends [`MODES`] and waits for the controller to take them: how the job ends when it does not, and `None` when it did.
+fn set_modes<T: LineTransport>(
+    t: &mut T,
+    job: &RealJob,
+    o: StreamOptions,
+    on_report: &mut impl FnMut(&str) -> Result<(), String>,
+) -> Option<RealState> {
+    let why = 'refused: {
+        if let Err(e) = t.write_all(format!("{MODES}\n").as_bytes()) {
+            break 'refused format!("the connection to the controller failed: {e}");
+        }
+        let deadline = Instant::now() + o.timeout;
+        loop {
+            if job.stop.load(Ordering::SeqCst) {
+                let stopped = held_up(t, job);
+                return Some(RealState::Stopped(format!("emergency stop: {stopped}")));
+            }
+            if Instant::now() >= deadline {
+                break 'refused "the controller did not answer the line that sets the units and the modes".to_string();
+            }
+            let line = match t.read_line(READ_SLICE) {
+                Ok(Some(l)) => l,
+                Ok(None) => continue,
+                Err(e) => break 'refused format!("the connection to the controller failed: {e}"),
+            };
+            let l = line.trim();
+            if l == "ok" {
+                return None;
+            } else if let Some(code) = l.strip_prefix("error:") {
+                break 'refused format!(
+                    "the line that sets the units and the modes was refused with error:{code}"
+                );
+            } else if let Some(code) = l.strip_prefix("ALARM:") {
+                break 'refused format!("the controller raised ALARM:{code}");
+            } else if l.starts_with("Grbl") {
+                break 'refused "the controller restarted by itself".to_string();
+            } else if let Some(report) = report_of_line(l) {
+                if let Err(why) = on_report(&report) {
+                    break 'refused why;
+                }
+            }
+        }
+    };
+    job.sent.store(true, Ordering::SeqCst);
+    let stopped = held_up(t, job);
+    Some(RealState::Failed(format!("{why}; {stopped}")))
+}
+
+/// Looks where the head is before the first line of a job: how the job ends when it is not at `analysed` or the controller does not tell, and `None` when it may
+/// go. `report` is the one already read, after the modes.
 fn not_at_start<T: LineTransport>(
     t: &mut T,
     job: &RealJob,
@@ -680,25 +727,31 @@ fn not_at_start<T: LineTransport>(
         }
         if job.stop.load(Ordering::SeqCst) {
             return Some(RealState::Stopped(
-                "emergency stop before the job started: nothing was sent".into(),
+                "emergency stop before the job started: no line of the job was sent".into(),
             ));
         }
         report = match ask_report(t, o.timeout) {
             Ok(r) => r,
-            Err(e) => return Some(RealState::Failed(format!("{e}: nothing was sent"))),
+            Err(e) => {
+                return Some(RealState::Failed(format!(
+                    "{e}: no line of the job was sent"
+                )))
+            }
         };
         if let Err(why) = on_report(&report) {
-            return Some(RealState::Failed(format!("{why}: nothing was sent")));
+            return Some(RealState::Failed(format!(
+                "{why}: no line of the job was sent"
+            )));
         }
         let state = state_of(&report);
         if state != "Idle" {
             return Some(RealState::Failed(format!(
-                "the controller says {state}, not Idle: nothing was sent"
+                "the controller says {state}, not Idle: no line of the job was sent"
             )));
         }
     }
     Some(RealState::Failed(
-        "the controller does not tell its work position: nothing was sent".into(),
+        "the controller does not tell its work position: no line of the job was sent".into(),
     ))
 }
 
@@ -1835,10 +1888,11 @@ mod tests {
                 panic!("{far}: {end:?}")
             };
             assert!(
-                why.starts_with("laser_position_changed:") && why.contains("nothing was sent"),
+                why.starts_with("laser_position_changed:")
+                    && why.contains("no line of the job was sent"),
                 "{why}"
             );
-            assert_eq!(written, b"?");
+            assert_eq!(written, format!("?{MODES}\n?").into_bytes());
             assert!(!job.sent());
             assert_eq!(job.found_elsewhere(), Some(found));
         }
@@ -1853,15 +1907,21 @@ mod tests {
             "<Idle|MPos:8.000,0.000,0.000|WCO:8.000,0.000,0.000>",
         ]);
         assert_eq!(end, RealState::Done);
-        assert!(written.starts_with(b"???G21"), "{written:?}");
+        // the question of the state, the modes, and two more until the offset is told
+        assert!(
+            written.starts_with(format!("?{MODES}\n??G1").as_bytes()),
+            "{written:?}"
+        );
         assert_eq!(job.acked(), 3);
         // a controller that never tells it gets nothing
         let (job, end, written) = from_the_origin(&[bare]);
         assert!(
-            matches!(&end, RealState::Failed(w) if w.contains("work position") && w.contains("nothing was sent")),
+            matches!(&end, RealState::Failed(w) if w.contains("work position") && w.contains("no line of the job was sent")),
             "{end:?}"
         );
-        assert_eq!(written, vec![b'?'; POSITION_ASKS]);
+        let mut asked = format!("?{MODES}\n").into_bytes();
+        asked.extend_from_slice(&[b'?'; POSITION_ASKS]);
+        assert_eq!(written, asked);
         assert!(!job.sent());
         // the offset once told stays for the reports that do not carry it
         let mut offset = None;
@@ -1874,6 +1934,79 @@ mod tests {
             Some((0.0, 1.0))
         );
         assert_eq!(work_position(bare, &mut offset), Some((7.0, -1.0)));
+    }
+
+    /// A controller left in `G55`: it tells its work position there until it took a line that selects `G54`.
+    struct TwoSystems {
+        grbl: FakeTransport,
+        g54: &'static str,
+        g55: &'static str,
+    }
+
+    impl LineTransport for TwoSystems {
+        fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+            if bytes != b"?" {
+                return self.grbl.write_all(bytes);
+            }
+            self.grbl.written.push(b'?');
+            let selected = self.grbl.lines.iter().any(|l| l.contains("G54"));
+            let report = if selected { self.g54 } else { self.g55 };
+            self.grbl.out.push_back(report.to_string());
+            Ok(())
+        }
+
+        fn read_line(&mut self, timeout: Duration) -> io::Result<Option<String>> {
+            self.grbl.read_line(timeout)
+        }
+    }
+
+    #[test]
+    fn a_job_is_compared_in_the_work_system_it_runs_in() {
+        let run = |g54, g55| {
+            let mut t = TwoSystems {
+                grbl: FakeTransport::new(128),
+                g54,
+                g55,
+            };
+            let job = RealJob::checked("w15", "ana", program(3), (0.0, 0.0));
+            let end = stream_job(&mut t, &job, quick(), |_| Ok(()));
+            (job, end, t.grbl.lines)
+        };
+        // at the analysed place in G55 only: the job would run displaced
+        let (job, end, lines) = run(
+            "<Idle|WPos:10.500,2.000,0.000>",
+            "<Idle|WPos:0.000,0.000,0.000>",
+        );
+        assert!(
+            matches!(&end, RealState::Failed(w) if w.starts_with("laser_position_changed:")),
+            "{end:?}"
+        );
+        assert_eq!(job.found_elsewhere(), Some((10.5, 2.0)));
+        assert_eq!(lines, [MODES]);
+        assert!(!job.sent());
+        // at the analysed place in G54, whatever G55 says: it goes
+        let (job, end, lines) = run(
+            "<Idle|WPos:0.000,0.000,0.000>",
+            "<Idle|WPos:-10.500,-2.000,0.000>",
+        );
+        assert_eq!(end, RealState::Done);
+        assert_eq!(lines.len(), 4);
+        assert_eq!(job.acked(), 3);
+    }
+
+    #[test]
+    fn a_controller_that_refuses_the_modes_gets_no_line_of_the_job() {
+        let mut g = FakeTransport::new(128);
+        g.fail_at = Some((1, "error:20"));
+        let job = RealJob::checked("w16", "ana", program(3), (0.0, 0.0));
+        let end = stream_job(&mut g, &job, quick(), |_| Ok(()));
+        assert!(
+            matches!(&end, RealState::Failed(w) if w.contains("units and the modes was refused with error:20")),
+            "{end:?}"
+        );
+        assert_eq!(g.lines, [MODES]);
+        assert_eq!(job.acked(), 0);
+        assert!(job.sent() && g.written.ends_with(&ESTOP_BYTES));
     }
 
     /// The line of [`FakeTransport`] cut after some lines were taken: nothing more can be written to it.
