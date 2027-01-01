@@ -133,6 +133,76 @@ class Scripts(unittest.TestCase):
             self.assertEqual(found, [], script.name)
 
 
+class Install(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name) / "root"
+        (self.root / "etc" / "apt" / "apt.conf.d").mkdir(parents=True)
+        self.binary = Path(self.temp.name) / "eh3d-server"
+        self.binary.write_bytes(b"program 1")
+        spec = importlib.util.spec_from_file_location("eh3d_install", DEPLOY / "eh3d-install.py")
+        self.module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.module)
+        self.commands, self.said, self.running = [], [], False
+
+    def runner(self, command):
+        self.commands.append(command)
+        if command[:2] == ["systemctl", "is-active"]:
+            return self.running
+        return True
+
+    def installer(self):
+        return self.module.Installer(root=self.root, runner=self.runner, say=self.said.append)
+
+    def at(self, path):
+        return self.root / path
+
+    def test_one_command_puts_everything_and_a_second_one_changes_nothing(self):
+        self.installer().install(self.binary)
+        for name in self.module.UNITS:
+            self.assertTrue(self.at(f"etc/systemd/system/{name}").is_file(), name)
+        self.assertEqual(self.at("opt/eh3d-server/eh3d-server").read_bytes(), b"program 1")
+        settings = self.at("etc/eh3d-server/server.cfg").read_text(encoding="utf-8")
+        self.assertRegex(settings, r"(?m)^data_dir = /var/lib/eh3d-server$")
+        self.assertRegex(settings, r"(?m)^updates_dir = /var/lib/eh3d-updates$")
+        self.assertEqual(len(re.findall(r"(?m)^data_dir\s*=", settings)), 1)
+        self.assertIn(["systemctl", "enable", "--now", "eh3d-backup.timer"], self.commands)
+        updates = self.at(self.module.SECURITY_FILE).read_text(encoding="utf-8")
+        self.assertIn('Automatic-Reboot "false"', updates)
+        self.at("etc/eh3d-server/server.cfg").write_text("listen = 0.0.0.0:18200\n", encoding="utf-8")
+        again = self.installer()
+        again.install(self.binary)
+        self.assertEqual(again.changed, [])
+        self.assertEqual(self.at("etc/eh3d-server/server.cfg").read_text(encoding="utf-8"), "listen = 0.0.0.0:18200\n")
+
+    def test_a_running_server_is_not_restarted(self):
+        self.installer().install(self.binary)
+        self.running = True
+        self.commands.clear()
+        self.binary.write_bytes(b"program 2")
+        self.installer().install(self.binary, security_updates=False)
+        self.assertEqual(self.at("opt/eh3d-server/eh3d-server").read_bytes(), b"program 2")
+        self.assertFalse([c for c in self.commands if "restart" in c or "stop" in c])
+        self.assertIn("not restarted", " ".join(self.said))
+
+    def test_uninstalling_keeps_the_data_and_the_settings_and_installing_again_finds_them(self):
+        self.installer().install(self.binary)
+        self.at("var/lib/eh3d-server/users.json").write_text("mine", encoding="utf-8")
+        self.installer().uninstall()
+        self.assertFalse(self.at("opt/eh3d-server").exists())
+        self.assertFalse(self.at("etc/systemd/system/eh3d-server.service").exists())
+        self.assertFalse(self.at(self.module.SECURITY_FILE).exists())
+        self.assertTrue(self.at("etc/eh3d-server/server.cfg").is_file())
+        self.installer().install(self.binary)
+        self.assertEqual(self.at("var/lib/eh3d-server/users.json").read_text(encoding="utf-8"), "mine")
+
+    def test_without_the_program_nothing_is_touched(self):
+        with self.assertRaises(OSError):
+            self.installer().install(self.binary.with_name("missing"))
+        self.assertEqual(self.commands, [])
+
+
 class Caddy(unittest.TestCase):
     def test_the_proxy_points_at_the_port_the_server_listens_on_by_default(self):
         text = (DEPLOY / "Caddyfile.example").read_text(encoding="utf-8")

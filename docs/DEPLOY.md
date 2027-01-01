@@ -54,6 +54,16 @@ Then log in, add the machine (`docs/API.md`) with the address and the token of i
 
 ## On the CM5, as a service
 
+One command does the whole installation from an unpacked release (verify it first, see "The first installation by hand") or from a build of your own:
+
+```bash
+sudo python3 deploy/eh3d-install.py install                          # from a build: --binary target/release/eh3d-server
+```
+
+It makes the account and the folders, copies the program, the units and the scripts of the nightly copy and of the updates, writes `server.cfg` only when there is none, turns them on, installs `unattended-upgrades` so that the security updates of the system are applied by themselves (the computer never restarts by itself; `--no-security-updates` leaves the system as it is) and waits for `GET /api/v1/health` to answer. It can be run again; a server that is running is not restarted, because a restart stops the machines. The name of your file of signers, the HTTPS proxy and the passphrase of the copies stay yours to set up. `sudo python3 deploy/eh3d-install.py uninstall` removes the program and the units and keeps the data, the settings and the copies. The script is tried by `tests/test_deploy_files.py` with stand-ins; it has not been run on a real computer.
+
+The same by hand:
+
 ```bash
 sudo useradd --system --home /var/lib/eh3d-server eh3d
 sudo install -d -o eh3d /var/lib/eh3d-server /etc/eh3d-server /opt/eh3d-server
