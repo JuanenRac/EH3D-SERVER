@@ -51,8 +51,9 @@ OPEN_PORTS = ("22/tcp", "443/tcp", "18200/tcp", "5353/udp")
 def run(command):
     """Runs one command of the system; True when it ended well."""
     try:
-        return subprocess.run(command).returncode == 0
-    except OSError:
+        # long enough for apt on a slow network, and never for ever
+        return subprocess.run(command, timeout=900).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
         return False
 
 
