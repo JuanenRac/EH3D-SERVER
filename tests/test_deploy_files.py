@@ -197,6 +197,18 @@ class Install(unittest.TestCase):
         self.installer().install(self.binary)
         self.assertEqual(self.at("var/lib/eh3d-server/users.json").read_text(encoding="utf-8"), "mine")
 
+    def test_the_firewall_is_only_turned_on_when_asked_and_ssh_is_allowed_first(self):
+        self.installer().install(self.binary)
+        self.assertFalse([c for c in self.commands if c[0] == "ufw"])
+        self.assertFalse(self.module.wants_firewall(False, ask=lambda _: "", terminal=True))
+        self.assertFalse(self.module.wants_firewall(False, ask=lambda _: "y", terminal=False))
+        self.assertTrue(self.module.wants_firewall(False, ask=lambda _: " Yes ", terminal=True))
+        self.commands.clear()
+        self.installer().install(self.binary, firewall=True)
+        firewall = [c for c in self.commands if c[0] == "ufw"]
+        self.assertEqual(firewall[0], ["ufw", "allow", "22/tcp"])
+        self.assertEqual(firewall[-1], ["ufw", "--force", "enable"])
+
     def test_without_the_program_nothing_is_touched(self):
         with self.assertRaises(OSError):
             self.installer().install(self.binary.with_name("missing"))
