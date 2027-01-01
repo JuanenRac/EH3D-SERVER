@@ -18,6 +18,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- Making a user or changing a password worked the new password out with the accounts locked, which every request, a stop too, waits on.
 - An update of the server was installed without copying the data first. The helper now runs the installed `eh3d-backup.py` before it replaces the server, and changes nothing when the copy fails; without that script it says no copy was made and goes on. `"backup_before_update": false` in the settings of the helper turns it off.
 - An update helper cut short by a power cut left its status at `updating` and no new request was taken; at the start of the machine it is now told as an error.
 - A job of a laser on its real controller could start with the head somewhere else than where its limits were checked from. The position is compared when the job is started and again before its first line, after the controller has taken the line of the units and modes, so in the work system the job runs in (G54); no line of the job is sent when it differs or the controller does not tell it. The view of such a job says the units and modes set before it (`modes_set_first`).

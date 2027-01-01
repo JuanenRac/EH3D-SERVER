@@ -561,6 +561,8 @@ pub fn valid_password(password: &str) -> bool {
 }
 
 fn hash_password(password: &str) -> Option<String> {
+    #[cfg(test)]
+    WORKED.set(WORKED.get() + 1);
     let salt = SaltString::generate(&mut OsRng);
     Argon2::default()
         .hash_password(password.as_bytes(), &salt)
@@ -571,6 +573,8 @@ fn hash_password(password: &str) -> Option<String> {
 thread_local! {
     /// What [`check_apart`] worked out on this thread: the hash, the digest of the password and whether they match. Taken by the check that follows.
     static AHEAD: std::cell::Cell<Option<(String, String, bool)>> = const { std::cell::Cell::new(None) };
+    /// What [`hash_apart`] worked out on this thread: the digest of a new password and its hash.
+    static NEW_AHEAD: std::cell::Cell<Option<(String, String)>> = const { std::cell::Cell::new(None) };
     /// How many passwords this thread has worked out.
     #[cfg(test)]
     static WORKED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
@@ -589,6 +593,20 @@ pub(crate) fn check_apart(
     if let Some(hash) = hash {
         let good = hash_matches(&hash, password);
         AHEAD.set(Some((hash, sha(password), good)));
+    }
+}
+
+/// The same for a password that is about to be set: its hash is worked out before the lock is taken, and the change made next on this thread takes it.
+pub(crate) fn hash_apart(password: &str) {
+    if valid_password(password) {
+        NEW_AHEAD.set(hash_password(password).map(|hash| (sha(password), hash)));
+    }
+}
+
+fn new_hash(password: &str) -> Option<String> {
+    match NEW_AHEAD.take() {
+        Some((digest, hash)) if digest == sha(password) => Some(hash),
+        _ => hash_password(password),
     }
 }
 
@@ -1865,7 +1883,7 @@ impl Auth {
         if self.users.iter().any(|u| u.name == name) {
             return Err(AuthError::UserExists);
         }
-        let hash = hash_password(password).ok_or(AuthError::Storage)?;
+        let hash = new_hash(password).ok_or(AuthError::Storage)?;
         self.users.push(User {
             name: name.into(),
             uid: new_uid(name),
@@ -1902,7 +1920,7 @@ impl Auth {
             if !self.policy.allows(name, p) {
                 return Err(AuthError::WeakPassword);
             }
-            self.users[index].hash = hash_password(p).ok_or(AuthError::Storage)?;
+            self.users[index].hash = new_hash(p).ok_or(AuthError::Storage)?;
         }
         if let Some(r) = role {
             self.users[index].role = r;
@@ -1983,8 +2001,9 @@ impl Auth {
                 .update_user(name, None, Some(new), None)
                 .map(|()| false);
         }
-        self.verify_password(name, old, now, ip)?;
+        // the old password is checked once on each way: a second check would be worked out with the lock held
         if !self.policy.allows(name, new) {
+            self.verify_password(name, old, now, ip)?;
             return Err(AuthError::WeakPassword);
         }
         let recovery = self.confirm_person(name, old, code, now, ip)?;
@@ -2149,6 +2168,39 @@ mod tests {
             .locked()
             .login("juan", "mala-clave-larga", 1000)
             .is_err());
+    }
+
+    #[test]
+    fn a_new_password_is_worked_out_before_the_lock_too() {
+        let (a, _) = set_up("auth-apart-new");
+        let shared = std::sync::Mutex::new(a);
+        hash_apart("otra-clave-larga");
+        let before = WORKED.get();
+        shared
+            .locked()
+            .add_user("ana", Role::Viewer, "otra-clave-larga")
+            .unwrap();
+        assert_eq!(WORKED.get(), before);
+        // a change of the own password: the old one and the new one, both before the lock
+        check_apart(&shared, "juan", "una-clave-larga", None);
+        hash_apart("nueva-clave-larga");
+        let before = WORKED.get();
+        shared
+            .locked()
+            .change_password_with_code(
+                "juan",
+                "una-clave-larga",
+                "nueva-clave-larga",
+                None,
+                1000,
+                None,
+            )
+            .unwrap();
+        assert_eq!(WORKED.get(), before);
+        assert!(shared
+            .locked()
+            .login("juan", "nueva-clave-larga", 1001)
+            .is_ok());
     }
 
     #[test]
