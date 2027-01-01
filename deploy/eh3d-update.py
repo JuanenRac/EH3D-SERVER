@@ -97,6 +97,8 @@ ALLOW_UNSIGNED = False
 #: Whether a release OLDER than the installed version may be installed. Off: a signed old release that someone publishes again as the latest is refused. Turned on by
 #: `--allow-downgrade` or by `{"settings": {"allow_downgrade": true}}` in the file of `--config`.
 ALLOW_DOWNGRADE = False
+#: Whether the data is copied before an update (`copy_data`). On; `{"settings": {"backup_before_update": false}}` in the file of `--config` turns it off.
+BACKUP_BEFORE_UPDATE = True
 #: The file the helper leaves in what it installs, so that the version left behind by the next update can be told.
 VERSION_MARK = ".eh3d-version"
 #: This script: the release of the server carries a newer copy of it (`deploy/eh3d-update.py`), which takes its place when the server is installed.
@@ -113,6 +115,8 @@ DEFAULT_CONFIG = {
         "alive": ["systemctl", "is-active", "--quiet", "eh3d-server"],
         # the file of the release that replaces this script, so that what the pages show (steps, notes, undo) does not wait for somebody to copy it by hand
         "helper": "deploy/eh3d-update.py",
+        # the copy of the data made before an update, with the script and the settings of the nightly copy: [script, settings file], run as the account of the server
+        "backup": ["/usr/local/lib/eh3d/eh3d-backup.py", "/etc/eh3d-server/backup.cfg"],
     },
     "studio": {
         "repo": "EH3D-STUDIO",
@@ -499,6 +503,25 @@ def check_declared_version(comp_id: str, stage: Path, name: str, version: str) -
     raise RuntimeError(f"{comp_id}: {name} does not say inside that it is {version} (no version.json and no folder called {stem}); nothing was installed")
 
 
+def copy_data(folder: Folder, comp_id: str, comp: dict, run=subprocess.run) -> None:
+    """Runs the backup of the data of a component that says how (`backup`: [script, settings file]). A copy that fails stops the update; a machine without the
+    script goes on and says that no copy was made. `backup_before_update: false` in the settings of the helper leaves it out."""
+    if not comp.get("backup") or not BACKUP_BEFORE_UPDATE:
+        return
+    script, settings = (Path(p) for p in comp["backup"])
+    if not script.is_file():
+        folder.say("updating", f"{comp_id}: no copy of the data was made before the update ({script.name} is not installed)")
+        return
+    command = ["runuser", "-u", "eh3d", "--", "/usr/bin/python3", str(script)]
+    if settings.is_file():
+        command += ["--config", str(settings)]
+    folder.say("updating", f"{comp_id}: copying the data before the update")
+    try:
+        run(command, check=True)
+    except (subprocess.CalledProcessError, OSError) as e:
+        raise RuntimeError(f"{comp_id}: the copy of the data failed, nothing was changed (see eh3d-backup.service): {e}") from None
+
+
 def install(folder: Folder, comp_id: str, comp: dict, release: dict, get=http_get, run=subprocess.run, allow_unsigned: bool = False, signed_only: bool = False, source: str = "downloading") -> None:
     """Checks the files of a release and installs it. `signed_only` (an uploaded release) leaves out every way of allowing the hash alone."""
     version = release["latest"]
@@ -559,6 +582,9 @@ def install(folder: Folder, comp_id: str, comp: dict, release: dict, get=http_ge
         src = entries[0] if len(entries) == 1 and entries[0].is_dir() else stage
         target = Path(comp["install_dir"])
         target.parent.mkdir(parents=True, exist_ok=True)
+        # a new version may write the data in a way the one before cannot read: the data is copied before anything is changed
+        if target.exists():
+            copy_data(folder, comp_id, comp, run)
         new = target.parent / (target.name + ".new")
         if new.exists():
             shutil.rmtree(new)
@@ -604,6 +630,24 @@ def recover(config: dict) -> list:
     if put:
         settle()
     return put
+
+
+def close_cut_status(shared: Path) -> bool:
+    """At the start of the machine no helper is running: a status that still says checking or updating is what an interrupted run left, and no new request is
+    taken while it stands. It is turned into an error. True when it was."""
+    if not shared.is_dir():
+        return False
+    folder = Folder(shared)
+    status = folder.read("status.json")
+    if not isinstance(status, dict) or status.get("state") not in ("checking", "updating"):
+        return False
+    why = "the earlier run of the update helper was cut short: check what is installed and ask again"
+    log = status.get("log") if isinstance(status.get("log"), list) else []
+    try:
+        folder.write("status.json", {**status, "state": "error", "message": why, "log": (log + [why])[-40:]})
+    except OSError:
+        return False
+    return True
 
 
 def starts(comp: dict, run) -> bool:
@@ -1047,7 +1091,7 @@ def main(argv=None) -> int:
     p.add_argument("--recover", action="store_true", help="only put back the version of a component whose folder an interrupted update left missing (run at boot, before the server)")
     p.add_argument("--config", help="a JSON file that replaces the components (id: repo, asset, install_dir, program, restart) and may hold {\"settings\": {\"require_signature\": false}}")
     a = p.parse_args(argv)
-    global SIGNERS, ALLOW_UNSIGNED, ALLOW_DOWNGRADE
+    global SIGNERS, ALLOW_UNSIGNED, ALLOW_DOWNGRADE, BACKUP_BEFORE_UPDATE
     if a.signers:
         SIGNERS = a.signers
     config = DEFAULT_CONFIG
@@ -1056,9 +1100,11 @@ def main(argv=None) -> int:
     config, settings = split_settings(config)
     ALLOW_UNSIGNED = a.allow_unsigned or settings.get("require_signature") is False
     ALLOW_DOWNGRADE = a.allow_downgrade or settings.get("allow_downgrade") is True
+    BACKUP_BEFORE_UPDATE = settings.get("backup_before_update") is not False
     if a.recover:
         for comp_id in recover(config):
             print(f"{comp_id}: an update was interrupted; the version before was put back")
+        close_cut_status(Path(a.dir))
         return 0
     folder = Folder(Path(a.dir))
     folder.path.mkdir(parents=True, exist_ok=True)
