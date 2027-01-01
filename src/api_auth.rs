@@ -1228,6 +1228,73 @@ pub fn pem_spki_pin(pem: &str) -> Option<String> {
     Some(engine.encode(Sha256::digest(der_spki(&der)?)))
 }
 
+/// When the first certificate of a PEM text stops being valid, in seconds since 1970; `None` when it cannot be read.
+pub fn pem_not_after(pem: &str) -> Option<u64> {
+    use base64::Engine;
+    let begin = pem.find("-----BEGIN CERTIFICATE-----")? + "-----BEGIN CERTIFICATE-----".len();
+    let end = begin + pem[begin..].find("-----END CERTIFICATE-----")?;
+    let body: String = pem[begin..end]
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    let der = base64::engine::general_purpose::STANDARD
+        .decode(body)
+        .ok()?;
+    der_not_after(&der)
+}
+
+fn der_not_after(cert: &[u8]) -> Option<u64> {
+    let (0x30, certificate, ..) = der_element(cert)? else {
+        return None;
+    };
+    let (0x30, mut tbs, ..) = der_element(certificate)? else {
+        return None;
+    };
+    if tbs.first() == Some(&0xa0) {
+        tbs = der_element(tbs)?.3;
+    }
+    // serial number, signature algorithm, issuer
+    for _ in 0..3 {
+        tbs = der_element(tbs)?.3;
+    }
+    let (0x30, validity, ..) = der_element(tbs)? else {
+        return None;
+    };
+    let after = der_element(validity)?.3;
+    let (tag, text, ..) = der_element(after)?;
+    der_time(tag, text)
+}
+
+/// A `UTCTime` (two digits of the year) or a `GeneralizedTime` (four) that ends in `Z`.
+fn der_time(tag: u8, text: &[u8]) -> Option<u64> {
+    let text = std::str::from_utf8(text).ok()?.strip_suffix('Z')?;
+    if !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let (year, rest) = match (tag, text.len()) {
+        (0x17, 12) => {
+            let y: u64 = text[..2].parse().ok()?;
+            (if y < 50 { 2000 + y } else { 1900 + y }, &text[2..])
+        }
+        (0x18, 14) => (text[..4].parse().ok()?, &text[4..]),
+        _ => return None,
+    };
+    let part = |i: usize| rest[i..i + 2].parse::<u64>().ok();
+    let (month, day, hour, minute, second) = (part(0)?, part(2)?, part(4)?, part(6)?, part(8)?);
+    if year < 1970 || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    // the days since 1970-01-01 of a civil date (the algorithm of H. Hinnant), with the year starting in March
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y / 400;
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = (era * 146_097 + doe).checked_sub(719_468)?;
+    Some(days * 86_400 + hour * 3600 + minute * 60 + second)
+}
+
 /// The text of the pairing code (the QR code of Studio) for a pin.
 pub fn pin_code(spki: &str) -> String {
     format!("eh3d-pin:{spki}")
@@ -1259,6 +1326,14 @@ dpJlvxGnH/qHgylvAiBnm6apO0XZ3eFY0jv+F2p/o65vBlXRXU1Dyi8CH1uknQ==
             Some("5e10f53390c8303c0074a60caf5b8120e09bba365be04589c268243b81ad8dc6")
         );
         assert_eq!(pin_code("x="), "eh3d-pin:x=");
+    }
+
+    #[test]
+    fn the_end_of_the_certificate_is_the_one_openssl_gives() {
+        assert_eq!(pem_not_after(CERT), Some(1_869_376_861));
+        assert_eq!(pem_not_after("not a certificate"), None);
+        assert_eq!(der_time(0x18, b"20500101000000Z"), Some(2_524_608_000));
+        assert_eq!(der_time(0x17, b"9912312359Z"), None);
     }
 
     #[test]

@@ -12,6 +12,40 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
+/// The days before the end of the certificate from which it is warned about.
+pub const CERTIFICATE_WARN_DAYS: u64 = 30;
+
+/// Whether the certificate that ends at `not_after` has to be made again soon, or has ended already.
+pub fn certificate_ends_soon(not_after: u64, now: u64) -> bool {
+    not_after.saturating_sub(now) <= CERTIFICATE_WARN_DAYS * 86_400
+}
+
+/// What `timedatectl` answers about the clock: `yes` or `no`; anything else says nothing.
+#[cfg(any(target_os = "linux", test))]
+fn clock_answer(text: &str) -> Option<bool> {
+    match text.trim() {
+        "yes" => Some(true),
+        "no" => Some(false),
+        _ => None,
+    }
+}
+
+/// Whether the clock of the computer is kept in step with a time server (it works with `systemd-timesyncd` and with chrony); `None` where it cannot be asked.
+#[cfg(target_os = "linux")]
+fn clock_synchronized() -> Option<bool> {
+    let out = std::process::Command::new("timedatectl")
+        .args(["show", "-p", "NTPSynchronized", "--value"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    clock_answer(&String::from_utf8_lossy(&out.stdout))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn clock_synchronized() -> Option<bool> {
+    None
+}
+
 /// The share of memory in use, in per cent, from which it is warned about.
 pub const MEMORY_WARN_PCT: f64 = 90.0;
 
@@ -228,6 +262,10 @@ pub fn warnings(figures: &Value, disk_warn_pct: u64, temp_warn_c: u64) -> Vec<&'
     if over(&figures["memory"]["used_pct"], MEMORY_WARN_PCT) {
         found.push("memory_high");
     }
+    // codes of the log-in and expiry dates go wrong with a clock that is off
+    if figures["clock_synchronized"].as_bool() == Some(false) {
+        found.push("clock_not_synced");
+    }
     found
 }
 
@@ -256,6 +294,7 @@ pub fn figures(data_dir: &Path) -> Value {
         // on Windows that path would be a folder of the current drive
         "temperature_c": (!cfg!(windows)).then(|| temperature(Path::new("/sys/class/thermal"))).flatten(),
         "process": process,
+        "clock_synchronized": clock_synchronized(),
     })
 }
 
@@ -325,6 +364,20 @@ mod tests {
             .join("eh3d-health-no-such-folder")
             .join("x");
         assert_eq!(disk_of(&missing), None);
+    }
+
+    #[test]
+    fn a_clock_that_is_not_kept_in_step_and_a_certificate_near_its_end_are_seen() {
+        assert_eq!(clock_answer("no\n"), Some(false));
+        assert_eq!(clock_answer("yes\n"), Some(true));
+        assert_eq!(clock_answer(""), None);
+        let off = json!({"clock_synchronized": false});
+        assert_eq!(warnings(&off, 90, 80), vec!["clock_not_synced"]);
+        assert!(warnings(&json!({"clock_synchronized": null}), 90, 80).is_empty());
+        let now = 1_000_000;
+        assert!(certificate_ends_soon(now + 10 * 86_400, now));
+        assert!(certificate_ends_soon(now - 1, now));
+        assert!(!certificate_ends_soon(now + 31 * 86_400, now));
     }
 
     #[test]
