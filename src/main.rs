@@ -91,6 +91,8 @@ async fn main() {
     let _pusher = eh3d_server::push::spawn(state.clone());
     // the state is published on an MQTT broker only while its switch is on (off by default); nothing is ever taken from it
     let _publisher = eh3d_server::mqtt_publish::spawn(state.clone());
+    // systemd is told that the server works only when the unit asks for it (`WatchdogSec`)
+    let _watchdog = eh3d_server::watchdog::spawn(state.clone());
     let app = api::router(state.clone());
     let stopper = state.clone();
     let served = axum::serve(

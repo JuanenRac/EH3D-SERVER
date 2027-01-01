@@ -13,6 +13,10 @@ WorkingDirectory=/var/lib/eh3d-server
 ExecStart=/opt/eh3d-server/eh3d-server --config /etc/eh3d-server/server.cfg
 Restart=on-failure
 RestartSec=5
+# a server that hangs without ending is started again when this line is on (the server then tells systemd that it works). Off from the factory: a restart
+# of a server that cannot answer cannot stop the machines itself; their own time limits and the emergency stop remain
+#WatchdogSec=30
+#WatchdogSignal=SIGTERM
 # a machine must never be left moving: on SIGTERM (the signal of systemctl stop) the server stops its jobs first and then exits
 KillSignal=SIGTERM
 # the server may take up to the longest grbl_stop_wait_s (60 s) to stop its machines: the unit does not kill it before that
