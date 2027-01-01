@@ -235,3 +235,21 @@ async fn a_bungard_with_no_job_is_still_told_to_stop() {
         "{body}"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_stop_of_a_machine_reaches_a_machine_of_another_family_by_its_name() {
+    let s = common::server("stop-answer-work");
+    let boss = admin(&s).await;
+    make_machine(&s, &boss, "placer", "pnp", json!({})).await;
+    let body = stop(&s, &boss, "/api/v1/machines/placer/stop").await;
+    assert_eq!(body["outcome"], "idle", "{body}");
+    let (status, _) = call(
+        &s,
+        Method::POST,
+        "/api/v1/machines/nothing/stop",
+        Some(&boss),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

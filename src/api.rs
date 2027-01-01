@@ -2586,15 +2586,27 @@ async fn stop_machine(
     Authed(who, _): Authed,
     Path(id): Path<String>,
 ) -> ApiResult {
-    machine_of(&s, &id)?;
-    // the order leaves here, before anything that could make it wait
-    let order = crate::plugins::MachineStop::order(&s, &id, &who.name);
-    let end = std::time::Instant::now() + STOP_BUTTON_WAIT;
-    let halt = loop {
-        if let Some(halt) = order.read(&s, std::time::Instant::now() >= end) {
-            break halt;
+    let halt = if let Err(unknown) = machine_of(&s, &id) {
+        // a machine of another family (`/work/machines`): its plugin stops it, as `POST /stop-all` does for this one only
+        let (state, wanted, caller) = (s.clone(), id.clone(), who.clone());
+        tokio::task::spawn_blocking(move || {
+            state
+                .work_find(&wanted)
+                .map(|plugin| plugin.halt(&state, &wanted, &caller))
+        })
+        .await
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", ""))?
+        .ok_or(unknown)?
+    } else {
+        // the order leaves here, before anything that could make it wait
+        let order = crate::plugins::MachineStop::order(&s, &id, &who.name);
+        let end = std::time::Instant::now() + STOP_BUTTON_WAIT;
+        loop {
+            if let Some(halt) = order.read(&s, std::time::Instant::now() >= end) {
+                break halt;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     };
     note(
         &s,

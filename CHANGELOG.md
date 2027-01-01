@@ -26,6 +26,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
+- **`POST /machines/{id}/stop` also stops a machine of `/work/machines`:** it answered `404` to a pick-and-place or any other machine of a plugin, so a client had no second way to stop one when the cancel of its job was not taken. Its plugin now stops it, as `POST /stop-all` does. Tried on the simulator only.
 - **The stop of a Bungard machine with no job now sends the stop:** it answered `idle` and sent nothing, although a spindle or an output may be on from elsewhere. A node is told to abort and a GRBL controller gets the feed hold and the soft reset (`asked`, or `not_reached` when it cannot be told), also from `POST /stop-all`; a simulated machine still says `idle`. Opening the port of a GRBL controller may restart it. Tried against a stand-in node only.
 - **The server also stops the running machines when its terminal or console is closed:** besides Ctrl-C and SIGTERM, on SIGQUIT and on SIGHUP (kept ignored when it was started that way, as with `nohup`), and on Windows on Ctrl-Break, a closed console and the shutdown of the computer; and when the listener fails. A killed process, a power cut or a hang still stop nothing.
 - A laser controller set to report in inches (`$13=1`) had its positions read as millimetres. Before a job goes to a real controller the server now asks for its settings (`$$`), and with `$13=1`, or no list of settings, no line of the job is sent: set `$13=0` on the controller. Tried against a double of the controller, never on a machine.
