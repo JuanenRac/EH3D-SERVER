@@ -31,8 +31,10 @@ fn controller() -> (String, Arc<Mutex<Vec<u8>>>) {
                 while let Ok(1) = c.read(&mut one) {
                     all.lock().unwrap().push(one[0]);
                     if one[0] == b'?'
-                        && c.write_all(b"<Idle|MPos:0.000,0.000,0.000|FS:0,0|Pn:X>\r\n")
-                            .is_err()
+                        && c.write_all(
+                            b"<Idle|MPos:0.000,0.000,0.000|FS:0,0|Pn:X|WCO:0.000,0.000,0.000>\r\n",
+                        )
+                        .is_err()
                     {
                         break;
                     }

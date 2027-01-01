@@ -1175,11 +1175,11 @@ op("GET", "/work/jobs", "work", "viewer", "List the jobs of the generic queue, n
    desc="The jobs that are open are read from their plugins first.")
 op("POST", "/work/jobs", "work", "operator", "Prepare a job on a machine of any plugin", scope="jobs:prepare", body="NewWorkJob", ok=(201, "WorkJob", "application/json"),
    errors=["unknown_machine", "bad_plugin_request", "bad_app", "queue_full", "plugin_failed", "bad_gcode", "no_work", "too_big", "outside_course",
-           "laser_power_limit", "laser_feed_limit", "laser_estop_latched", "pnp_feeder_short", "out_of_travel", "machine_alarm", "spindle_limit",
+           "laser_power_limit", "laser_feed_limit", "laser_estop_latched", "laser_position_changed", "pnp_feeder_short", "out_of_travel", "machine_alarm", "spindle_limit",
            "bad_gerber", "bad_rules", "missing_layer", "unit_unknown", "input_too_large", "bad_params", "enclosure_open", "air_assist_off", "focus_not_checked",
            "test_fire_refused", "bad_operation", "bad_placement_list", "temperature_over_limit", "program_over_limit", "printer_latched", "printer_disconnected", "bambu_read_only", "phone_start_refused", "update_pending"],
    desc="The plugin of the machine checks the request and makes the job ready (`queued`); nothing moves until a person starts it, and nothing is prepared while an update of the server waits or runs (`409 update_pending`). At most `work_queue_max` jobs wait. "
-        "A laser job is held to the power, the feed and the bed of its machine (`laser_power_limit`, `laser_feed_limit`, `outside_course`) and nothing is prepared on a laser that an emergency stop latched until an administrator releases it (`laser_estop_latched`); "
+        "A laser job is held to the power, the feed and the bed of its machine (`laser_power_limit`, `laser_feed_limit`, `outside_course`) and nothing is prepared on a laser that an emergency stop latched until an administrator releases it (`laser_estop_latched`); a laser on its real controller gets nothing while its head is more than 0.1 mm from where the job was analysed, and the job is prepared again (`laser_position_changed`); "
         "a placement job needs its parts in the feeders of the machine (`pnp_feeder_short`).",
    example={"machine": "demo-1", "request": {"kind": "demo", "steps": 10}, "name": "test run", "app": "studio"})
 op("GET", "/work/jobs/{id}", "work", "viewer", "Read a job with its history", ok=(200, "WorkJob", "application/json"), errors=["unknown_job"], **W_READ,
@@ -1197,7 +1197,7 @@ op("POST", "/work/jobs/{id}/authorize", "work", "operator", "Authorize the hash 
    desc="A person says that what the job will do is what they were shown: the body is the `toolpath_sha256` of the job. The server records who authorised which hash. A hash that is not the job's is `409 stale_authorization`. A token of the `phoenix` or `cam` template can never hold the scope `jobs:authorize`.",
    example={"toolpath_sha256": "3b1f0000000000000000000000000000000000000000000000000000000000aa"})
 op("POST", "/work/jobs/{id}/start", "work", "operator", "Start a queued job", scope="jobs:start", body="WorkJobHash", body_required=False, ok=(200, "WorkJob", "application/json"),
-   errors=WJOB_ERR + ["not_ready", "stale_authorization", "authorization_required", "pnp_node_not_ready", "pnp_head_check_missing", "bad_request", "machine_busy", "unknown_machine", "bad_plugin_request", "laser_estop_latched", "pnp_feeder_short", "machine_alarm", "printer_latched",
+   errors=WJOB_ERR + ["not_ready", "stale_authorization", "authorization_required", "pnp_node_not_ready", "pnp_head_check_missing", "bad_request", "machine_busy", "unknown_machine", "bad_plugin_request", "laser_estop_latched", "laser_position_changed", "pnp_feeder_short", "machine_alarm", "printer_latched",
                                                     "printer_disconnected", "printer_untrusted", "bambu_lan_off", "enclosure_open", "air_assist_off", "focus_not_checked", "phone_start_refused", "update_pending"],
    desc="One job at a time on a machine, and none while an update of the server waits or runs (`409 update_pending`). A queue does not start by itself unless the machine is set to (`auto_start_queue` of a `printer3d` machine, off by default).")
 op("POST", "/work/jobs/{id}/pause", "work", "operator", "Hold a running job", scope="jobs:start", ok=(200, "WorkJob", "application/json"),

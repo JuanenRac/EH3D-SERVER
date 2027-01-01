@@ -19676,7 +19676,7 @@
           "work"
         ],
         "summary": "Prepare a job on a machine of any plugin",
-        "description": "The plugin of the machine checks the request and makes the job ready (`queued`); nothing moves until a person starts it, and nothing is prepared while an update of the server waits or runs (`409 update_pending`). At most `work_queue_max` jobs wait. A laser job is held to the power, the feed and the bed of its machine (`laser_power_limit`, `laser_feed_limit`, `outside_course`) and nothing is prepared on a laser that an emergency stop latched until an administrator releases it (`laser_estop_latched`); a placement job needs its parts in the feeders of the machine (`pnp_feeder_short`). Role operator or higher. Scope `jobs:prepare` if the token is limited by scopes.",
+        "description": "The plugin of the machine checks the request and makes the job ready (`queued`); nothing moves until a person starts it, and nothing is prepared while an update of the server waits or runs (`409 update_pending`). At most `work_queue_max` jobs wait. A laser job is held to the power, the feed and the bed of its machine (`laser_power_limit`, `laser_feed_limit`, `outside_course`) and nothing is prepared on a laser that an emergency stop latched until an administrator releases it (`laser_estop_latched`); a laser on its real controller gets nothing while its head is more than 0.1 mm from where the job was analysed, and the job is prepared again (`laser_position_changed`); a placement job needs its parts in the feeders of the machine (`pnp_feeder_short`). Role operator or higher. Scope `jobs:prepare` if the token is limited by scopes.",
         "x-role": "operator",
         "x-scope": "jobs:prepare",
         "x-error-codes": [
@@ -19698,6 +19698,7 @@
           "input_too_large",
           "laser_estop_latched",
           "laser_feed_limit",
+          "laser_position_changed",
           "laser_power_limit",
           "machine_alarm",
           "missing_layer",
@@ -19821,7 +19822,7 @@
             }
           },
           "409": {
-            "description": "Refused with `air_assist_off`, `enclosure_open`, `focus_not_checked`, `laser_estop_latched`, `machine_alarm`, `pnp_feeder_short`, `printer_latched`, `update_pending`.",
+            "description": "Refused with `air_assist_off`, `enclosure_open`, `focus_not_checked`, `laser_estop_latched`, `laser_position_changed`, `machine_alarm`, `pnp_feeder_short`, `printer_latched`, `update_pending`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -20514,6 +20515,7 @@
           "forbidden",
           "forbidden_scope",
           "laser_estop_latched",
+          "laser_position_changed",
           "machine_alarm",
           "machine_busy",
           "not_ready",
@@ -20620,7 +20622,7 @@
             }
           },
           "409": {
-            "description": "Refused with `air_assist_off`, `authorization_required`, `bambu_lan_off`, `enclosure_open`, `focus_not_checked`, `laser_estop_latched`, `machine_alarm`, `machine_busy`, `not_ready`, `pnp_feeder_short`, `pnp_head_check_missing`, `pnp_node_not_ready`, `printer_latched`, `stale_authorization`, `update_pending`.",
+            "description": "Refused with `air_assist_off`, `authorization_required`, `bambu_lan_off`, `enclosure_open`, `focus_not_checked`, `laser_estop_latched`, `laser_position_changed`, `machine_alarm`, `machine_busy`, `not_ready`, `pnp_feeder_short`, `pnp_head_check_missing`, `pnp_node_not_ready`, `printer_latched`, `stale_authorization`, `update_pending`.",
             "content": {
               "application/json": {
                 "schema": {

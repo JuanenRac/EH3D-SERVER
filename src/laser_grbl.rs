@@ -11,6 +11,8 @@
 //! The jobs go to the controller only when `laser_grbl_jobs` is on in `server.cfg` (off by default); otherwise they run in the simulator of the plugin
 //! and the link sends nothing but `?`. A job sent to the controller ([`stream_job`]):
 //! - is looked at first: nothing is sent unless the controller answers with a status report that says `Idle` (never in `Alarm`);
+//! - goes out only from the place it was analysed from: the work position of the controller (`WPos`, or `MPos` less `WCO`, in millimetres) may not be more than
+//!   [`START_TOLERANCE_MM`] away, and a controller that does not tell it gets nothing;
 //! - goes out line by line with the receive buffer of the controller counted (`grbl_rx_buffer_bytes`, 128 for GRBL 1.1): a line goes out only while
 //!   the lines not yet answered with `ok` leave room for it;
 //! - ends at the first `error:N`, `ALARM:N`, restart of the controller, lost connection or missing status report, and at an enclosure that opens or an
@@ -139,6 +141,49 @@ pub fn state_of(report: &str) -> &str {
     let body = report.trim().trim_start_matches('<');
     let end = body.find(['|', ':', '>']).unwrap_or(body.len());
     &body[..end]
+}
+
+/// How far the head may be from the place a job was analysed from, in millimetres.
+pub const START_TOLERANCE_MM: f64 = 0.1;
+
+/// How many reports are asked for until one says where the work origin is: GRBL adds `WCO` to one report in every few (10 while it is idle).
+const POSITION_ASKS: usize = 40;
+
+/// The first two numbers of the field `name` (`MPos:`, `WPos:`, `WCO:`) of a status report.
+fn pair_of(report: &str, name: &str) -> Option<(f64, f64)> {
+    let body = report.trim().trim_start_matches('<').trim_end_matches('>');
+    let mut numbers = body
+        .split('|')
+        .find_map(|field| field.strip_prefix(name))?
+        .split(',')
+        .map(|n| n.trim().parse::<f64>().ok().filter(|v| v.is_finite()));
+    Some((numbers.next()??, numbers.next()??))
+}
+
+/// The work position a status report gives: `WPos`, or `MPos` less the offset of the work origin. `offset` keeps the last `WCO` the controller told, which is not
+/// in every report; with `MPos` and none told yet the position is not known.
+pub fn work_position(report: &str, offset: &mut Option<(f64, f64)>) -> Option<(f64, f64)> {
+    if let Some(told) = pair_of(report, "WCO:") {
+        *offset = Some(told);
+    }
+    if let Some(work) = pair_of(report, "WPos:") {
+        return Some(work);
+    }
+    let (machine, origin) = (pair_of(report, "MPos:")?, (*offset)?);
+    Some((machine.0 - origin.0, machine.1 - origin.1))
+}
+
+/// Whether two positions are the same for the start of a job.
+pub fn same_place(a: (f64, f64), b: (f64, f64)) -> bool {
+    (a.0 - b.0).hypot(a.1 - b.1) <= START_TOLERANCE_MM + 1e-9
+}
+
+/// Why a job is not sent from `found` when it was analysed from `analysed`.
+pub fn moved_detail(analysed: (f64, f64), found: (f64, f64)) -> String {
+    format!(
+        "the head is at X{:.3} Y{:.3} and the job was analysed from X{:.3} Y{:.3}: nothing was sent; the server takes the position of the controller, prepare the job again",
+        found.0, found.1, analysed.0, analysed.1
+    )
 }
 
 /// Asks for the status report (`?`) over a line transport and reads it: the other lines (the welcome, `ok`, messages) are skipped.
@@ -285,6 +330,10 @@ pub struct RealJob {
     undelivered: AtomicBool,
     /// Whether [`MODES`] goes before the first line.
     modes: bool,
+    /// The place the job was analysed from: nothing is sent to a controller whose head is elsewhere.
+    start: Option<(f64, f64)>,
+    /// Where the head was found when the job was refused for being elsewhere.
+    found: Mutex<Option<(f64, f64)>>,
 }
 
 impl RealJob {
@@ -292,12 +341,24 @@ impl RealJob {
         Arc::new(Self::plain(native_id, by, lines))
     }
 
-    /// A job that sets the units and the modes of the controller before its first line: what a job or a hand left set there does not reach it.
-    pub fn with_modes(native_id: &str, by: &str, lines: Vec<String>) -> Arc<RealJob> {
+    /// A job that sets the units and the modes of the controller before its first line, so that what a job or a hand left set there does not reach it, and that
+    /// goes only from `start`, the place it was analysed from.
+    pub fn checked(
+        native_id: &str,
+        by: &str,
+        lines: Vec<String>,
+        start: (f64, f64),
+    ) -> Arc<RealJob> {
         Arc::new(RealJob {
             modes: true,
+            start: Some(start),
             ..Self::plain(native_id, by, lines)
         })
+    }
+
+    /// Where the head was found, for a job refused because it was not where the job was analysed from.
+    pub fn found_elsewhere(&self) -> Option<(f64, f64)> {
+        *self.found.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn plain(native_id: &str, by: &str, lines: Vec<String>) -> RealJob {
@@ -312,6 +373,8 @@ impl RealJob {
             stop: AtomicBool::new(false),
             undelivered: AtomicBool::new(false),
             modes: false,
+            start: None,
+            found: Mutex::new(None),
         }
     }
 
@@ -359,7 +422,7 @@ impl RealJob {
 }
 
 /// Millimetres, absolute distances, the XY plane, feed per minute, the first work coordinates and the beam off: the lines of a job are planned for this.
-const MODES: &str = "G21G90G17G94G54M5S0";
+pub const MODES: &str = "G21G90G17G94G54M5S0";
 
 /// How a job is sent to the controller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -443,6 +506,11 @@ fn stream_inner<T: LineTransport>(
             i + 1,
             o.rx_buffer
         ));
+    }
+    if let Some(analysed) = job.start {
+        if let Some(why) = not_at_start(t, job, o, on_report, report, analysed) {
+            return why;
+        }
     }
     job.set(RealState::Running);
     let mut next = 0usize;
@@ -585,6 +653,55 @@ fn stream_inner<T: LineTransport>(
     }
 }
 
+/// Looks where the head is before the first byte of a job: how the job ends when it is not at `analysed` or the controller does not tell, and `None` when it may
+/// go. `report` is the one already read.
+fn not_at_start<T: LineTransport>(
+    t: &mut T,
+    job: &RealJob,
+    o: StreamOptions,
+    on_report: &mut impl FnMut(&str) -> Result<(), String>,
+    mut report: String,
+    analysed: (f64, f64),
+) -> Option<RealState> {
+    let mut offset = None;
+    for asked in 1.. {
+        if let Some(found) = work_position(&report, &mut offset) {
+            if same_place(analysed, found) {
+                return None;
+            }
+            *job.found.lock().unwrap_or_else(|e| e.into_inner()) = Some(found);
+            return Some(RealState::Failed(format!(
+                "laser_position_changed: {}",
+                moved_detail(analysed, found)
+            )));
+        }
+        if asked >= POSITION_ASKS {
+            break;
+        }
+        if job.stop.load(Ordering::SeqCst) {
+            return Some(RealState::Stopped(
+                "emergency stop before the job started: nothing was sent".into(),
+            ));
+        }
+        report = match ask_report(t, o.timeout) {
+            Ok(r) => r,
+            Err(e) => return Some(RealState::Failed(format!("{e}: nothing was sent"))),
+        };
+        if let Err(why) = on_report(&report) {
+            return Some(RealState::Failed(format!("{why}: nothing was sent")));
+        }
+        let state = state_of(&report);
+        if state != "Idle" {
+            return Some(RealState::Failed(format!(
+                "the controller says {state}, not Idle: nothing was sent"
+            )));
+        }
+    }
+    Some(RealState::Failed(
+        "the controller does not tell its work position: nothing was sent".into(),
+    ))
+}
+
 /// What a link is doing now, for `GET /work/machines/{id}`.
 #[derive(Debug, Clone, Default)]
 struct LinkState {
@@ -594,6 +711,8 @@ struct LinkState {
     reports: u64,
     last_report: Option<Instant>,
     last_error: Option<String>,
+    /// The work position of the last report of an idle controller, and when it came; none while a job is on it.
+    position: Option<((f64, f64), Instant)>,
 }
 
 /// Why the link did not take a job.
@@ -661,7 +780,36 @@ impl GrblLinks {
             return Err(Refused::Busy);
         }
         jobs.insert(machine.to_string(), job);
+        // the job moves the head: what was read before it says nothing of where it will be after
+        self.position_read(machine, None);
         Ok(())
+    }
+
+    fn position_read(&self, machine: &str, position: Option<(f64, f64)>) {
+        self.with(|l| {
+            if let Some(st) = l.get_mut(machine) {
+                st.position = position.map(|p| (p, Instant::now()));
+            }
+        });
+    }
+
+    /// The work position the controller of the machine reported while it was idle, if the report is recent and no job is on it.
+    pub fn idle_position(&self, machine: &str, cfg: &LaserConfig) -> Option<(f64, f64)> {
+        if self
+            .jobs()
+            .get(machine)
+            .is_some_and(|j| !j.state().finished())
+        {
+            return None;
+        }
+        let recent = Duration::from_millis(cfg.grbl_poll_ms + cfg.grbl_timeout_ms);
+        self.with(|l| {
+            l.get(machine)
+                .filter(|st| st.connected && st.address == cfg.grbl_address)
+                .and_then(|st| st.position)
+                .filter(|(_, at)| at.elapsed() <= recent)
+                .map(|(p, _)| p)
+        })
     }
 
     /// Marks the job on the controller of the machine, sent or not, to be stopped.
@@ -831,6 +979,8 @@ impl GrblLinks {
     ) {
         let mut stream: Option<TcpLine> = None;
         let mut failures: u32 = 0;
+        // the offset of the work origin, as the controller of this connection last told it
+        let mut offset = None;
         while let Some(cfg) = current() {
             if !cfg.grbl_link || cfg.grbl_address != address {
                 break;
@@ -854,6 +1004,8 @@ impl GrblLinks {
                                 .insert(machine.to_string(), (address.to_string(), w));
                         }
                         stream = Some(line);
+                        offset = None;
+                        self.position_read(machine, None);
                         self.with(|l| {
                             if let Some(st) = l.get_mut(machine) {
                                 st.connected = true;
@@ -906,16 +1058,21 @@ impl GrblLinks {
                     stream = None;
                     self.drop_writer(machine, address);
                 }
+                // the head is somewhere else after a job: it is read again
+                self.position_read(machine, None);
                 continue;
             }
             let read = stream
                 .as_mut()
                 .map(|s| ask_report(s, timeout))
                 .unwrap_or_else(|| Err("no connection".into()))
-                .and_then(|report| inputs_of_report(&report, &cfg));
+                .and_then(|report| Ok((inputs_of_report(&report, &cfg)?, report)));
             match read {
-                Ok(inputs) => {
+                Ok((inputs, report)) => {
                     failures = 0;
+                    let position = work_position(&report, &mut offset);
+                    // before the inputs: whoever sees a reading of them finds the position too
+                    self.position_read(machine, position.filter(|_| state_of(&report) == "Idle"));
                     record(inputs);
                     self.with(|l| {
                         if let Some(st) = l.get_mut(machine) {
@@ -956,6 +1113,7 @@ impl GrblLinks {
     fn fail(&self, machine: &str, error: &str) {
         self.with(|l| {
             if let Some(st) = l.get_mut(machine) {
+                st.position = None;
                 st.connected = false;
                 st.last_error = Some(error.to_string());
             }
@@ -1619,6 +1777,103 @@ mod tests {
         // a machine with no link cannot be reached, and says so
         let (sent, detail) = links.emergency_stop("l4", &LaserConfig::default());
         assert!(!sent && detail.contains("grbl_link"), "{detail}");
+    }
+
+    /// [`FakeTransport`] with the reports given: each question takes the next one, and the last one stays.
+    struct Reports(FakeTransport, VecDeque<&'static str>);
+
+    impl LineTransport for Reports {
+        fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+            if bytes != b"?" {
+                return self.0.write_all(bytes);
+            }
+            self.0.written.push(b'?');
+            let next = if self.1.len() > 1 {
+                self.1.pop_front()
+            } else {
+                self.1.front().copied()
+            };
+            if let Some(report) = next {
+                self.0.out.push_back(report.to_string());
+            }
+            Ok(())
+        }
+
+        fn read_line(&mut self, timeout: Duration) -> io::Result<Option<String>> {
+            self.0.read_line(timeout)
+        }
+    }
+
+    fn from_the_origin(reports: &[&'static str]) -> (Arc<RealJob>, RealState, Vec<u8>) {
+        let mut g = Reports(FakeTransport::new(128), reports.iter().copied().collect());
+        let job = RealJob::checked("w14", "ana", program(3), (0.0, 0.0));
+        let end = stream_job(&mut g, &job, quick(), |_| Ok(()));
+        (job, end, g.0.written)
+    }
+
+    #[test]
+    fn a_job_goes_only_from_the_place_it_was_analysed_from() {
+        for near in [
+            "<Idle|WPos:0.000,0.000,0.000>",
+            "<Idle|WPos:0.060,-0.060,0.000>",
+            "<Idle|MPos:5.000,7.000,0.000|WCO:5.000,7.100,0.000>",
+        ] {
+            let (job, end, _) = from_the_origin(&[near]);
+            assert_eq!(end, RealState::Done, "{near}");
+            assert_eq!(job.found_elsewhere(), None);
+        }
+        for (far, found) in [
+            ("<Idle|WPos:0.200,0.000,0.000>", (0.2, 0.0)),
+            ("<Idle|WPos:0.080,0.080,0.000>", (0.08, 0.08)),
+            (
+                "<Idle|MPos:0.000,0.000,0.000|WCO:-4.000,0.000,0.000>",
+                (4.0, 0.0),
+            ),
+        ] {
+            let (job, end, written) = from_the_origin(&[far]);
+            let RealState::Failed(why) = end else {
+                panic!("{far}: {end:?}")
+            };
+            assert!(
+                why.starts_with("laser_position_changed:") && why.contains("nothing was sent"),
+                "{why}"
+            );
+            assert_eq!(written, b"?");
+            assert!(!job.sent());
+            assert_eq!(job.found_elsewhere(), Some(found));
+        }
+    }
+
+    #[test]
+    fn the_offset_of_the_work_origin_is_asked_for_until_the_controller_tells_it() {
+        let bare = "<Idle|MPos:8.000,0.000,0.000>";
+        let (job, end, written) = from_the_origin(&[
+            bare,
+            bare,
+            "<Idle|MPos:8.000,0.000,0.000|WCO:8.000,0.000,0.000>",
+        ]);
+        assert_eq!(end, RealState::Done);
+        assert!(written.starts_with(b"???G21"), "{written:?}");
+        assert_eq!(job.acked(), 3);
+        // a controller that never tells it gets nothing
+        let (job, end, written) = from_the_origin(&[bare]);
+        assert!(
+            matches!(&end, RealState::Failed(w) if w.contains("work position") && w.contains("nothing was sent")),
+            "{end:?}"
+        );
+        assert_eq!(written, vec![b'?'; POSITION_ASKS]);
+        assert!(!job.sent());
+        // the offset once told stays for the reports that do not carry it
+        let mut offset = None;
+        assert_eq!(work_position(bare, &mut offset), None);
+        assert_eq!(
+            work_position(
+                "<Idle|MPos:1.000,2.000,0.000|WCO:1.000,1.000,0.000>",
+                &mut offset
+            ),
+            Some((0.0, 1.0))
+        );
+        assert_eq!(work_position(bare, &mut offset), Some((7.0, -1.0)));
     }
 
     /// The line of [`FakeTransport`] cut after some lines were taken: nothing more can be written to it.

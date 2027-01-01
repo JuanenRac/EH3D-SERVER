@@ -626,6 +626,7 @@ Every refusal carries one of these codes (the same list is in `error-codes.json`
 | `laser_adjust_off` | 409 | The adjustment of a laser job that runs is off: laser_live_adjust is not on in server.cfg. |
 | `laser_estop_latched` | 409 | An emergency stop latched the laser machine: nothing is prepared or started on it until an administrator releases it. |
 | `laser_feed_limit` | 422 | A line of the G-code program asks for a cutting feed over max_feed_mm_min of the laser machine. |
+| `laser_position_changed` | 409 | The head of the laser machine is more than 0.1 mm from where the job was analysed: nothing is sent, the server takes the position the controller reports and the job has to be prepared again. |
 | `laser_power_limit` | 422 | The job asks for more power (S) than the limit of the laser machine (power_limit_pct of max_s) and the machine is set to reject it. |
 | `last_admin` | 409 | The last administrator cannot be deleted, disabled or demoted. |
 | `local_only` | 403 | While the server has no user, only the computer it runs on may make the first administrator. |
